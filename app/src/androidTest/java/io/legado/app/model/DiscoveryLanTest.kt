@@ -35,7 +35,9 @@ class DiscoveryLanTest {
     @Test fun discoveryToBookshelfReaderAndProgress() = scenario(false)
     @Test fun cachePrefetchRateLimitAndNativeFileExports() = scenario(true)
 
-    private fun scenario(transfers: Boolean) {
+    @Test fun bridgeReadsWithoutShelf() = scenario(false, bridgeOnly = true)
+
+    private fun scenario(transfers: Boolean, bridgeOnly: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val sourceName = "LAN Discovery Fixture"
@@ -85,8 +87,9 @@ class DiscoveryLanTest {
         val api = HttpServer(0)
         var reader: ReadBookActivity? = null
         val serviceWasRunning = WebService.isRun
-        val marker = File(context.cacheDir, "lan-discovery-browser.json")
-        val done = File(context.cacheDir, "lan-discovery-browser.done")
+        val marker = File(context.cacheDir, if (bridgeOnly) "lan-bridge.json" else "lan-discovery-browser.json")
+        val done = File(context.cacheDir, if (bridgeOnly) "lan-bridge.done" else "lan-discovery-browser.done")
+        val locators = mutableSetOf<String>()
         sourceServer.start(5000, false)
         val sourceUrl = "http://127.0.0.1:${sourceServer.listeningPort}"
         val bookUrl = "$sourceUrl/book/1"
@@ -114,6 +117,50 @@ class DiscoveryLanTest {
                 finally { connection.disconnect() }
             }
             fun get(path: String): JSONObject = request(path).also { assertTrue(it.toString(), it.getBoolean("isSuccess")) }
+            if (bridgeOnly) {
+                fun shelfSnapshot() = appDb.bookDao.all.associate {
+                    it.bookUrl to Triple(it.durChapterIndex, it.durChapterPos, it.durChapterTime)
+                }
+                val before = shelfSnapshot()
+                val sources = get("/getExploreBridgeSources").getJSONArray("data")
+                val id = (0 until sources.length()).map { sources.getJSONObject(it) }
+                    .single { it.getString("name") == sourceName }.getString("id")
+                val category = get("/getExploreBridgeCategories?sourceId=$id").getJSONArray("data")
+                    .getJSONObject(0).getString("id")
+                val book = get("/getExploreBridgeBooks?sourceId=$id&categoryId=$category")
+                    .getJSONObject("data").getJSONArray("books").getJSONObject(0)
+                val bookId = book.getString("id").also { locators.add(it) }
+                val next = get("/getExploreBridgeBooks?sourceId=$id&categoryId=$category&page=2")
+                    .getJSONObject("data").getJSONArray("books").getJSONObject(0)
+                assertNotEquals(bookId, next.getString("id").also { locators.add(it) })
+                assertFalse(book.has("reader"))
+                val search = get("/getExploreBridgeBooks?sourceId=$id&query=LAN").getJSONObject("data")
+                assertEquals(bookId, search.getJSONArray("books").getJSONObject(0).getString("id"))
+                val detail = get("/getExploreBridgeInfo?id=$bookId").getJSONObject("data")
+                assertEquals("Fixture detail intro", detail.getString("intro"))
+                val toc = get("/getExploreBridgeToc?id=$bookId").getJSONArray("data")
+                assertEquals(7, toc.length())
+                assertTrue(toc.getJSONObject(5).getBoolean("locked"))
+                (0..1).forEach { index ->
+                    val chapterId = toc.getJSONObject(index).getString("id")
+                    val content = get("/getExploreBridgeContent?id=$bookId&chapterId=$chapterId").getJSONObject("data")
+                    assertEquals("Chapter ${index + 1}", content.getString("title"))
+                    assertTrue(content.getString("content").contains("chapter $index, paragraph 1."))
+                }
+                val seconds = InstrumentationRegistry.getArguments().getString("bridgeSeconds")?.toLongOrNull() ?: 0
+                if (seconds > 0) {
+                    done.delete()
+                    marker.writeText(JSONObject().put("port", api.listeningPort)
+                        .put("sourceId", id).put("categoryId", category).put("bookId", bookId).toString())
+                    await("vBook runtime verification", seconds * 1000) { done.exists() }
+                }
+                assertEquals(before, shelfSnapshot())
+                assertTrue(appDb.bookChapterDao.getChapterList(bookUrl).isEmpty())
+                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                    putString("bridgeResult", "chapters=1,2; offShelf=true; shelfAndProgressUnchanged=true")
+                })
+                return
+            }
             val sources = get("/getExploreSources?translate=false").getJSONArray("data")
             val sourceDto = (0 until sources.length()).map { sources.getJSONObject(it) }.single { it.getString("name") == sourceName }
             assertFalse(sourceDto.toString().contains("fixture-private-header"))
@@ -238,6 +285,7 @@ class DiscoveryLanTest {
             context.putPrefInt("webChapterIntervalMs", oldInterval)
             WebLibraryTransfer.discardBook(bookUrl)
             marker.delete(); done.delete()
+            locators.forEach { File(File(context.noBackupFilesDir, "discovery-bridge"), it).delete() }
             instrumentation.runOnMainSync { reader?.finish() }
             instrumentation.waitForIdleSync()
             if (reader != null) await("reader closes") { ReadBook.callBack == null }

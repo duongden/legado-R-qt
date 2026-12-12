@@ -107,7 +107,15 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         "/getExploreBookInfo" -> runBlocking { ExploreController.info(parameters) }
                         "/getExploreChapterList" -> runBlocking { ExploreController.chapters(parameters) }
                         "/getExploreBookContent" -> runBlocking { ExploreController.content(parameters) }
-                        "/getExploreCover" -> ExploreController.cover(parameters)
+                        "/getExploreCover" -> runBlocking { ExploreController.cover(parameters) }
+                        "/getExploreBridgeSources" -> runBlocking { ExploreController.sources(parameters, bridge = true) }
+                        "/getExploreBridgeCategories" -> runBlocking { ExploreController.categories(parameters, bridge = true) }
+                        "/getExploreBridgeBooks" -> runBlocking { ExploreController.books(parameters, bridge = true) }
+                        "/getExploreBridgeInfo" -> runBlocking { ExploreController.info(parameters, bridge = true) }
+                        "/getExploreBridgeToc" -> runBlocking { ExploreController.chapters(parameters, bridge = true) }
+                        "/getExploreBridgeContent" -> runBlocking { ExploreController.content(parameters, bridge = true) }
+                        "/getExploreBridgeCover" -> runBlocking { ExploreController.cover(parameters, bridge = true) }
+                        "/getExploreBridgeSearch" -> runBlocking { ExploreController.bridgeSearch(parameters) }
                         "/getBookSource" -> BookSourceController.getSource(parameters)
                         "/getBookSources" -> BookSourceController.sources
                         "/getBookSourceLoginInfo" -> BookSourceWebController.getLoginData(parameters)
