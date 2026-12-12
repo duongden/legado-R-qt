@@ -8,7 +8,7 @@ import io.legado.app.utils.DictManager
 import io.legado.app.utils.TranslateUtils
 import io.legado.app.model.TranslationLoader
 import io.legado.app.utils.toastOnUi
-import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
+import io.legado.app.ui.widget.compose.showComposeActionListDialog
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.core.view.postDelayed
@@ -79,7 +79,7 @@ class OtherConfigFragment : ComposeSettingFragment() {
     }
 
     private fun dictionaryTask(action: suspend () -> Unit) {
-        if (dictionaryBusy) return
+        if (!TranslateUtils.isAvailable() || dictionaryBusy) return
         dictionaryBusy = true
         refreshSettings()
         lifecycleScope.launch {
@@ -108,18 +108,34 @@ class OtherConfigFragment : ComposeSettingFragment() {
     }
 
     private fun manageDictionary(type: DictManager.DictType) {
-        showComposeChoiceListDialog(
+        val hasDefault = DictManager.hasBundledDictionary(type)
+        val deleteIndex = if (hasDefault) 2 else 1
+        showComposeActionListDialog(
             title = type.label,
-            labels = listOf(if (type == DictManager.DictType.RULES) "Nhập Rule.txt" else "Nhập từ điển TXT") +
-                if (DictManager.hasBundledDictionary(type)) listOf("Khôi phục mặc định") else emptyList(),
+            labels = buildList {
+                add(if (type == DictManager.DictType.RULES) "Nhập Rule.txt" else "Nhập từ điển TXT")
+                if (hasDefault) add("Khôi phục mặc định")
+                add("Xóa tệp đang dùng")
+            },
+            dangerIndices = setOf(deleteIndex),
             message = if (type == DictManager.DictType.RULES)
                 "Chỉ dùng cú pháp v21: <n>, <y>, <L>. Nhập thay thế toàn bộ; file có lỗi sẽ bị từ chối. Mỗi rule có một bản dịch."
             else "Chỉ dùng nghĩa đầu tiên. Từ điển nhập thay thế bộ mặc định cùng loại."
         ) { index ->
-            if (index == 0) {
-                importType = type
-                dictionaryImport.launch(arrayOf("text/*", "application/octet-stream"))
-            } else dictionaryTask { DictManager.restoreDefault(type) }
+            when (index) {
+                0 -> {
+                    importType = type
+                    dictionaryImport.launch(arrayOf("text/*", "application/octet-stream"))
+                }
+                deleteIndex -> showComposeConfirmDialog(
+                    title = "Xóa tệp đang dùng: ${type.label}?",
+                    message = "Mục này sẽ để trống, không tự nạp lại mặc định. Các mục dịch khác và tệp gốc đã nhập không thay đổi.",
+                    positiveText = "Xóa",
+                    dangerPositive = true,
+                    onPositive = { dictionaryTask { DictManager.deleteDictionary(type) } }
+                )
+                1 -> dictionaryTask { DictManager.restoreDefault(type) }
+            }
         }
     }
 
@@ -236,7 +252,8 @@ class OtherConfigFragment : ComposeSettingFragment() {
         }
     }
 
-    private fun otherSettingItems(): List<SettingItemSpec> {
+    private fun translationSettingItems(): List<SettingItemSpec> {
+        if (!TranslateUtils.isAvailable()) return emptyList()
         return listOf(
             switch(
                 key = TranslateUtils.ENABLE_KEY,
@@ -255,16 +272,25 @@ class OtherConfigFragment : ComposeSettingFragment() {
                 key = "translationDictionary${type.name}",
                 title = if (type == DictManager.DictType.RULES) "Quản lý Rule.txt v21" else "Quản lý từ điển dịch: ${type.label}",
                 summary = if (dictionaryBusy) "Đang chuẩn bị từ điển…" else try {
-                    if (DictManager.activeDirectory(type) == null) {
-                        if (!DictManager.hasBundledDictionary(type)) "Chưa có dữ liệu; hãy nhập file TXT"
-                        else if (type == DictManager.DictType.RULES) "Đang dùng Rule.txt mặc định" else "Đang dùng mặc định"
-                    } else if (type == DictManager.DictType.RULES) "Đang dùng Rule.txt tùy chỉnh"
-                    else "Đang dùng từ điển tùy chỉnh"
+                    when (DictManager.selection(type)) {
+                        DictManager.Selection.Empty -> "Không có tệp đang dùng"
+                        DictManager.Selection.Default ->
+                            if (!DictManager.hasBundledDictionary(type)) "Chưa có dữ liệu; hãy nhập tệp TXT"
+                            else if (type == DictManager.DictType.RULES) "Đang dùng Rule.txt mặc định"
+                            else "Đang dùng mặc định"
+                        is DictManager.Selection.Custom ->
+                            if (type == DictManager.DictType.RULES) "Đang dùng Rule.txt tùy chỉnh"
+                            else "Đang dùng từ điển tùy chỉnh"
+                    }
                 } catch (_: Exception) { "Không đọc được từ điển; hãy nhập lại hoặc khôi phục" },
                 enabled = !dictionaryBusy,
                 onClick = { manageDictionary(type) }
             )
-        } + listOf(
+        }
+    }
+
+    private fun otherSettingItems(): List<SettingItemSpec> {
+        return translationSettingItems() + listOf(
             SettingActionSpec(
                 key = PreferKey.contentSelectMenuConfig,
                 title = getString(R.string.content_select_menu_config),

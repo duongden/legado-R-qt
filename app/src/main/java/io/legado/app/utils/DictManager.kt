@@ -2,6 +2,7 @@ package io.legado.app.utils
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import io.legado.app.model.TranslationLoader
 import io.legado.app.model.TranslationRules
 import kotlinx.coroutines.Dispatchers
@@ -23,15 +24,45 @@ object DictManager {
         RULES("Rule.txt", "Rule.txt v21")
     }
 
-    private fun root(type: DictType) = File(appCtx.filesDir, "translate/custom/${type.name}").apply { mkdirs() }
-    private fun pointer(type: DictType) = android.util.AtomicFile(File(root(type), "active"))
+    sealed interface Selection {
+        data object Default : Selection
+        data object Empty : Selection
+        data class Custom(val directory: File) : Selection
+    }
 
-    fun activeDirectory(type: DictType): File? {
+    private const val EMPTY_MARKER = "disabled"
+    private val generationPattern = Regex("[a-f0-9-]{36}")
+    private fun root(type: DictType) = File(appCtx.filesDir, "translate/custom/${type.name}")
+    private fun pointer(type: DictType) = AtomicFile(File(root(type), "active"))
+    private fun AtomicFile.hasSelection() = baseFile.exists() || File(baseFile.path + ".bak").exists()
+
+    @Synchronized
+    fun selection(type: DictType): Selection {
         val marker = pointer(type)
-        if (!marker.baseFile.exists() && !File(marker.baseFile.path + ".bak").exists()) return null
+        if (!marker.hasSelection()) return Selection.Default
         val name = marker.openRead().bufferedReader().use { it.readText().trim() }
-        require(Regex("[a-f0-9-]{36}").matches(name)) { "Invalid dictionary generation" }
-        return File(root(type), name).also { check(it.isDirectory) { "Missing custom dictionary" } }
+        if (name == EMPTY_MARKER) return Selection.Empty
+        require(generationPattern.matches(name)) { "Invalid dictionary generation" }
+        val directory = File(root(type), name)
+        check(directory.isDirectory) { "Missing custom dictionary" }
+        return Selection.Custom(directory)
+    }
+
+    @Synchronized
+    private fun writeSelection(type: DictType, value: String) {
+        root(type).mkdirs()
+        val marker = pointer(type)
+        val stream = marker.startWrite()
+        try {
+            stream.write(value.toByteArray(Charsets.UTF_8))
+            marker.finishWrite(stream)
+        } catch (error: Throwable) {
+            marker.failWrite(stream)
+            throw error
+        }
+        check(marker.openRead().bufferedReader().use { it.readText() } == value) {
+            "Không lưu được trạng thái từ điển"
+        }
     }
 
     suspend fun importDict(context: Context, uri: Uri, type: DictType) = withContext(Dispatchers.IO) {
@@ -67,14 +98,9 @@ object DictManager {
                     }
                 }
                 coroutineContext.ensureActive()
-                val data = TranslationLoader.readData(type to directory, checkActive = { jobContext.ensureActive() })
+                val data = TranslationLoader.readData(type to Selection.Custom(directory), checkActive = { jobContext.ensureActive() })
                 coroutineContext.ensureActive()
-                val marker = pointer(type)
-                val stream = marker.startWrite()
-                try {
-                    stream.write(directory.name.toByteArray(Charsets.UTF_8))
-                    marker.finishWrite(stream)
-                } catch (error: Throwable) { marker.failWrite(stream); throw error }
+                writeSelection(type, directory.name)
                 TranslationLoader.publish(data)
                 committed = true
                 cleanup(type, directory)
@@ -87,12 +113,27 @@ object DictManager {
     suspend fun restoreDefault(type: DictType) = withContext(Dispatchers.IO) {
         check(hasBundledDictionary(type)) { "Không có từ điển mặc định trong bản này. Hãy nhập file TXT của bạn." }
         TranslationLoader.mutex.withLock {
-            val data = TranslationLoader.readData(type to null)
+            val data = TranslationLoader.readData(type to Selection.Default)
             coroutineContext.ensureActive()
-            pointer(type).delete()
-            check(!pointer(type).baseFile.exists()) { "Không khôi phục được từ điển" }
+            val marker = pointer(type)
+            marker.delete()
+            check(!marker.hasSelection()) { "Không khôi phục được từ điển" }
             TranslationLoader.publish(data)
             cleanup(type, null)
+        }
+    }
+
+    suspend fun deleteDictionary(type: DictType) = withContext(Dispatchers.IO) {
+        TranslationLoader.mutex.withLock {
+            val jobContext = coroutineContext
+            val data = TranslationLoader.readData(type to Selection.Empty, checkActive = { jobContext.ensureActive() })
+            jobContext.ensureActive()
+            writeSelection(type, EMPTY_MARKER)
+            TranslationLoader.publish(data)
+            cleanup(type, null)
+            if (type == DictType.NAMES || type == DictType.VIETPHRASE) {
+                File(appCtx.filesDir, "translate/binary/${type.assetName}").delete()
+            }
         }
     }
 

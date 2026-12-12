@@ -1,6 +1,7 @@
 package io.legado.app.model
 
 import io.legado.app.utils.DictManager
+import io.legado.app.utils.DictManager.Selection
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -39,14 +40,30 @@ object TranslationLoader {
         snapshot = snapshot?.copy(revision = revision)
     }
 
-    internal fun readData(override: Pair<DictManager.DictType, File?>? = null, checkActive: () -> Unit = {}): TranslationData {
-        fun directory(type: DictManager.DictType): File? =
-            if (override?.first == type) override.second else DictManager.activeDirectory(type)
+    internal fun readData(
+        override: Pair<DictManager.DictType, Selection>? = null,
+        checkActive: () -> Unit = {}
+    ): TranslationData {
+        fun selection(type: DictManager.DictType): Selection =
+            if (override?.first == type) override.second else DictManager.selection(type)
+        fun dictionary(type: DictManager.DictType): DoubleArrayTrie = when (val selected = selection(type)) {
+            Selection.Empty -> DoubleArrayTrie()
+            Selection.Default -> trie(type, null, checkActive)
+            is Selection.Custom -> trie(type, selected.directory, checkActive)
+        }
         return TranslationData(
-            trie(DictManager.DictType.NAMES, directory(DictManager.DictType.NAMES), checkActive),
-            trie(DictManager.DictType.VIETPHRASE, directory(DictManager.DictType.VIETPHRASE), checkActive),
-            phonetic(directory(DictManager.DictType.PHIENAM), checkActive),
-            rules(directory(DictManager.DictType.RULES), checkActive)
+            dictionary(DictManager.DictType.NAMES),
+            dictionary(DictManager.DictType.VIETPHRASE),
+            when (val selected = selection(DictManager.DictType.PHIENAM)) {
+                Selection.Empty -> emptyMap()
+                Selection.Default -> phonetic(null, checkActive)
+                is Selection.Custom -> phonetic(selected.directory, checkActive)
+            },
+            when (val selected = selection(DictManager.DictType.RULES)) {
+                Selection.Empty -> TranslationRules.EMPTY
+                Selection.Default -> rules(null, checkActive)
+                is Selection.Custom -> rules(selected.directory, checkActive)
+            }
         )
     }
 

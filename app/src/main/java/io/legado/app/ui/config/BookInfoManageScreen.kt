@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.help.config.BookInfoComponentItem
+import io.legado.app.help.config.BookInfoAccentPreset
 import io.legado.app.help.config.BookInfoPageStyle
 import io.legado.app.ui.widget.compose.AppManagementCard
 import io.legado.app.ui.widget.compose.AppListSpacing
@@ -38,11 +42,14 @@ import io.legado.app.ui.widget.compose.LegadoMiuixActionButton
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookInfoManageScreen(
     style: BookInfoPageStyle,
+    accent: BookInfoAccentPreset,
     components: List<BookInfoComponentItem>,
     onStyleChanged: (BookInfoPageStyle) -> Unit,
+    onAccentChanged: (BookInfoAccentPreset) -> Unit,
     onComponentToggle: (Int, Boolean) -> Unit,
     onReset: () -> Unit,
     onMoveItem: (Int, Int) -> Unit
@@ -140,6 +147,22 @@ internal fun BookInfoManageScreen(
                         maxLines = 6,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text(stringResource(R.string.book_info_accent_title), color = palette.settings.primaryText,
+                        fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BookInfoAccentPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = accent == preset,
+                                onClick = { onAccentChanged(preset) },
+                                label = { Text(stringResource(preset.label)) }
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.book_info_accent_hint), color = palette.settings.secondaryText,
+                        fontSize = 12.sp)
                 }
 
                 Spacer(modifier = Modifier.weight(1f))

@@ -1,0 +1,23 @@
+<resources>
+    <item name="reader_selected_paragraph_comment" type="id"/>
+    <string name="reader_paragraph_comment">Paragraph comments</string>
+    <string name="reader_less_actions">Fewer actions</string>
+    <string name="reader_source_all">All (%1$d)</string>
+    <string name="reader_source_new">New</string>
+    <string name="reader_source_update">Updates</string>
+    <string name="reader_source_conflict">Existing / conflicts</string>
+    <string name="reader_source_search">Search</string>
+    <string name="reader_source_content">Content</string>
+    <string name="reader_source_compare">Installed: %1$s (%2$s)\nIncoming: %3$s (%4$s)</string>
+    <string name="reader_source_rule_changes">Changed rules: %1$s</string>
+    <string name="reader_rule_test">Preview replacement</string>
+    <string name="reader_rule_test_input">Before: paste a sample (max. 4000 characters)</string>
+    <string name="reader_rule_test_after">After:\n%1$s</string>
+    <string name="reader_rule_test_run">Run preview</string>
+    <string name="reader_rule_test_js">This preview does not execute JavaScript replacements.</string>
+    <string name="reader_rule_test_limits">Use a shorter pattern, replacement, or sample.</string>
+    <string name="reader_rule_test_timeout">The preview timed out.</string>
+    <string name="reader_rule_test_error">Invalid rule: %1$s</string>
+    <string name="reader_source_show_diff">Compare rules</string>
+    <string name="reader_source_no_diff">No changes in these four rules.</string>
+</resources>

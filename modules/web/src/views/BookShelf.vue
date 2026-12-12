@@ -3,11 +3,25 @@
     <div class="page-heading"><div><h1>{{ t("Tủ sách") }} <span class="book-count">{{ shelf.length }}</span></h1><p class="muted">{{ t("Những câu chuyện đang chờ bạn tiếp tục.") }}</p></div>
       <button type="button" :disabled="shelfPending" @click="loadShelf">{{ t("Làm mới") }}</button></div>
     <div class="library-toolbar"><label class="library-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input v-model="query" type="search" :aria-label="t('Tìm trong tủ sách')" :placeholder="t('Tìm tên sách, tác giả…')" /></label><ViewToggle /></div>
+    <div class="library-filters">
+      <label>{{ t('Sắp xếp') }} <select v-model="sort" :aria-label="t('Sắp xếp')">
+        <option value="device">{{ t('Theo điện thoại') }}</option>
+        <option value="name">{{ t('Tên sách') }}</option>
+        <option value="read">{{ t('Đọc gần đây') }}</option>
+        <option value="updated">{{ t('Cập nhật gần đây') }}</option>
+      </select></label>
+      <label v-if="!isRelay && sourceOptions.length">{{ t('Lọc theo nguồn') }} <select v-model="shelfSource" :aria-label="t('Lọc theo nguồn')">
+        <option value="">{{ t('Tất cả') }}</option>
+        <option v-for="[id,label] in sourceOptions" :key="id" :value="id">{{ label }}</option>
+      </select></label>
+      <button v-if="shelfSource" type="button" @click="shelfSource = ''">{{ t('Bỏ lọc') }}</button>
+      <small v-if="books.length !== shelf.length" class="muted">{{ books.length }} / {{ shelf.length }}</small>
+    </div>
     <div class="library-secondary"><button v-if="readingRecent.bookUrl" type="button" class="recent-reading" @click="toDetail(readingRecent.bookUrl, readingRecent.name, readingRecent.author, readingRecent.chapterIndex, readingRecent.chapterPos, readingRecent.isSeachBook, true)"><span>{{ t("Đọc tiếp") }}</span><strong>{{ readingRecent.name }}</strong></button>
       <button type="button" class="text-button connection-button" :disabled="newConnect" @click="setLegadoRetmoteUrl">{{ connectType === 'danger' ? t('Kết nối gián đoạn') : t('Kết nối') }}</button></div>
     <div v-if="shelfPending && !shelf.length" class="empty-state" role="status">{{ t("Đang mở thư viện…") }}</div>
     <div v-else-if="shelfError" class="empty-state" role="alert"><h2>{{ t("Chưa kết nối được với thư viện") }}</h2><p>{{ t("Kiểm tra dịch vụ Web trên điện thoại rồi thử lại.") }}</p><button type="button" @click="loadShelf">{{ t("Thử lại") }}</button></div>
-    <div v-else-if="!books.length" class="empty-state"><h2>{{ query ? t('Không tìm thấy sách') : t('Tủ sách đang trống') }}</h2><p>{{ query ? t('Thử một tên sách hoặc tác giả khác.') : t('Thêm sách trong ứng dụng để đọc tại đây.') }}</p><router-link v-if="!isRelay" to="/discovery">{{ t("Khám phá") }}</router-link></div>
+    <div v-else-if="!books.length" class="empty-state"><h2>{{ query || shelfSource ? t('Không tìm thấy sách') : t('Tủ sách đang trống') }}</h2><p>{{ query || shelfSource ? t('Thử một tên sách hoặc tác giả khác.') : t('Thêm sách trong ứng dụng để đọc tại đây.') }}</p><router-link v-if="!isRelay" to="/discovery">{{ t("Khám phá") }}</router-link></div>
     <BookItems v-else :books="books" :layout="libraryLayout" :can-manage="!isRelay" @manage="openTransfer" @bookClick="handleBookClick" />
   </main>
 </template>
@@ -60,9 +74,38 @@ const { loadingWrapper } = useLoading(
 // 书架书籍
 const shelf = computed(() => store.shelf)
 const query = ref('')
+const shelfSource = ref('')
+const sortModes = ['device','name','read','updated'] as const
+type ShelfSort = typeof sortModes[number]
+const sortKey = 'legado_web_shelf_sort_v1'
+const sort = ref<ShelfSort>('device')
+try {
+  const saved = localStorage.getItem(sortKey)
+  if (saved && sortModes.includes(saved as ShelfSort)) sort.value = saved as ShelfSort
+} catch { /* In-memory selection only. */ }
+watch(sort, value => { try { localStorage.setItem(sortKey, value) } catch { /* In-memory selection only. */ } })
+const sourceKey = (book: Book) => book.origin === 'loc_book' || (book.type & 256) ? 'local:' : book.origin ? 'source:' + book.origin : ''
+const sourceOptions = computed(() => {
+  const result = new Map<string,string>()
+  for (const book of shelf.value) {
+    const key = sourceKey(book)
+    if (key === 'local:') result.set(key,t('Sách cục bộ'))
+    else if (key && book.originName) result.set(key,book.originName)
+  }
+  return [...result].sort((a,b) => a[1].localeCompare(b[1],'vi'))
+})
+watch(sourceOptions, options => {
+  if (shelfSource.value && !options.some(([id]) => id === shelfSource.value)) shelfSource.value = ''
+})
 const books = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('vi')
-  return term ? shelf.value.filter(book => `${book.name} ${book.author}`.toLocaleLowerCase('vi').includes(term)) : shelf.value
+  const filtered = shelf.value.filter(book =>
+    (!shelfSource.value || sourceKey(book) === shelfSource.value) &&
+    (!term || `${book.name} ${book.author}`.toLocaleLowerCase('vi').includes(term)))
+  if (sort.value === 'name') filtered.sort((a,b) => a.name.localeCompare(b.name,'vi',{numeric:true}))
+  if (sort.value === 'read') filtered.sort((a,b) => (b.durChapterTime || 0) - (a.durChapterTime || 0))
+  if (sort.value === 'updated') filtered.sort((a,b) => (b.latestChapterTime || 0) - (a.latestChapterTime || 0))
+  return filtered
 })
 const shelfPending = ref(true)
 const shelfError = ref(false)

@@ -4,6 +4,7 @@ export const bookRoutes = [
   { path: '/media', name: 'media', component: () => import('../views/MediaReader.vue') },
   { path: '/downloads', name: 'downloads', component: () => import('../views/BookDownloads.vue') },
   { path: '/discovery', name: 'discovery', component: () => import('../views/BookDiscovery.vue') },
+  { path: '/discovery/book/:id/read', name: 'discoveryReader', props: true, component: () => import('../views/DiscoveryReader.vue') },
   { path: '/discovery/book/:id', name: 'discoveryBook', component: () => import('../views/DiscoveryBook.vue') },
   {
     path: '/',

@@ -9,6 +9,7 @@ import io.legado.app.R
 import io.legado.app.base.BaseActivity
 import io.legado.app.databinding.ActivityThemeManageBinding
 import io.legado.app.help.config.BookInfoComponentConfig
+import io.legado.app.help.config.BookInfoAccentPreset
 import io.legado.app.help.config.BookInfoComponentItem
 import io.legado.app.help.config.BookInfoPageStyle
 import io.legado.app.utils.toastOnUi
@@ -19,6 +20,7 @@ class BookInfoManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     override val binding by viewBinding(ActivityThemeManageBinding::inflate)
 
     private val styleState = mutableStateOf(BookInfoPageStyle.CLASSIC)
+    private val accentState = mutableStateOf(BookInfoAccentPreset.THEME)
     private val componentsState = mutableStateOf<List<BookInfoComponentItem>>(emptyList())
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
@@ -26,6 +28,7 @@ class BookInfoManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
         // Load initial state
         styleState.value = BookInfoComponentConfig.loadStyle()
+        accentState.value = BookInfoComponentConfig.loadAccent()
         componentsState.value = BookInfoComponentConfig.load()
 
         // Hide legacy XML views (tab_bar, tv_summary, btn_add)
@@ -50,8 +53,13 @@ class BookInfoManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             setContent {
                 BookInfoManageScreen(
                     style = styleState.value,
+                    accent = accentState.value,
                     components = componentsState.value,
                     onStyleChanged = ::onStyleChanged,
+                    onAccentChanged = {
+                        BookInfoComponentConfig.saveAccent(it)
+                        accentState.value = it
+                    },
                     onComponentToggle = ::onComponentToggle,
                     onReset = ::onReset,
                     onMoveItem = ::onMoveItem

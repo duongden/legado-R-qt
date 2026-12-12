@@ -2,7 +2,7 @@
   <div
     class="chapter-wrapper"
     :style="bodyTheme"
-    :class="{ night: isNight, day: !isNight }"
+    :class="{ night: isNight, day: !isNight, 'with-catalog': dockedCatalogVisible }"
     @click="showToolBar = !showToolBar"
   >
     <button
@@ -16,22 +16,18 @@
     >{{ showToolBar ? t('Ẩn công cụ') : t('Công cụ đọc') }}</button>
     <div id="reader-tools" class="tool-bar" :style="leftBarTheme" @click.stop @keydown.stop @keyup.stop>
       <div class="tools">
-        <el-popover
-          :placement="miniInterface ? 'bottom' : 'right'"
-          :width="popupWidth"
-          trigger="click"
-          :show-arrow="false"
-          v-model:visible="popCataVisible"
-          popper-class="pop-cata"
+        <button
+          v-if="desktopCatalog"
+          ref="desktopCatalogButton"
+          type="button"
+          class="tool-icon"
+          :aria-expanded="dockedCatalogVisible"
+          aria-controls="reader-catalog"
+          @click="desktopCatalogOpen = !desktopCatalogOpen"
         >
-          <PopCatalog @getContent="getContent" class="popup" @click.stop @keydown.stop @keyup.stop />
-          <template #reference>
-            <button type="button" class="tool-icon" :class="{ 'no-point': false }">
-              <div class="iconfont" aria-hidden="true">&#58905;</div>
-              <div class="icon-text">{{ t("Mục lục") }}</div>
-            </button>
-          </template>
-        </el-popover>
+          <div class="iconfont" aria-hidden="true">&#58905;</div>
+          <div class="icon-text">{{ t("Mục lục") }}</div>
+        </button>
         <el-popover
           :placement="miniInterface ? 'bottom' : 'right'"
           :width="popupWidth"
@@ -40,7 +36,7 @@
           v-model:visible="readSettingsVisible"
           popper-class="pop-setting"
         >
-          <read-settings class="popup" @click.stop @keydown.stop @keyup.stop />
+          <read-settings v-if="!discoveryId || readSettingsVisible" class="popup" @click.stop @keydown.stop @keyup.stop />
           <template #reference>
             <button type="button" class="tool-icon" :disabled="noPoint" :class="{ 'no-point': noPoint }">
               <div class="iconfont" aria-hidden="true">&#58971;</div>
@@ -48,10 +44,13 @@
             </button>
           </template>
         </el-popover>
-        <button v-if="!isRelay" type="button" class="tool-icon" @click="router.push({ name: 'downloads', query: { bookUrl: store.readingBook.bookUrl } })"><div class="iconfont" aria-hidden="true">↓</div><div class="icon-text">{{ t('Tải / Xuất') }}</div></button>
-        <button type="button" class="tool-icon" @click="toShelf">
+        <button v-if="!isRelay && !discoveryId" type="button" class="tool-icon" @click="router.push({ name: 'downloads', query: { bookUrl: store.readingBook.bookUrl } })"><div class="iconfont" aria-hidden="true">↓</div><div class="icon-text">{{ t('Tải / Xuất') }}</div></button>
+        <button type="button" class="tool-icon" :aria-expanded="readerToolsOpen" @click="readerToolsOpen = !readerToolsOpen">
+          <div aria-hidden="true">⌕</div><div class="icon-text">{{ t('Tìm trong chương') }}</div>
+        </button>
+        <button type="button" class="tool-icon" @click="leaveReader">
           <div class="iconfont" aria-hidden="true">&#58892;</div>
-          <div class="icon-text">{{ t("Tủ sách") }}</div>
+          <div class="icon-text">{{ t(discoveryId ? "Chi tiết" : "Tủ sách") }}</div>
         </button>
         <button type="button" class="tool-icon" :disabled="noPoint" :class="{ 'no-point': noPoint }" @click="toTop">
           <div class="iconfont" aria-hidden="true">&#58914;</div>
@@ -78,6 +77,19 @@
           <div class="iconfont" aria-hidden="true">&#58920;</div>
           <span v-if="miniInterface">{{ t("Chương trước") }}</span>
         </button>
+        <button
+          v-if="!desktopCatalog"
+          ref="mobileCatalogButton"
+          type="button"
+          class="tool-icon catalog-trigger"
+          aria-haspopup="dialog"
+          :aria-expanded="mobileCatalogOpen"
+          @click="mobileCatalogOpen = true"
+        >
+          <span class="iconfont" aria-hidden="true">&#58905;</span>
+          <span v-if="miniInterface">{{ t("Mục lục") }}</span>
+          <span v-else class="visually-hidden">{{ t("Mục lục") }}</span>
+        </button>
         <button type="button"
           class="tool-icon"
           :disabled="noPoint" :class="{ 'no-point': noPoint }"
@@ -89,16 +101,59 @@
         </button>
       </div>
     </div>
-    <button v-if="!isRelay" class="progress-sync-status" type="button"
+    <aside
+      v-if="dockedCatalogVisible"
+      id="reader-catalog"
+      class="reader-catalog-dock"
+      :aria-label="t('Mục lục')"
+      @click.stop
+      @keydown.esc.stop="closeDesktopCatalog"
+    >
+      <PopCatalog
+        :catalog="catalog" :visible="dockedCatalogVisible" :current-chapter-index="chapterIndex"
+        @getContent="selectCatalogChapter" @close="closeDesktopCatalog"
+      />
+    </aside>
+    <el-drawer
+      v-if="!desktopCatalog"
+      v-model="mobileCatalogOpen"
+      :title="t('Mục lục')"
+      :with-header="false"
+      direction="btt"
+      size="min(72dvh, 620px)"
+      append-to-body
+      destroy-on-close
+      class="reader-catalog-sheet"
+      @closed="mobileCatalogButton?.focus({ preventScroll: true })"
+    >
+      <PopCatalog
+        :catalog="catalog" :visible="mobileCatalogOpen" :current-chapter-index="chapterIndex"
+        @getContent="selectCatalogChapter" @close="mobileCatalogOpen = false"
+        @click.stop
+      />
+    </el-drawer>
+    <button v-if="!isRelay && !discoveryId" class="progress-sync-status" type="button"
       :data-status="store.progressSyncStatus" @click.stop="refreshProgress"
       aria-live="polite">{{ syncStatusText }}</button>
     <div class="chapter-bar"></div>
     <div class="chapter" ref="content" :style="chapterTheme">
       <div class="content">
         <div class="top-bar" ref="top"></div>
+        <section v-if="readerToolsOpen" class="reader-tools-panel" :aria-label="t('Tìm trong chương')" @click.stop>
+          <label>{{ t('Tìm trong chương') }} <input v-model="readerQuery" type="search" @keydown.enter.prevent="moveReaderHit(1)" /></label>
+          <span v-if="readerQuery.trim()" role="status">{{ readerHits.length ? (readerHitIndex + 1) + ' / ' + readerHits.length : t('Không tìm thấy') }}</span>
+          <button type="button" :disabled="!readerHits.length" :aria-label="t('Kết quả trước')" @click="moveReaderHit(-1)">↑</button>
+          <button type="button" :disabled="!readerHits.length" :aria-label="t('Kết quả sau')" @click="moveReaderHit(1)">↓</button>
+          <template v-if="bookmarkKey">
+            <button type="button" :disabled="!catalog[chapterIndex]" @click="bookmarkCurrentChapter">{{ t('Đánh dấu chương') }}</button>
+            <button v-if="bookmark" type="button" @click="openBookmark">{{ t('Đến dấu trang') }}: {{ bookmark.title }}</button>
+            <button v-if="bookmark" type="button" @click="writeBookmark(null)">{{ t('Xóa dấu trang') }}</button>
+          </template>
+        </section>
         <div
           v-for="data in chapterData"
           :key="data.index"
+          :data-reader-chapter="data.index"
           :chapterIndex="data.index"
           ref="chapter"
         >
@@ -106,6 +161,7 @@
             ref="chapterRef"
             :chapterIndex="data.index"
             :contents="data.content"
+            :plain-text="!!discoveryId"
             :title="data.title"
             :spacing="store.config.spacing"
             :fontSize="fontSize"
@@ -113,6 +169,10 @@
             @readedLengthChange="onReadedLengthChange"
             v-if="showContent"
           />
+        </div>
+        <div v-if="previewError" class="preview-error" @click.stop>
+          <p role="alert">{{ previewError }}</p>
+          <button type="button" class="tool-icon" @click="retryPreview">{{ t('Thử lại') }}</button>
         </div>
         <div class="loading" ref="loading"></div>
         <div class="bottom-bar" ref="bottom"></div>
@@ -123,6 +183,11 @@
 
 <script setup lang="ts">
 import { t } from '@/config/uiLanguage'
+import { getExploreChapterList, getExploreBookContent } from '@/api/discovery'
+import { literalHits, readBookmark } from '@/utils/readerTools.mjs'
+import type { BookChapter } from '@/book'
+
+const { discoveryId } = defineProps<{ discoveryId?: string }>()
 import { translationEpoch } from '@/api/translation'
 let translationViewAlive = true
 const translationViewEpoch = translationEpoch.value
@@ -139,26 +204,39 @@ import { isNullOrBlank } from '@/utils/utils'
 
 const content = ref()
 // loading spinner
-const { isLoading, loadingWrapper } = useLoading(content, t('Đang tải thông tin'))
+const { isLoading, loadingWrapper, showLoading, closeLoading } = useLoading(content, t('Đang tải thông tin'))
 const store = useBookStore()
 
 const {
-  catalog,
-  popCataVisible,
   readSettingsVisible,
   miniInterface,
-  showContent,
   theme,
   isNight,
 } = storeToRefs(store)
+
+// Discovery uses the same reader and preferences, but never enters the shelf store's
+// book/session/progress lifecycle. The opaque chapter id stays in this local catalog.
+const previewCatalog = ref<BookChapter[]>([])
+const previewIndex = ref(0)
+const previewVisible = ref(false)
+const previewError = ref('')
+const catalog = computed(() => discoveryId ? previewCatalog.value : store.catalog)
+const showContent = computed(() => discoveryId ? previewVisible.value : store.showContent)
+function setShowContent(visible: boolean) {
+  if (discoveryId) previewVisible.value = visible
+  else store.setShowContent(visible)
+}
 
 const chapterPos = computed({
   get: () => store.readingBook.chapterPos,
   set: value => (store.readingBook.chapterPos = value),
 })
 const chapterIndex = computed({
-  get: () => store.readingBook.chapterIndex,
-  set: value => (store.readingBook.chapterIndex = value),
+  get: () => discoveryId ? previewIndex.value : store.readingBook.chapterIndex,
+  set: value => {
+    if (discoveryId) previewIndex.value = value
+    else store.readingBook.chapterIndex = value
+  },
 })
 const isSeachBook = computed({
   get: () => store.readingBook.isSeachBook,
@@ -169,6 +247,7 @@ const isSeachBook = computed({
 watch(
   () => store.readingBook,
   book => {
+    if (discoveryId) return
     // 保存localStorage
     // localStorage.setItem(book.bookUrl, JSON.stringify(book));
     // Đọc gần đây
@@ -192,8 +271,8 @@ watchEffect(() => {
   }
 })
 const loadMore = () => {
-  const index = chapterData.value.slice(-1)[0].index
-  if (catalog.value.length - 1 > index) {
+  const index = chapterData.value[chapterData.value.length - 1]?.index
+  if (index !== undefined && catalog.value.length - 1 > index) {
     getContent(index + 1, false)
   }
 }
@@ -222,18 +301,29 @@ const bodyColor = computed(() => settings.themes[theme.value].body)
 const chapterColor = computed(() => settings.themes[theme.value].content)
 const popupColor = computed(() => settings.themes[theme.value].popup)
 
-const readWidth = computed(() => {
-  if (!miniInterface.value) {
-    return store.config.readWidth - 130 + 'px'
-  } else {
-    return window.innerWidth + 'px'
-  }
-})
+const catalogDockSpace = 264
+const desktopCatalogOpen = ref(true)
+const mobileCatalogOpen = ref(false)
+const desktopCatalogButton = ref<HTMLButtonElement>()
+const mobileCatalogButton = ref<HTMLButtonElement>()
 const viewportWidth = ref(window.innerWidth)
+const desktopCatalog = computed(() => viewportWidth.value >= 1100)
+const dockedCatalogVisible = computed(() => desktopCatalog.value && desktopCatalogOpen.value)
+const dockSpace = computed(() => dockedCatalogVisible.value ? catalogDockSpace : 0)
+const readerWidth = computed(() => Math.min(store.config.readWidth, viewportWidth.value - dockSpace.value - 136))
+const readWidth = computed(() => miniInterface.value ? '100%' : readerWidth.value - 130 + 'px')
+watch(desktopCatalog, wide => {
+  if (wide) mobileCatalogOpen.value = false
+})
+function closeDesktopCatalog() {
+  desktopCatalogOpen.value = false
+  desktopCatalogButton.value?.focus({ preventScroll: true })
+}
 const popupWidth = computed(() => Math.min(460, viewportWidth.value - 24))
 const bodyTheme = computed(() => {
   return {
     background: bodyColor.value,
+    '--catalog-space': dockSpace.value + 'px',
   }
 })
 const chapterTheme = computed(() => {
@@ -248,7 +338,7 @@ const leftBarTheme = computed(() => {
     background: popupColor.value,
     marginLeft: miniInterface.value
       ? 0
-      : -(store.config.readWidth / 2 + 68) + 'px',
+      : -(readerWidth.value / 2 + 68) + 'px',
     display: miniInterface.value && !showToolBar.value ? 'none' : 'block',
   }
 })
@@ -257,8 +347,7 @@ const rightBarTheme = computed(() => {
     background: popupColor.value,
     marginRight: miniInterface.value
       ? 0
-      : -(store.config.readWidth / 2 + 52) + 'px',
-    display: miniInterface.value && !showToolBar.value ? 'none' : 'block',
+      : -(readerWidth.value / 2 + 52) + 'px',
   }
 })
 
@@ -294,20 +383,113 @@ const toBottom = () => {
 
 // 书架路由切换
 const router = useRouter()
-const toShelf = () => {
-  router.push('/')
+const toShelf = () => { void router.push('/') }
+const leaveReader = () => {
+  if (discoveryId) void router.push({ name: 'discoveryBook', params: { id: discoveryId } })
+  else toShelf()
 }
 
 // 获取章节内容
 const chapterData = ref<{ index: number; content: string[]; title: string }[]>(
   [],
 )
+const readerToolsOpen = ref(false)
+const readerQuery = ref('')
+const readerHitIndex = ref(0)
+const readerHits = shallowRef<{ paragraph: HTMLElement; range: Range }[]>([])
+const bookmark = ref<ReturnType<typeof readBookmark>>(null)
+const bookmarkKey = computed(() => {
+  const url = store.readingBook.bookUrl
+  return !discoveryId && !isRelay && url ? 'legado.web.chapterBookmark:' + url : ''
+})
+const markRegistry = (CSS as typeof CSS & { highlights?: Map<string, unknown> }).highlights
+const HighlightSet = (window as Window & { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
+let activeParagraph: HTMLElement | undefined
+function clearReaderMatch() {
+  activeParagraph?.classList.remove('reader-hit-active')
+  activeParagraph = undefined
+  markRegistry?.delete('legado-reader-hit')
+}
+function showReaderHit(scroll: boolean) {
+  clearReaderMatch()
+  const match = readerHits.value[readerHitIndex.value]
+  if (!match) return
+  if (markRegistry && HighlightSet) markRegistry.set('legado-reader-hit', new HighlightSet(match.range))
+  activeParagraph = match.paragraph
+  activeParagraph.classList.add('reader-hit-active')
+  if (scroll) activeParagraph.scrollIntoView({ block: 'center' })
+}
+function moveReaderHit(direction: number) {
+  const count = readerHits.value.length
+  if (!count) return
+  readerHitIndex.value = (readerHitIndex.value + direction + count) % count
+  showReaderHit(true)
+}
+watch([readerQuery, readerToolsOpen, chapterIndex, chapterData, showContent], () => {
+  const hits: typeof readerHits.value = []
+  const root = content.value as HTMLElement | undefined
+  if (readerToolsOpen.value && readerQuery.value.trim() && root) {
+    for (const para of root.querySelectorAll<HTMLElement>(`[data-reader-chapter="${chapterIndex.value}"] p`)) {
+      const nodes: Text[] = []
+      const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT)
+      let textNode: Node | null
+      while ((textNode = walker.nextNode())) nodes.push(textNode as Text)
+      const fullText = nodes.map(node => node.data).join('')
+      for (const [start, end] of literalHits(fullText, readerQuery.value, 500 - hits.length)) {
+        const range = document.createRange()
+        let offset = 0
+        for (const node of nodes) {
+          const next = offset + node.length
+          if (start >= offset && start < next) range.setStart(node, start - offset)
+          if (end > offset && end <= next) { range.setEnd(node, end - offset); break }
+          offset = next
+        }
+        hits.push({ paragraph: para, range })
+      }
+      if (hits.length >= 500) break
+    }
+  }
+  readerHits.value = hits
+  readerHitIndex.value = 0
+  showReaderHit(false)
+}, { deep: true, flush: 'post' })
+onUnmounted(clearReaderMatch)
+watch(bookmarkKey, key => {
+  try { bookmark.value = key ? readBookmark(localStorage.getItem(key)) : null }
+  catch { bookmark.value = null }
+}, { immediate: true })
+function writeBookmark(value: typeof bookmark.value) {
+  const key = bookmarkKey.value
+  if (!key) return
+  try {
+    if (value) localStorage.setItem(key, JSON.stringify(value))
+    else localStorage.removeItem(key)
+    bookmark.value = value
+  } catch { ElMessage.warning(t('Không thể lưu dấu trang trên trình duyệt này')) }
+}
+function bookmarkCurrentChapter() {
+  const current = catalog.value[chapterIndex.value]
+  if (current) writeBookmark({ index: chapterIndex.value, title: current.title.slice(0, 512) })
+}
+function openBookmark() {
+  const value = bookmark.value
+  if (!value) return
+  const match = (chapter: BookChapter) => chapter.title.slice(0, 512) === value.title
+  const item = catalog.value[value.index]
+  const index = item && match(item) ? value.index : catalog.value.findIndex(match)
+  if (index >= 0) getContent(index)
+  else ElMessage.warning(t('Không tìm thấy chương đã đánh dấu'))
+}
 const noPoint = ref(true)
 let contentRequest = 0
 let restoringPosition = true
 let restoreTimer: ReturnType<typeof setTimeout> | undefined
 const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist = true) => {
   if (!catalog.value[index]) return
+  if (discoveryId) {
+    void readPreviewChapter(discoveryId, index, reloadChapter)
+    return
+  }
   const request = reloadChapter ? ++contentRequest : contentRequest
   if (reloadChapter) {
     restoringPosition = true
@@ -316,7 +498,7 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist
   }
   if (reloadChapter) {
     //展示进度条
-    store.setShowContent(false)
+    setShowContent(false)
     //强制滚回顶层
     jump(top.value, { duration: 0 })
     //从目录，按钮切换章节时保存进度 预加载时不保存
@@ -341,7 +523,7 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist
         }
         store.setContentLoading(true)
         noPoint.value = false
-        store.setShowContent(true)
+        setShowContent(true)
         if (res.data.isSuccess && reloadChapter) {
           void prefetch(index)
           toChapterPos(chapterPos)
@@ -356,17 +538,86 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist
         if (!translationViewAlive || translationViewEpoch !== translationEpoch.value || request !== contentRequest) return
         const content = [t('Không tải được nội dung chương!')]
         chapterData.value.push({ index, content, title })
-        store.setShowContent(true)
+        setShowContent(true)
         ElMessage.error(t('Không tải được nội dung chương'))
       },
     ),
   )
 }
 
+function selectCatalogChapter(index: number) {
+  mobileCatalogOpen.value = false
+  if (!discoveryId) {
+    chapterIndex.value = index
+    store.setContentLoading(true)
+    void store.saveBookProgress()
+  }
+  getContent(index)
+}
+
+let previewRequest: AbortController | undefined
+function abortPreview() {
+  previewRequest?.abort()
+  previewRequest = undefined
+}
+async function requestPreview<T>(load: (signal: AbortSignal) => Promise<T>, reportError = true) {
+  abortPreview()
+  const controller = new AbortController()
+  previewRequest = controller
+  if (reportError) previewError.value = ''
+  let result: T | undefined
+  showLoading()
+  try {
+    const data = await load(controller.signal)
+    if (!controller.signal.aborted) result = data
+  } catch (error) {
+    if (!controller.signal.aborted && reportError) {
+      previewError.value = error instanceof Error && error.name !== 'AxiosError'
+        ? error.message : t('Không tải được truyện')
+    }
+  } finally {
+    if (previewRequest === controller) {
+      previewRequest = undefined
+      closeLoading()
+    }
+  }
+  return result
+}
+async function loadPreviewCatalog(id: string) {
+  const chapters = await requestPreview(signal => getExploreChapterList(id, signal))
+  if (!chapters || !translationViewAlive) return
+  previewCatalog.value = chapters.map((item, index) => ({
+    title: item.title, index, url: item.id, baseUrl: '', bookUrl: '',
+    isVip: false, isPay: false, isVolume: false,
+  }))
+  if (chapters.length) getContent(0)
+  else previewError.value = t('Không có chương')
+}
+async function readPreviewChapter(id: string, index: number, reload: boolean) {
+  if (!reload && (previewError.value || previewRequest)) return
+  const { url: chapterId } = catalog.value[index]
+  if (reload) {
+    chapterIndex.value = index
+    setShowContent(false)
+    chapterData.value = []
+    jump(top.value, { duration: 0 })
+  }
+  const result = await requestPreview(signal => getExploreBookContent(id, chapterId, signal), reload)
+  if (!result || !translationViewAlive || (reload && chapterIndex.value !== index)) return
+  chapterData.value.push({ index, title: result.title, content: result.content.split(/\n+/) })
+  setShowContent(true)
+  noPoint.value = false
+}
+function retryPreview() {
+  if (!discoveryId) return
+  if (catalog.value.length) getContent(chapterIndex.value)
+  else void loadPreviewCatalog(discoveryId)
+}
+
 let prefetchId: string | undefined
 let prefetchEpoch = 0
 async function prefetch(index: number) {
-  if (isRelay || !translationViewAlive) return
+  if (discoveryId || isRelay || !translationViewAlive) return
   const request = ++prefetchEpoch
   try {
     const task = await preloadChapters(store.readingBook.bookUrl, index)
@@ -394,6 +645,10 @@ const saveBookProgressSoon = useDebounceFn(
 )
 
 const onReadedLengthChange = (index: number, pos: number) => {
+  if (discoveryId) {
+    if (showContent.value && !previewRequest) chapterIndex.value = index
+    return
+  }
   if (!translationViewAlive || translationViewEpoch !== translationEpoch.value ||
       restoringPosition || document.visibilityState === 'hidden') return
   saveReadingBookProgressToBrowser(index, pos)
@@ -442,14 +697,14 @@ const onVisibilityChange = () => {
 const onPageHide = () => { void store.saveBookProgress(true) }
 let progressTimer: ReturnType<typeof setInterval> | undefined
 watch(() => store.remoteProgressEpoch, () => {
-  if (!translationViewAlive) return
+  if (discoveryId || !translationViewAlive) return
   getContent(store.readingBook.chapterIndex, true, store.readingBook.chapterPos, false)
 })
 // 定时同步
 
 // 章节切换
 const toNextChapter = () => {
-  store.setContentLoading(true)
+  if (!discoveryId) store.setContentLoading(true)
   const index = chapterIndex.value + 1
   if (typeof catalog.value[index] !== 'undefined') {
     ElMessage({
@@ -465,7 +720,7 @@ const toNextChapter = () => {
   }
 }
 const toPreChapter = () => {
-  store.setContentLoading(true)
+  if (!discoveryId) store.setContentLoading(true)
   const index = chapterIndex.value - 1
   if (typeof catalog.value[index] !== 'undefined') {
     ElMessage({
@@ -483,12 +738,12 @@ const toPreChapter = () => {
 
 const isReadingControl = (event: KeyboardEvent) =>
   event.target instanceof Element && !!event.target.closest(
-    'button, input, textarea, select, [contenteditable="true"], [role="dialog"], .el-popper',
+    'button, input, textarea, select, [contenteditable="true"], [role="dialog"], .el-popper, .reader-catalog-dock',
   )
 let canJump = true
 // 监听方向键
 const handleKeyPress = (event: KeyboardEvent) => {
-  if (!canJump || isReadingControl(event) || readSettingsVisible.value || popCataVisible.value) return
+  if (!canJump || isReadingControl(event) || readSettingsVisible.value || mobileCatalogOpen.value) return
   switch (event.key) {
     case 'ArrowLeft':
       event.stopPropagation()
@@ -535,16 +790,33 @@ const handleKeyPress = (event: KeyboardEvent) => {
 
 // 阻止默认滚动事件
 const ignoreKeyPress = (event: KeyboardEvent) => {
-  if (isReadingControl(event) || readSettingsVisible.value || popCataVisible.value) return
+  if (isReadingControl(event) || readSettingsVisible.value || mobileCatalogOpen.value) return
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
     event.preventDefault()
     event.stopPropagation()
   }
 }
 
+function setupReaderControls(resize = true) {
+  if (resize) {
+    onResize()
+    window.addEventListener('resize', onResize)
+  }
+  window.addEventListener('keyup', handleKeyPress)
+  window.addEventListener('keydown', ignoreKeyPress)
+  scrollObserver = new IntersectionObserver(onReachBottom, { rootMargin: '-100% 0% 20% 0%' })
+  if (infiniteLoading.value) scrollObserver.observe(loading.value)
+}
+
 onMounted(async () => {
-  await store.loadWebConfig()
+  if (discoveryId && isRelay) { void router.replace('/'); return }
+  try { await store.loadWebConfig() } catch (error) { if (!discoveryId) throw error }
   if (!translationViewAlive || translationViewEpoch !== translationEpoch.value) return
+  if (discoveryId) {
+    setupReaderControls()
+    await loadPreviewCatalog(discoveryId)
+    return
+  }
   //获取书籍数据
   const bookUrl = sessionStorage.getItem('bookUrl')
   const name = sessionStorage.getItem('bookName')
@@ -577,19 +849,13 @@ onMounted(async () => {
         try { await store.startProgressSync() } catch { /* Retry through the status button. */ }
       }
       if (!translationViewAlive) return
-      window.addEventListener('keyup', handleKeyPress)
-      window.addEventListener('keydown', ignoreKeyPress)
+      setupReaderControls(false)
       // 兼容Safari < 14
       document.addEventListener('visibilitychange', onVisibilityChange)
       window.addEventListener('pagehide', onPageHide)
       window.addEventListener('focus', refreshProgress)
       window.addEventListener('online', refreshProgress)
       if (!isRelay) progressTimer = setInterval(() => { void refreshProgress() }, 5000)
-      //监听底部加载
-      scrollObserver = new IntersectionObserver(onReachBottom, {
-        rootMargin: '-100% 0% 20% 0%',
-      })
-      if (infiniteLoading.value === true) scrollObserver.observe(loading.value)
       //第二次点击同一本书 页面标题不会变化
       document.title = '...'
       document.title = (name as string) + ' | ' + (chapters[store.readingBook.chapterIndex]?.title || '')
@@ -604,14 +870,14 @@ onUnmounted(() => {
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('focus', refreshProgress)
   window.removeEventListener('online', refreshProgress)
-  store.stopProgressSync()
+  if (discoveryId) abortPreview()
+  else store.stopProgressSync()
   window.removeEventListener('keyup', handleKeyPress)
   window.removeEventListener('keydown', ignoreKeyPress)
   window.removeEventListener('resize', onResize)
   // 兼容Safari < 14
   document.removeEventListener('visibilitychange', onVisibilityChange)
   readSettingsVisible.value = false
-  popCataVisible.value = false
   scrollObserver?.disconnect()
   scrollObserver = null
 })
@@ -643,6 +909,7 @@ const addToBookShelfConfirm = async () => {
   }
 }
 onBeforeRouteLeave(async () => {
+  if (discoveryId) return
   await store.saveBookProgress()
   if (!isRelay && store.hasPendingReadProgress()) {
     ElMessage.warning(t('Chưa lưu được tiến trình. Hãy kết nối lại rồi thử rời trang.'))
@@ -659,13 +926,24 @@ onBeforeRouteLeave(async () => {
 .progress-sync-status[data-status="offline"] { color:var(--ink); }
 @media(max-width:775px) { .progress-sync-status { top:auto; bottom:68px; right:12px; } }
 .chapter-wrapper { min-height:100vh; color:var(--ink); }
+.chapter-wrapper.with-catalog { padding-left:var(--catalog-space); }
+.reader-catalog-dock { position:fixed; inset:72px auto 16px 12px; width:calc(var(--catalog-space) - 24px); z-index:99; border:var(--border-ui); border-radius:var(--radius-card); overflow:hidden; background:var(--surface); }
+:global(.reader-catalog-sheet) { border-radius:var(--radius-card) var(--radius-card) 0 0; background:var(--surface); }
+:global(.reader-catalog-sheet .el-drawer__body) { padding:0 0 env(safe-area-inset-bottom); overflow:hidden; display:flex; flex-direction:column; }
 .chapter { padding:0 65px; margin:0 auto; min-height:100vh; border-inline:1px solid var(--line); }
 .content { line-height:1.8; }
+.reader-tools-panel { position:sticky; top:58px; z-index:90; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px; margin-bottom:20px; background:var(--surface); color:var(--ink); border:var(--border-ui); border-radius:var(--radius-control); }
+.reader-tools-panel label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.reader-tools-panel input,.reader-tools-panel button { max-width:100%; padding:5px; font:inherit; color:var(--ink); background:var(--page); border:var(--border-ui); border-radius:var(--radius-control); }
+:deep(.reader-hit-active) { outline:1px solid var(--accent); border-radius:4px; }
+:global(::highlight(legado-reader-hit)) { background:#f0c75b; color:#19160c; }
+.preview-error { overflow-wrap:anywhere; }
+.preview-error button { width:auto; min-height:40px; padding:8px 14px; border:var(--border-ui); border-radius:var(--radius-control); }
 .top-bar { height:56px; }
 .bottom-bar { height:120px; }
 .tool-bar,.read-bar { position:fixed; z-index:100; border:var(--border-ui); border-radius:var(--radius-card); box-shadow:var(--shadow-overlay); overflow:hidden; }
-.tool-bar { top:80px; left:50%; }
-.read-bar { bottom:24px; right:50%; }
+.tool-bar { top:80px; left:calc(50% + var(--catalog-space) / 2); }
+.read-bar { bottom:24px; right:calc(50% - var(--catalog-space) / 2); }
 .tools { display:flex; flex-direction:column; }
 .tool-icon { border:0; background:transparent; color:var(--ink); font:inherit; cursor:pointer; width:58px; min-height:60px; padding:10px 2px; }
 .tool-icon:hover { background:var(--hover); }
@@ -673,15 +951,19 @@ onBeforeRouteLeave(async () => {
 .iconfont { font-family:iconfont; font-size:18px; }
 .icon-text { font-size:11px; margin-top:6px; }
 .read-bar .tool-icon { width:42px; min-height:48px; }
-.toolbar-toggle { position:fixed; right:16px; bottom:114px; z-index:101; border:var(--border-ui); border-radius:24px; padding:12px 16px; color:var(--ink); font:inherit; box-shadow:var(--shadow-overlay); cursor:pointer; }
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.toolbar-toggle { position:fixed; right:16px; bottom:calc(114px + env(safe-area-inset-bottom)); z-index:101; border:var(--border-ui); border-radius:24px; padding:12px 16px; color:var(--ink); font:inherit; box-shadow:var(--shadow-overlay); cursor:pointer; }
 @media(max-width:775px) {
  .chapter { width:100% !important; padding:0 22px; box-sizing:border-box; border:0; }
  .top-bar { height:92px; }
+ .reader-tools-panel { top:146px; }
  .tool-bar .tool-icon { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:68px; height:68px; padding:6px 2px; }
  .tool-bar .icon-text { font-size:10px; line-height:1.3; margin:0; }
  .tool-bar { top:72px; left:8px; width:calc(100% - 18px); }
  .tools { flex-direction:row; justify-content:space-around; }
- .read-bar { right:8px; bottom:8px; width:calc(100% - 18px); }
- .read-bar .tool-icon { width:auto; padding:12px; display:flex; align-items:center; gap:10px; font-size:13px; }
+ .read-bar { right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); width:calc(100% - 16px); }
+ .read-bar .tools { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .read-bar .tool-icon { width:100%; padding:6px 2px; display:flex; align-items:center; justify-content:center; gap:4px; font-size:12px; }
+ .read-bar .catalog-trigger { border-inline:1px solid var(--line); }
 }
 </style>

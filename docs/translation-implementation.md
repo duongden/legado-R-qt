@@ -1,6 +1,3 @@
-> Ghi chú bản public: tài liệu dưới đây ghi lại quá trình triển khai trước đây.
-> Bản repo này không kèm từ điển hoặc Rule.txt; xem [phạm vi phát hành](PUBLICATION.md).
-
 # Tiến độ dịch Trung → Việt — 2026-10-02
 
 Tham chiếu: [kế hoạch](chinese-vietnamese-translation-plan.md). Nguồn port là checkout
@@ -13,6 +10,11 @@ Tham chiếu: [kế hoạch](chinese-vietnamese-translation-plan.md). Nguồn po
 - Công tắc mặc định tắt trong thiết lập khác; nhập/khôi phục riêng Names, VietPhrase,
   phiên âm. Nhập TXT giữ nghĩa đầu tiên, lọc nhiễu tiêu đề chương, chuẩn bị và kiểm tra
   trước khi chuyển file đánh dấu thế hệ đang dùng bằng `AtomicFile`.
+- Trong **Thiết lập khác**, mỗi mục Names, VietPhrase, Phiên âm và Rule.txt hỗ trợ
+  **Xóa tệp đang dùng** (có xác nhận). Mục đã xóa ở trạng thái trống qua lần mở lại
+  ứng dụng; chỉ **Nhập** hoặc **Khôi phục mặc định** mới bật lại dữ liệu của mục đó.
+  Bản nhập nội bộ bị dọn; không xóa tệp nguồn do người dùng chọn hoặc tài nguyên
+  đóng gói trong APK. Nếu xóa cả bốn mục, không còn dữ liệu tra cứu để dịch.
 - Rule.txt mặc định là nguyên bộ **v21 — NO NE:PN**, 633 rule; SHA-256
   `c4b06d49598d603072dc2a8f42d1cfa5928538582c6d4ae6439ab013a912dd21` khớp file
   người dùng chỉ định trong `vbookVP/TTV/Rule-TXT`. Không dùng v20 hoặc Pronouns.
@@ -26,8 +28,10 @@ Tham chiếu: [kế hoạch](chinese-vietnamese-translation-plan.md). Nguồn po
   Trong **Quản lý Rule.txt v21**, nhập TXT thay thế toàn bộ hoặc khôi phục mặc định.
   File nhập có bất kỳ lỗi nào bị từ chối trước khi chuyển bộ đang dùng; báo dòng lỗi.
   Parser riêng giữ `/` trong phân số; rule có nhiều nghĩa ngăn bằng `¦` bị từ chối.
-  Name/VietPhrase chỉ lấy nghĩa đầu qua `/` hoặc `¦`. Snapshot/revision/cache bao gồm
-  rule; đổi công tắc làm mới revision và tải lại chương như đổi từ điển.
+  VietPhrase chỉ hiện nghĩa đầu dù ngăn bằng `/`, `|`, `¦` hay các biến thể
+  Unicode `／`, `｜`, `∕`, `⁄`. Áp dụng khi tra để dùng được cả DAT đã nhập;
+  Names giữ quy tắc cũ (`/` và `¦`). Snapshot/revision/cache bao gồm rule;
+  đổi công tắc làm mới revision và tải lại chương như đổi từ điển.
 - Nạp từ điển trên IO, dịch trên Default, cache kết quả 10 MiB theo loại dịch và
   revision từ điển. Hủy tác vụ được truyền lên caller; lỗi dịch trả văn bản gốc.
 - Native dịch sau thay thế, trước tạo đoạn hiển thị. Tiêu đề dịch qua `displayTitle`.

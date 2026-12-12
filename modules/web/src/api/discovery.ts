@@ -14,6 +14,8 @@ export type ExploreBook = {
 }
 export type ExplorePage = { books: ExploreBook[]; page: number; hasMore: boolean }
 export type ExploreAdded = { reader: ExploreReader; added: boolean }
+export type ExploreChapter = { id: string; title: string }
+export type ExploreChapterText = { title: string; content: string; format: 'text' }
 
 async function get<T>(path: string, params: Record<string, string | number> = {}, signal?: AbortSignal): Promise<T> {
   const { data } = await ajax.get<LeagdoApiResponse<T>>(path, {
@@ -25,13 +27,18 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
 export const getExploreSources = (signal?: AbortSignal) => get<ExploreSource[]>('getExploreSources', {}, signal)
 export const getExploreCategories = (sourceId: string, signal?: AbortSignal) =>
   get<ExploreCategory[]>('getExploreCategories', { sourceId }, signal)
-export const getExploreBooks = (params: { sourceId: string; categoryId?: string; query?: string; page: number }, signal?: AbortSignal) =>
+export const getExploreBooks = (params: { sourceId: string; categoryId?: string; query?: string; page: number; limit?: number }, signal?: AbortSignal) =>
   get<ExplorePage>('getExploreBooks', {
     sourceId: params.sourceId, page: params.page,
     ...(params.categoryId ? { categoryId: params.categoryId } : {}),
     ...(params.query ? { query: params.query } : {}),
+    ...(params.limit !== undefined ? { limit: params.limit } : {}),
   }, signal)
 export const getExploreInfo = (id: string, signal?: AbortSignal) => get<ExploreBook>('getExploreBookInfo', { id }, signal)
+export const getExploreChapterList = (id: string, signal?: AbortSignal) =>
+  get<ExploreChapter[]>('getExploreChapterList', { id }, signal)
+export const getExploreBookContent = (id: string, chapterId: string, signal?: AbortSignal) =>
+  get<ExploreChapterText>('getExploreBookContent', { id, chapterId }, signal)
 export const addExploreBook = async (id: string): Promise<ExploreAdded> => {
   const { data } = await ajax.post<LeagdoApiResponse<ExploreAdded>>('addExploreBook', { id }, { timeout: 65000 })
   if (!data.isSuccess) throw new Error(t(data.errorMsg))

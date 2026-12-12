@@ -129,25 +129,25 @@ const getBookContent = (
 const deleteBook = (book: BaseBook) =>
   ajax.post<LeagdoApiResponse<string>>('deleteBook', book)
 
-const isBookSource = /bookSource/i.test(location.href)
+const isBookSource = () => /^#\/bookSource(?:[/?]|$)/i.test(location.hash)
 
 // 源编辑API
 // Http
 const getSources = () =>
-  isBookSource ? ajax.get('getBookSources') : ajax.get('getRssSources')
+  isBookSource() ? ajax.get('getBookSources') : ajax.get('getRssSources')
 
-const saveSource = (data: Source) =>
-  isBookSource
+const saveSource = (data: Source, bookMode = isBookSource()) =>
+  bookMode
     ? ajax.post<LeagdoApiResponse<string>>('saveBookSource', data)
     : ajax.post<LeagdoApiResponse<string>>('saveRssSource', data)
 
 const saveSources = (data: Source[]) =>
-  isBookSource
+  isBookSource()
     ? ajax.post<LeagdoApiResponse<Source[]>>('saveBookSources', data)
     : ajax.post<LeagdoApiResponse<Source[]>>('saveRssSources', data)
 
 const deleteSource = (data: Source[]) =>
-  isBookSource
+  isBookSource()
     ? ajax.post<LeagdoApiResponse<string>>('deleteBookSources', data)
     : ajax.post<LeagdoApiResponse<string>>('deleteRssSources', data)
 
@@ -157,9 +157,10 @@ const debug = (
   /** @type {string} */ searchKey: string,
   /** @type {(data: string) => void} */ onReceive: (data: string) => void,
   /** @type {() => void} */ onFinish: () => void,
+  bookMode = isBookSource(),
 ) => {
   const url = new URL(
-    `${isBookSource ? 'bookSource' : 'rssSource'}Debug`,
+    `${bookMode ? 'bookSource' : 'rssSource'}Debug`,
     legado_webSocket_entry_point,
   )
 
@@ -176,6 +177,7 @@ const debug = (
   socket.onclose = () => {
     onFinish()
   }
+  return socket
 }
 
 /**

@@ -39,12 +39,27 @@ object ExploreController {
     suspend fun books(parameters: Map<String, List<String>>) = response {
         val pageText = parameters["page"]?.firstOrNull() ?: "1"
         val page = pageText.toIntOrNull() ?: error("Số trang không hợp lệ")
+        val limit = parameters["limit"]?.firstOrNull()?.let {
+            it.toIntOrNull() ?: error("Giới hạn kết quả không hợp lệ")
+        } ?: 200
         val result = service.list(parameters.required("sourceId"), parameters["categoryId"]?.firstOrNull(),
-            parameters["query"]?.firstOrNull(), page)
+            parameters["query"]?.firstOrNull(), page, limit)
         result.copy(books = result.books.map { display(it, BookController.requestedTranslation(parameters)) })
     }
     suspend fun info(parameters: Map<String, List<String>>) = response {
         display(service.info(parameters.required("id")), BookController.requestedTranslation(parameters))
+    }
+    suspend fun chapters(parameters: Map<String, List<String>>) = response {
+        val toc = service.previewChapters(parameters.required("id"))
+        if (!BookController.requestedTranslation(parameters)) toc
+        else toc.map { it.copy(title = TranslateUtils.translate(it.title, TranslateUtils.Kind.TITLE)) }
+    }
+    suspend fun content(parameters: Map<String, List<String>>) = response {
+        val chapter = service.previewContent(parameters.required("id"), parameters.required("chapterId"))
+        if (!BookController.requestedTranslation(parameters)) chapter else chapter.copy(
+            title = TranslateUtils.translate(chapter.title, TranslateUtils.Kind.TITLE),
+            content = TranslateUtils.translate(chapter.content, TranslateUtils.Kind.CONTENT)
+        )
     }
     suspend fun add(postData: String?) = response {
         val id = JSONObject(requireNotNull(postData)).getString("id")

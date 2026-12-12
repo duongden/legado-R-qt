@@ -8,6 +8,7 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.rule.ExploreKind
 import io.legado.app.help.book.isNotShelf
+import io.legado.app.help.book.isOnLineTxt
 import io.legado.app.help.source.exploreKinds
 import io.legado.app.model.BookshelfAdder
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +32,7 @@ class DiscoveryService(
         suspend fun search(source: BookSource, query: String, page: Int): List<Book>
         suspend fun info(source: BookSource, book: Book): Book
         suspend fun chapters(source: BookSource, book: Book): List<BookChapter>
+        suspend fun content(source: BookSource, book: Book, chapter: BookChapter, nextUrl: String?): String
     }
     object NativeEngine : Engine {
         override suspend fun kinds(source: BookSource) = source.exploreKinds()
@@ -41,6 +43,8 @@ class DiscoveryService(
         override suspend fun info(source: BookSource, book: Book) = WebBook.getBookInfoAwait(source, book)
         override suspend fun chapters(source: BookSource, book: Book) =
             WebBook.getChapterListAwait(source, book, runPerJs = true, isFromBookInfo = true).getOrThrow()
+        override suspend fun content(source: BookSource, book: Book, chapter: BookChapter, nextUrl: String?) =
+            WebBook.getContentAwait(source, book, chapter, nextUrl, discoveryPreview = true)
     }
 
     data class Source(val id: String, val name: String, val group: String?, val canSearch: Boolean, val type: Int = BookSourceType.default)
@@ -52,10 +56,14 @@ class DiscoveryService(
         val sourceName: String, val hasCover: Boolean, val reader: Reader?, val type: Int = BookType.text)
     data class Page(val books: List<Item>, val page: Int, val hasMore: Boolean)
     data class Added(val reader: Reader, val added: Boolean)
+    data class Chapter(val id: String, val title: String)
+    data class ChapterText(val title: String, val content: String, val format: String = "text")
+    private data class CachedChapter(val id: String, val chapter: BookChapter)
     private data class CachedCategory(val sourceUrl: String, val url: String)
     private class CachedBook(val sourceUrl: String, var book: Book) {
         val mutex = Mutex()
         var detailed = false
+        var previewToc: List<CachedChapter>? = null
     }
     private data class Entry<T>(val value: T, var touched: Long)
     private val categories = LinkedHashMap<String, Entry<CachedCategory>>(16, .75f, true)
@@ -120,8 +128,9 @@ class DiscoveryService(
         }
     }
 
-    suspend fun list(sourceId: String, categoryId: String?, query: String?, page: Int): Page {
+    suspend fun list(sourceId: String, categoryId: String?, query: String?, page: Int, limit: Int = 200): Page {
         require(page in 1..1000) { "Số trang không hợp lệ" }
+        require(limit in 1..200) { "Giới hạn kết quả không hợp lệ" }
         val source = source(sourceId)
         val keyword = query?.trim().orEmpty()
         require(keyword.length <= 200) { "Từ khóa quá dài" }
@@ -133,13 +142,13 @@ class DiscoveryService(
             require(category.sourceUrl == source.bookSourceUrl) { "Danh mục không thuộc nguồn đã chọn" }
             request { engine.books(source, category.url, page) }
         }
-        val items = result.distinctBy { it.bookUrl }.take(200).map { book ->
+        val items = result.asSequence().distinctBy { it.bookUrl }.take(limit).map { book ->
             book.origin = source.bookSourceUrl
             book.originName = source.bookSourceName
             val id = UUID.randomUUID().toString()
             put(books, id, CachedBook(source.bookSourceUrl, book), 512)
             item(id, book)
-        }
+        }.toList()
         return Page(items, page, items.isNotEmpty())
     }
 
@@ -151,8 +160,10 @@ class DiscoveryService(
         book.wordCount?.take(128), book.latestChapterTitle?.take(512), book.originName,
         !book.coverUrl.isNullOrBlank(), shelf(book)?.let(::reader), book.type)
 
-    private fun introText(value: String): String {
-        val document = Jsoup.parse(value.take(32768))
+    private fun introText(value: String) = plainText(value.take(32768)).take(8192)
+
+    private fun plainText(value: String): String {
+        val document = Jsoup.parse(value)
         document.select("script,style,noscript").remove()
         document.select("br").forEach { it.replaceWith(org.jsoup.nodes.TextNode("\n")) }
         document.select("p,div,li,h1,h2,h3,h4,blockquote,section,article,hr").forEach {
@@ -160,7 +171,7 @@ class DiscoveryService(
             it.appendChild(org.jsoup.nodes.TextNode("\n"))
         }
         return document.body().wholeText().replace("\r\n", "\n").replace('\r', '\n')
-            .lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim().take(8192)
+            .lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim()
     }
 
     private suspend fun details(cached: CachedBook, source: BookSource): Book {
@@ -181,6 +192,39 @@ class DiscoveryService(
         val cached = get(books, id)
         sourceByUrl(cached.sourceUrl)
         return cached.book.coverUrl
+    }
+
+    private fun requirePreviewBook(book: Book, source: BookSource) {
+        check(book.isOnLineTxt && book.type and (BookType.video or BookType.audio or BookType.image or BookType.webFile) == 0 &&
+            !source.getContentRule().content.isNullOrBlank()) { "Chỉ có thể đọc ngoài Tủ sách với truyện chữ." }
+    }
+
+    suspend fun previewChapters(id: String): List<Chapter> {
+        val cached = get(books, id)
+        return cached.mutex.withLock {
+            val source = sourceByUrl(cached.sourceUrl)
+            val book = details(cached, source)
+            requirePreviewBook(book, source)
+            val toc = cached.previewToc ?: request { engine.chapters(source, book) }.also {
+                check(it.isNotEmpty()) { "Nguồn không trả về mục lục." }
+            }.map { CachedChapter(UUID.randomUUID().toString(), it) }.also { cached.previewToc = it }
+            toc.map { Chapter(it.id, plainText(it.chapter.title)) }
+        }
+    }
+
+    suspend fun previewContent(id: String, chapterId: String): ChapterText {
+        val cached = get(books, id)
+        return cached.mutex.withLock {
+            val source = sourceByUrl(cached.sourceUrl)
+            val toc = cached.previewToc ?: error("Hãy mở lại mục lục trước khi đọc chương.")
+            val index = toc.indexOfFirst { it.id == chapterId }
+            check(index >= 0) { "Chương không thuộc mục lục này. Hãy mở lại mục lục." }
+            val book = cached.book
+            requirePreviewBook(book, source)
+            val chapter = toc[index].chapter.copy()
+            val content = request { engine.content(source, book, chapter, toc.getOrNull(index + 1)?.chapter?.url) }
+            ChapterText(plainText(chapter.title), plainText(content))
+        }
     }
 
     suspend fun add(id: String): Added {

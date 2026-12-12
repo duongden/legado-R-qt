@@ -9,6 +9,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.rule.ExploreKind
+import io.legado.app.data.entities.rule.ContentRule
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.model.BookshelfAdder
 import io.legado.app.utils.GSON
@@ -39,6 +40,9 @@ class DiscoveryServiceTest {
         var emptyToc = false
         var intro = "<b>Giới thiệu</b>"
         var mediaType = BookType.text
+        var nextChapterUrl: String? = null
+        var contentCalls = 0
+        var extraSearchResults = false
         override suspend fun kinds(source: BookSource) = listOf(
             ExploreKind("Danh mục"), ExploreKind("Mới", "/new?page={{page}}"),
             ExploreKind("Bộ lọc", type = "button", action = "private-script")
@@ -51,7 +55,11 @@ class DiscoveryServiceTest {
         }
         override suspend fun search(source: BookSource, query: String, page: Int): List<Book> {
             lastQuery = query
-            return books(source, "search", page)
+            val results = books(source, "search", page)
+            if (!extraSearchResults || results.isEmpty()) return results
+            val first = results.first()
+            return listOf(first, first.copy(), first.copy(bookUrl = "${first.bookUrl}-2", name = "Truyện hai"),
+                first.copy(bookUrl = "${first.bookUrl}-3", name = "Truyện ba"))
         }
         override suspend fun info(source: BookSource, book: Book) = book.apply {
             type = mediaType
@@ -63,12 +71,18 @@ class DiscoveryServiceTest {
                 BookChapter(bookUrl = book.bookUrl, url = "${book.bookUrl}/$it", index = it,
                     title = "Chương ${it + 1}", isVip = it >= 3, isPay = false)
             }
+        override suspend fun content(source: BookSource, book: Book, chapter: BookChapter, nextUrl: String?): String {
+            nextChapterUrl = nextUrl
+            contentCalls++
+            return "<p>Nội dung ${chapter.index + 1}</p><script>private-script</script>"
+        }
     }
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
         db.bookSourceDao.insert(BookSource(bookSourceUrl = sourceUrl, bookSourceName = "Nguồn",
-            exploreUrl = "Mới::/new", searchUrl = "/search?q={{key}}", header = "private-header", jsLib = "private-script"))
+            exploreUrl = "Mới::/new", searchUrl = "/search?q={{key}}", header = "private-header", jsLib = "private-script",
+            ruleContent = ContentRule(content = "$.content")))
         service = DiscoveryService(db, engine, { now }) { book, chapters, _ ->
             adds++
             BookshelfAdder.persist(db, book, chapters)
@@ -107,6 +121,16 @@ class DiscoveryServiceTest {
         assertEquals(0, adds)
         assertFalse(GSON.toJson(detail).contains("private-variable"))
         assertFalse(GSON.toJson(detail).contains("tocUrl"))
+    }
+    @Test fun searchResultLimitAppliesAfterDeduplicationWithoutChangingDefault() = runBlocking {
+        engine.extraSearchResults = true
+        val source = service.sources().single()
+        val limited = service.list(source.id, null, "Truyện", 1, limit = 2)
+        assertEquals(listOf("Truyện", "Truyện hai"), limited.books.map { it.name })
+        assertEquals("Truyện hai", service.info(limited.books.last().id).name)
+        assertEquals(3, service.list(source.id, null, "Truyện", 1).books.size)
+        assertTrue(runCatching { service.list(source.id, null, "Truyện", 1, limit = 0) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0, adds)
     }
     @Test fun introKeepsPlainTextNewlinesAndBlankParagraphs() = runBlocking {
         engine.intro = "Đoạn một\nDòng hai\n\nĐoạn ba"
@@ -181,6 +205,40 @@ class DiscoveryServiceTest {
         val item = firstBook(); engine.mediaType = BookType.audio
         assertEquals(BookType.audio, service.info(item.id).type)
         assertEquals(BookType.audio, service.add(item.id).reader.type)
+    }
+    @Test fun previewReadsTwoChaptersWithoutSavingBookTocOrProgress() = runBlocking {
+        db.bookDao.insert(Book(bookUrl = "existing", name = "Unrelated", durChapterIndex = 3,
+            durChapterPos = 12, durChapterTime = 42))
+        fun shelfSnapshot() = db.bookDao.all.associate { book ->
+            book.bookUrl to Triple(book.durChapterIndex, book.durChapterPos, book.durChapterTime)
+        }
+        val before = shelfSnapshot()
+        val item = firstBook()
+        val toc = service.previewChapters(item.id)
+        assertEquals(toc, service.previewChapters(item.id))
+        assertEquals((1..7).map { "Chương $it" }, toc.map { it.title })
+        assertFalse(GSON.toJson(toc).contains(bookUrl))
+        val first = service.previewContent(item.id, toc[0].id)
+        val second = service.previewContent(item.id, toc[1].id)
+        assertEquals("text", first.format)
+        assertEquals("Nội dung 1", first.content)
+        assertEquals("Nội dung 2", second.content)
+        assertEquals("$bookUrl/2", engine.nextChapterUrl)
+        assertEquals(0, adds)
+        assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
+        assertEquals(before, shelfSnapshot())
+    }
+    @Test fun previewRejectsForeignChapterExpiredBookAndMedia() = runBlocking {
+        val first = firstBook()
+        val second = firstBook()
+        val foreign = service.previewChapters(first.id).first().id
+        service.previewChapters(second.id)
+        assertTrue(runCatching { service.previewContent(second.id, foreign) }.isFailure)
+        assertEquals(0, engine.contentCalls)
+        now = 31 * 60 * 1000L
+        assertTrue(runCatching { service.previewContent(first.id, foreign) }.isFailure)
+        engine.mediaType = BookType.audio
+        assertTrue(runCatching { service.previewChapters(firstBook().id) }.isFailure)
     }
     @Test fun nativeAndWebAddPreserveTemporaryReadingPosition() {
         db.bookDao.insert(Book(bookUrl = bookUrl, name = "Truyện", author = "Tác giả",

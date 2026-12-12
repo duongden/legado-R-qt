@@ -7,6 +7,7 @@ import io.legado.app.api.controller.WebMediaController
 import io.legado.app.api.controller.WebLibraryController
 import io.legado.app.api.controller.BookController
 import io.legado.app.api.controller.ExploreController
+import io.legado.app.api.controller.SourceHealthController
 import io.legado.app.api.controller.ReadProgressController
 import io.legado.app.api.controller.BookSourceController
 import io.legado.app.api.controller.BookSourceWebController
@@ -68,6 +69,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                             "/deleteBook" -> BookController.deleteBook(postData)
                             "/saveBookProgress" -> BookController.saveBookProgress(postData)
                             "/saveReadProgress" -> ReadProgressController.save(postData)
+                            "/checkSourceHealth" -> SourceHealthController.check(postData)
                             "/addExploreBook" -> ExploreController.add(postData)
                             "/addLocalBook" -> BookController.addLocalBook(session.parameters, files)
                             "/saveWebDownloadSettings" -> WebLibraryController.saveSettings(postData)
@@ -98,10 +100,13 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
                         "/getWebDownloadSettings" -> WebLibraryController.settings()
                         "/getWebBookTransfer" -> WebLibraryController.status(parameters)
                         "/getWebBookTransfers" -> WebLibraryController.list(parameters)
+                        "/getSourceHealthSources" -> SourceHealthController.sources()
                         "/getExploreSources" -> runBlocking { ExploreController.sources(parameters) }
                         "/getExploreCategories" -> runBlocking { ExploreController.categories(parameters) }
                         "/getExploreBooks" -> runBlocking { ExploreController.books(parameters) }
                         "/getExploreBookInfo" -> runBlocking { ExploreController.info(parameters) }
+                        "/getExploreChapterList" -> runBlocking { ExploreController.chapters(parameters) }
+                        "/getExploreBookContent" -> runBlocking { ExploreController.content(parameters) }
                         "/getExploreCover" -> ExploreController.cover(parameters)
                         "/getBookSource" -> BookSourceController.getSource(parameters)
                         "/getBookSources" -> BookSourceController.sources
@@ -169,7 +174,7 @@ class HttpServer(port: Int) : NanoHTTPD(port) {
             }
             response.addHeader("Access-Control-Allow-Methods", "GET, POST")
             if (uri == "/getReadProgress" || uri == "/saveReadProgress" || uri == "/getBookshelf" ||
-                uri == "/getWebBookCache" || uri.contains("WebBookTransfer") || uri.contains("WebDownloadSettings") || uri == "/preloadWebChapters" || uri.startsWith("/getExplore") || uri == "/addExploreBook") {
+                uri == "/getWebBookCache" || uri.contains("WebBookTransfer") || uri.contains("WebDownloadSettings") || uri == "/preloadWebChapters" || uri.startsWith("/getExplore") || uri.endsWith("SourceHealth") || uri == "/getSourceHealthSources" || uri == "/addExploreBook") {
                 response.addHeader("Cache-Control", "no-store")
             }
             response.addHeader("Access-Control-Allow-Origin", session.headers["origin"])

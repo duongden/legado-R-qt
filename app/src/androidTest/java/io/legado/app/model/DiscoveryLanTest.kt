@@ -76,7 +76,7 @@ class DiscoveryLanTest {
                             .put("vip", it >= 5).put("pay", false)
                     }))
                     else -> JSONObject().put("content", (1..20).joinToString("\n") {
-                        "LAN Discovery chapter content, paragraph $it. This is disposable fixture text."
+                        "LAN Discovery chapter content, chapter ${session.uri.substringAfterLast('/')}, paragraph $it. This is disposable fixture text."
                     })
                 }
                 return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", response.toString())
@@ -129,6 +129,23 @@ class DiscoveryLanTest {
             val detail = get("/getExploreBookInfo?id=$id&translate=false").getJSONObject("data")
             assertEquals("Fixture detail intro", detail.getString("intro"))
             assertNull(appDb.bookDao.getBook(bookUrl))
+
+            val previewToc = get("/getExploreChapterList?id=$id&translate=false").getJSONArray("data")
+            assertEquals(7, previewToc.length())
+            val chapterIds = (0..1).map { index ->
+                val entry = previewToc.getJSONObject(index)
+                assertEquals("Chapter ${index + 1}", entry.getString("title"))
+                assertFalse(entry.has("url"))
+                entry.getString("id")
+            }
+            chapterIds.forEachIndexed { index, chapterId ->
+                val preview = get("/getExploreBookContent?id=$id&chapterId=$chapterId&translate=false").getJSONObject("data")
+                assertEquals("text", preview.getString("format"))
+                assertTrue(preview.getString("content").contains("chapter $index, paragraph 1."))
+            }
+            assertFalse(request("/getExploreBookContent?id=$id&chapterId=invalid").getBoolean("isSuccess"))
+            assertNull(appDb.bookDao.getBook(bookUrl))
+            assertTrue(appDb.bookChapterDao.getChapterList(bookUrl).isEmpty())
 
             // Optional interactive phase: a real PC browser uses this same Android HttpServer.
             val browserSeconds = InstrumentationRegistry.getArguments().getString("browserSeconds")?.toLongOrNull() ?: 0

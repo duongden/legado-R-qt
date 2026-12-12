@@ -2,4 +2,10 @@
     <string name="book_info_style_flat">Flat</string>
     <string name="book_info_style_flat_hint">Compact cover and metadata, a flat action grid, gallery, update controls, chapter links and introduction. Uses existing book actions; component editing applies to Classic only.</string>
     <string name="book_info_flat_quick_actions">Quick actions</string>
+    <string name="book_info_accent_title">Detail accent</string>
+    <string name="book_info_accent_theme">Use theme</string>
+    <string name="book_info_accent_moss">Moss green</string>
+    <string name="book_info_accent_ink">Ink blue</string>
+    <string name="book_info_accent_amber">Amber</string>
+    <string name="book_info_accent_hint">Reopen book details to apply. Reading colors do not change.</string>
 </resources>

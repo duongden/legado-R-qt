@@ -1,7 +1,7 @@
 <template>
   <label>
     <input type="checkbox" v-model="translationEnabled" />
-    {{ t('Dịch Trung → Việt') }}
+    <span>{{ t('Dịch Trung → Việt') }}</span>
   </label>
 </template>
 

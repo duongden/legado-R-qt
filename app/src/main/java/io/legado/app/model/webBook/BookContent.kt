@@ -43,14 +43,15 @@ object BookContent {
         redirectUrl: String,
         body: String?,
         nextChapterUrl: String?,
-        needSave: Boolean = true
+        needSave: Boolean = true,
+        discoveryPreview: Boolean = false
     ): String {
         body ?: throw NoStackTraceException(
             appCtx.getString(R.string.error_get_web_content, baseUrl)
         )
         Debug.log(bookSource.bookSourceUrl, "≡获取成功:${baseUrl}")
         Debug.log(bookSource.bookSourceUrl, body, state = 40)
-        val mNextChapterUrl = if (nextChapterUrl.isNullOrEmpty()) {
+        val mNextChapterUrl = if (!discoveryPreview && nextChapterUrl.isNullOrEmpty()) {
             appDb.bookChapterDao.getChapter(book.bookUrl, bookChapter.index + 1)?.url
                 ?: appDb.bookChapterDao.getChapter(book.bookUrl, 0)?.url
         } else {
@@ -189,7 +190,7 @@ object BookContent {
                 }
                 bookChapter.title = title
                 bookChapter.titleMD5 = null
-                bookChapter.update()
+                if (!discoveryPreview) bookChapter.update()
             }
         }
         Debug.log(bookSource.bookSourceUrl, "┌获取章节名称")

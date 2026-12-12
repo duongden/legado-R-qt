@@ -7,6 +7,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,12 +21,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +62,8 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.showDialogFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 导入书源弹出窗口
@@ -167,6 +173,7 @@ class ImportBookSourceDialog() : ComposeDialogFragment(),
         var errorMsg by remember { mutableStateOf("") }
         var importErrorMsg by remember { mutableStateOf("") }
         var refreshTrigger by remember { mutableIntStateOf(0) }
+        var sourceFilter by remember { mutableIntStateOf(-1) }
         val conflictRefreshPending = viewModel.conflictRefreshPending
         val conflictRefreshError = viewModel.conflictRefreshError
 
@@ -268,6 +275,33 @@ class ImportBookSourceDialog() : ComposeDialogFragment(),
                         val allSources = viewModel.allSources
                         val selectStatus = viewModel.selectStatus
                         val checkSources = viewModel.checkSources
+                        val statuses = allSources.mapIndexed { index, incoming ->
+                            val installed = checkSources.getOrNull(index)
+                            when {
+                                installed == null -> 0
+                                incoming.lastUpdateTime > installed.lastUpdateTime -> 1
+                                else -> 2
+                            }
+                        }
+                        val labels = listOf(
+                            stringResource(R.string.reader_source_new),
+                            stringResource(R.string.reader_source_update),
+                            stringResource(R.string.reader_source_conflict)
+                        )
+                        val visibleIndices = statuses.indices.filter { sourceFilter < 0 || statuses[it] == sourceFilter }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(sourceFilter == -1, { sourceFilter = -1 }, {
+                                Text(stringResource(R.string.reader_source_all, allSources.size))
+                            })
+                            labels.forEachIndexed { index, label ->
+                                FilterChip(sourceFilter == index, { sourceFilter = index }, {
+                                    Text("$label (${statuses.count { it == index }})")
+                                })
+                            }
+                        }
 
                         val selectAllText = if (viewModel.isSelectAll) {
                             getString(R.string.select_cancel_count, viewModel.selectCount, allSources.size)
@@ -299,17 +333,11 @@ class ImportBookSourceDialog() : ComposeDialogFragment(),
                                 .heightIn(max = 420.dp),
                             verticalArrangement = Arrangement.spacedBy(AppListSpacing.Normal)
                         ) {
-                            itemsIndexed(
-                                allSources,
-                                key = { index, it -> "${it.bookSourceUrl}#$index" }
-                            ) { index, item ->
+                            itemsIndexed(visibleIndices, key = { _, index -> index }) { _, index ->
+                                val item = allSources[index]
                                 val isChecked = selectStatus.getOrNull(index) ?: false
                                 val localSource = checkSources.getOrNull(index)
-                                val stateText = when {
-                                    localSource == null -> "新增"
-                                    item.lastUpdateTime > localSource.lastUpdateTime -> "更新"
-                                    else -> "已有"
-                                }
+                                val stateText = labels[statuses[index]]
                                 val comment = if (AppConfig.importShowComment) {
                                     item.bookSourceComment?.takeIf { it.isNotBlank() }
                                 } else {
@@ -337,6 +365,36 @@ class ImportBookSourceDialog() : ComposeDialogFragment(),
                                         }
                                     }
                                 )
+                                if (localSource != null) {
+                                    Text(stringResource(R.string.reader_source_compare,
+                                        localSource.bookSourceName, localSource.bookSourceGroup.orEmpty(),
+                                        item.bookSourceName, item.bookSourceGroup.orEmpty()),
+                                        color = style.primaryText, fontSize = 12.sp)
+                                    var compareRules by remember(item.bookSourceUrl) { mutableStateOf(false) }
+                                    Text(stringResource(R.string.reader_source_show_diff),
+                                        modifier = Modifier.clickable { compareRules = !compareRules }.padding(vertical = 6.dp),
+                                        color = style.accent, fontSize = 13.sp)
+                                    if (compareRules) {
+                                        val installed by produceState<BookSource?>(null, item.bookSourceUrl) {
+                                            value = withContext(Dispatchers.IO) {
+                                                appDb.bookSourceDao.getBookSource(item.bookSourceUrl)
+                                            }
+                                        }
+                                        installed?.let { existing ->
+                                            val changedRules = listOfNotNull(
+                                                stringResource(R.string.reader_source_search).takeIf { existing.ruleSearch != item.ruleSearch },
+                                                stringResource(R.string.book_info).takeIf { existing.ruleBookInfo != item.ruleBookInfo },
+                                                stringResource(R.string.chapter_list).takeIf { existing.ruleToc != item.ruleToc },
+                                                stringResource(R.string.reader_source_content).takeIf { existing.ruleContent != item.ruleContent }
+                                            ).joinToString(" · ")
+                                            Text(
+                                                if (changedRules.isBlank()) stringResource(R.string.reader_source_no_diff)
+                                                else stringResource(R.string.reader_source_rule_changes, changedRules),
+                                                color = style.primaryText, fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
