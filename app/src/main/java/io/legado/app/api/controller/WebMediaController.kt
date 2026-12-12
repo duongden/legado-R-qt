@@ -5,6 +5,8 @@ import io.legado.app.api.ReturnData
 import io.legado.app.constant.BookType
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
+import io.legado.app.data.entities.BookChapter
+import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.http.mediaHttpClient
@@ -12,7 +14,9 @@ import io.legado.app.model.ImageProvider
 import io.legado.app.model.WebLibraryTransfer
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.analyzeRule.AnalyzeUrl.Companion.getMediaRequest
+import io.legado.app.model.webBook.DiscoveryService
 import io.legado.app.model.webBook.WebBook
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,7 +29,7 @@ import java.util.UUID
 object WebMediaController {
     data class Chapter(val type: Int, val title: String, val resources: List<String>, val hls: Boolean)
     private data class Resource(val bookUrl: String, val url: String, val headers: Map<String, String>, val image: Boolean,
-        var touched: Long = android.os.SystemClock.elapsedRealtime())
+        val discoveryBook: Book? = null, var touched: Long = android.os.SystemClock.elapsedRealtime())
     private val resources = LinkedHashMap<String, Resource>(16, .75f, true)
     private const val TTL = 60 * 60 * 1000L
     private fun book(url: String): Book = requireNotNull(appDb.bookDao.getBook(url)).also {
@@ -35,7 +39,8 @@ object WebMediaController {
     @Synchronized private fun register(resource: Resource): String {
         val now = android.os.SystemClock.elapsedRealtime()
         resources.entries.removeAll { now - it.value.touched > TTL }
-        resources.entries.firstOrNull { it.value.bookUrl == resource.bookUrl && it.value.url == resource.url && it.value.headers == resource.headers }?.let {
+        resources.entries.firstOrNull { it.value.bookUrl == resource.bookUrl && it.value.url == resource.url && it.value.headers == resource.headers &&
+            it.value.image == resource.image && it.value.discoveryBook?.origin == resource.discoveryBook?.origin }?.let {
             it.value.touched = now
             return it.key
         }
@@ -48,9 +53,52 @@ object WebMediaController {
         val resource = requireNotNull(resources[id]) { "Resource expired" }
         check(android.os.SystemClock.elapsedRealtime() - resource.touched <= TTL)
         resource.touched = android.os.SystemClock.elapsedRealtime()
-        book(resource.bookUrl)
+        resourceBook(resource)
         return resource
     }
+    private fun resourceBook(resource: Resource): Book {
+        val item = resource.discoveryBook ?: return book(resource.bookUrl)
+        val source = appDb.bookSourceDao.getBookSource(item.origin)
+        check(source != null && source.enabled && source.enabledExplore && !source.exploreUrl.isNullOrBlank())
+        return item
+    }
+
+    internal suspend fun bridgeChapter(source: BookSource, book: Book, chapter: BookChapter,
+                                       content: String): DiscoveryService.ChapterText {
+        check(content.isNotBlank()) { "Nguồn không trả về nội dung đa phương tiện." }
+        val type = book.type and BookType.allBookType
+        val format = when (type) {
+            BookType.image -> "comic"
+            BookType.audio -> "audio"
+            BookType.video -> "video"
+            else -> error("Bridge không hỗ trợ loại nội dung này.")
+        }
+        val item = book.copy()
+        val media = if (type == BookType.image) {
+            BookHelp.flowImages(chapter, content).take(2000).toList().map {
+                Resource(book.bookUrl, it.toHttpUrl().toString(), emptyMap(), true, item)
+            }
+        } else {
+            val request = AnalyzeUrl(content.trim(), baseUrl = chapter.getAbsoluteURL(), source = source,
+                ruleData = book, chapter = chapter).getMediaRequest()
+            listOf(Resource(book.bookUrl, request.url.toHttpUrl().toString(), request.headers, false, item))
+        }
+        check(media.isNotEmpty()) { "Không tìm thấy ảnh hoặc luồng phát." }
+        return bridgeChapterPayload(chapter.title, format, media.map(::register),
+            type != BookType.image && media.first().url.toHttpUrl().encodedPath.endsWith(".m3u8", true))
+    }
+
+    /** Paths are relative to the same Legado Web Service; never return upstream URLs or headers. */
+    internal fun bridgeChapterPayload(title: String, format: String, ids: List<String>,
+                                      hls: Boolean): DiscoveryService.ChapterText =
+        when (format) {
+            "comic" -> DiscoveryService.ChapterText(title, "", format, resources = ids, hls = hls,
+                images = ids.map { "/webMediaImage?id=$it" })
+            "video", "audio" -> DiscoveryService.ChapterText(title, "", format, resources = ids, hls = hls,
+                streams = ids.map { "/webMediaResource?id=$it" })
+            else -> error("Bridge không hỗ trợ loại nội dung này.")
+        }
+
     fun chapter(parameters: Map<String, List<String>>): ReturnData = try {
         val book = book(requireNotNull(parameters["url"]?.firstOrNull()))
         val type = book.type and BookType.allBookType
@@ -78,7 +126,7 @@ object WebMediaController {
     fun image(parameters: Map<String, List<String>>): ReturnData = try {
         val resource = resource(requireNotNull(parameters["id"]?.firstOrNull()))
         require(resource.image)
-        val book = book(resource.bookUrl)
+        val book = resourceBook(resource)
         val source = appDb.bookSourceDao.getBookSource(book.origin)
         val bitmap = runBlocking {
             ImageProvider.cacheImage(book, resource.url, source)
@@ -87,15 +135,40 @@ object WebMediaController {
         ReturnData().setData(bitmap)
     } catch (_: Exception) { ReturnData().setErrorMsg("Không tải được ảnh") }
 
+    private val bridgeMediaClient by lazy {
+        mediaHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    }
+
+    private fun sameOrigin(first: okhttp3.HttpUrl, second: okhttp3.HttpUrl) =
+        first.scheme == second.scheme && first.host == second.host && first.port == second.port
+
+    private fun openStream(resource: Resource, range: String?): okhttp3.Response {
+        var url = resource.url.toHttpUrl()
+        var upstreamHeaders = resource.headers
+        val client = if (resource.discoveryBook == null) mediaHttpClient else bridgeMediaClient
+        repeat(6) {
+            val request = Request.Builder().url(url)
+            upstreamHeaders.forEach { (key, value) -> if (!key.equals("range", true)) request.header(key, value) }
+            range?.let { request.header("Range", it) }
+            val response = client.newCall(request.build()).execute()
+            if (resource.discoveryBook == null || response.code !in setOf(301, 302, 303, 307, 308)) return response
+            val redirected = response.use { it.header("Location")?.let(url::resolve) }
+                ?: error("Media redirect unavailable")
+            if (!sameOrigin(url, redirected)) upstreamHeaders = emptyMap()
+            url = redirected
+        }
+        error("Too many media redirects")
+    }
+
     fun stream(parameters: Map<String, List<String>>, headers: Map<String, String>): NanoHTTPD.Response = try {
         val resource = resource(requireNotNull(parameters["id"]?.firstOrNull()))
         require(!resource.image)
-        val request = Request.Builder().url(resource.url)
-        resource.headers.forEach { (key, value) -> if (!key.equals("range", true)) request.header(key, value) }
-        headers["range"]?.let { request.header("Range", it) }
-        val upstream = mediaHttpClient.newCall(request.build()).execute()
+        val upstream = openStream(resource, headers["range"])
         val body = requireNotNull(upstream.body)
-        val mime = upstream.header("Content-Type").orEmpty().ifBlank { "application/octet-stream" }
+        val originalMime = upstream.header("Content-Type").orEmpty().ifBlank { "application/octet-stream" }
+        val mime = if (resource.discoveryBook == null ||
+            originalMime.startsWith("audio/", true) || originalMime.startsWith("video/", true) ||
+            originalMime.contains("mpegurl", true)) originalMime else "application/octet-stream"
         if (upstream.isSuccessful && (mime.contains("mpegurl", true) || upstream.request.url.encodedPath.endsWith(".m3u8", true))) {
             upstream.use {
                 require(body.contentLength() <= 2 * 1024 * 1024)
@@ -109,7 +182,12 @@ object WebMediaController {
                 fun link(raw: String): String {
                     if (raw.startsWith("data:")) return raw
                     val url = requireNotNull(upstream.request.url.resolve(raw)).toString()
-                    val id = register(resource.copy(url = url))
+                    val child = url.toHttpUrl()
+                    val parent = upstream.request.url
+                    val forwarded = if (resource.discoveryBook == null ||
+                        (sameOrigin(child, parent) && sameOrigin(resource.url.toHttpUrl(), parent))) resource.headers
+                    else emptyMap()
+                    val id = register(resource.copy(url = child.toString(), headers = forwarded))
                     return "webMediaResource?id=$id"
                 }
                 val playlist = text.lineSequence().joinToString("\n") { line ->

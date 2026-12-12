@@ -2,6 +2,7 @@ package io.legado.app.model.webBook
 
 import android.app.Application
 import androidx.room.Room
+import io.legado.app.api.controller.WebMediaController
 import io.legado.app.constant.BookSourceType
 import io.legado.app.constant.BookType
 import io.legado.app.data.AppDatabase
@@ -17,8 +18,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -26,6 +29,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class DiscoveryServiceTest {
+    @get:Rule val bridgeFolder = TemporaryFolder()
     private lateinit var db: AppDatabase
     private lateinit var service: DiscoveryService
     private val sourceUrl = "https://fixture.invalid"
@@ -40,6 +44,7 @@ class DiscoveryServiceTest {
         var emptyToc = false
         var intro = "<b>Giới thiệu</b>"
         var mediaType = BookType.text
+        var listType = BookType.text
         var nextChapterUrl: String? = null
         var contentCalls = 0
         var extraSearchResults = false
@@ -51,7 +56,7 @@ class DiscoveryServiceTest {
             lastPage = page
             if (page > 2) return emptyList()
             return listOf(Book(bookUrl = "https://fixture.invalid/book", name = "Truyện",
-                author = "Tác giả", type = BookType.text, intro = intro, variable = "private-variable"))
+                author = "Tác giả", type = listType, intro = intro, variable = "private-variable"))
         }
         override suspend fun search(source: BookSource, query: String, page: Int): List<Book> {
             lastQuery = query
@@ -240,6 +245,140 @@ class DiscoveryServiceTest {
         engine.mediaType = BookType.audio
         assertTrue(runCatching { service.previewChapters(firstBook().id) }.isFailure)
     }
+    @Test fun bridgeReopensSavedIdsAfterRestartWithoutAddingToShelf() = runBlocking {
+        val path = bridgeFolder.newFolder()
+        fun fresh() = DiscoveryService(db, engine, { now }, BridgeBookStore(path)) { _, _, _ ->
+            error("Bridge called the bookshelf writer")
+        }
+        val existing = Book(bookUrl = "existing", name = "Đang đọc", durChapterIndex = 4,
+            durChapterPos = 77, durChapterTime = 1234)
+        db.bookDao.insert(existing)
+        val first = fresh()
+        val source = first.bridgeSources().single()
+        val category = first.categories(source.id, bridge = true).first { it.available }
+        val item = first.list(source.id, category.id, null, 1, bridge = true).books.single()
+        assertNull(item.reader)
+        assertFalse(GSON.toJson(item).contains(sourceUrl))
+        assertFalse(GSON.toJson(item).contains("private-variable"))
+        assertEquals("Truyện", first.info(item.id, bridge = true).name)
+        val chapters = first.previewChapters(item.id, bridge = true)
+        assertEquals("Nội dung 1", first.previewContent(item.id, chapters[0].id, bridge = true).content)
+        assertEquals(true, chapters[3].locked)
+        assertFalse(runCatching { first.add(item.id) }.isSuccess)
+        now = 31 * 60 * 1000L
+        val restarted = fresh()
+        // The saved chapter URL alone must be sufficient; do not call detail or TOC first.
+        val second = restarted.previewContent(item.id, chapters[1].id, bridge = true)
+        assertEquals("Nội dung 2", second.content)
+        assertEquals(chapters, restarted.previewChapters(item.id, bridge = true))
+        assertEquals(item.id, restarted.list(source.id, category.id, null, 1, bridge = true).books.single().id)
+        assertEquals(item.id, restarted.bridgeSearch("Truyện", 1).books.single().id)
+        assertEquals(1, path.list().orEmpty().size)
+        val shelf = db.bookDao.all.single()
+        assertEquals(existing.bookUrl, shelf.bookUrl)
+        assertEquals(existing.durChapterIndex, shelf.durChapterIndex)
+        assertEquals(existing.durChapterPos, shelf.durChapterPos)
+        assertEquals(existing.durChapterTime, shelf.durChapterTime)
+        assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
+        println("BRIDGE_RESTART chapter1=Nội dung 1; chapter2=${second.content}; shelf=${shelf.durChapterIndex}:${shelf.durChapterPos}; savedLocator=1")
+    }
+    @Test fun bridgeKeepsSourceIdentityAndRejectsForeignChapterOrUnknownBook() = runBlocking {
+        val bridge = DiscoveryService(db, engine, { now }, BridgeBookStore(bridgeFolder.newFolder()))
+        val base = db.bookSourceDao.getBookSource(sourceUrl)!!
+        db.bookSourceDao.insert(base.copy(bookSourceUrl = "https://second.invalid", bookSourceName = "Nguồn 2"),
+            base.copy(bookSourceUrl = "https://media.invalid", bookSourceType = BookSourceType.audio))
+        assertEquals(3, bridge.bridgeSources().size)
+        val books = bridge.bridgeSearch("Truyện", 1).books
+        assertEquals(2, books.map { it.id }.distinct().size)
+        val second = books.single { it.sourceName == "Nguồn 2" }
+        val first = books.first { it.id != second.id }
+        val chapter = bridge.previewChapters(first.id, bridge = true).first()
+        assertTrue(runCatching { bridge.previewContent(second.id, chapter.id, bridge = true) }.isFailure)
+        assertTrue(runCatching { bridge.info("f".repeat(64), bridge = true) }.isFailure)
+        assertTrue(runCatching { bridge.info("https://not-a-bridge-id.invalid", bridge = true) }.isFailure)
+        db.bookSourceDao.insert(base.copy(enabledExplore = false))
+        assertTrue(runCatching { bridge.info(first.id, bridge = true) }.isFailure)
+        assertEquals(0, engine.contentCalls)
+        assertEquals(0, db.bookDao.all.size)
+    }
+    @Test fun bridgeResolvesComicVideoAndAudioOffShelf() = runBlocking {
+        val base = db.bookSourceDao.getBookSource(sourceUrl)!!
+        val cases = listOf(
+            Triple(BookSourceType.image, BookType.image, "comic"),
+            Triple(BookSourceType.video, BookType.video, "video"),
+            Triple(BookSourceType.audio, BookType.audio, "audio")
+        )
+        db.bookSourceDao.insert(base.copy(bookSourceUrl = "file", bookSourceType = BookSourceType.file))
+        for ((sourceType, bookType, format) in cases) {
+            db.bookSourceDao.insert(base.copy(bookSourceType = sourceType,
+                ruleContent = if (sourceType == BookSourceType.audio) ContentRule() else base.ruleContent))
+            engine.listType = bookType
+            engine.mediaType = bookType
+            val bridge = DiscoveryService(db, engine, { now }, BridgeBookStore(bridgeFolder.newFolder())) { _, _, _ ->
+                error("Media Bridge must not write to the bookshelf")
+            }
+            val source = bridge.bridgeSources().single()
+            assertEquals(sourceType, source.type)
+            val found = bridge.bridgeSearch("Truyện", 1).books.single()
+            assertEquals(bookType, found.type)
+            assertEquals(bookType, bridge.info(found.id, bridge = true).type)
+            val chapter = bridge.previewChapters(found.id, bridge = true).first()
+            val ids = listOf("12345678-0000-0000-0000-000000000001", "12345678-0000-0000-0000-000000000002")
+            val media = bridge.previewContent(found.id, chapter.id, bridge = true) { selected, book, entry, content ->
+                assertEquals(sourceUrl, selected.bookSourceUrl)
+                assertEquals(bookType, book.type)
+                assertEquals(0, entry.index)
+                if (sourceType == BookSourceType.audio) assertEquals(entry.getAbsoluteURL(), content)
+                else assertTrue(content.startsWith("<p>Nội dung 1</p>"))
+                WebMediaController.bridgeChapterPayload(entry.title, format, ids, hls = format == "video")
+            }
+            assertEquals(format, media.format)
+            assertEquals(ids, media.resources)
+            if (format == "comic") {
+                assertEquals(ids.map { "/webMediaImage?id=$it" }, media.images)
+                assertNull(media.streams)
+            } else {
+                assertEquals(ids.map { "/webMediaResource?id=$it" }, media.streams)
+                assertNull(media.images)
+            }
+            assertEquals(format == "video", media.hls)
+            assertEquals("", media.content)
+            assertTrue(db.bookDao.all.isEmpty())
+            assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
+            println("BRIDGE_MEDIA format=$format; shelf=0; chapterRows=0")
+        }
+    }
+
+    @Test fun bridgeFollowsEditedSourceTypeForAnAlreadyOpenedBook() = runBlocking {
+        val base = db.bookSourceDao.getBookSource(sourceUrl)!!
+        val bridge = DiscoveryService(db, engine, { now }, BridgeBookStore(bridgeFolder.newFolder()))
+        val book = bridge.bridgeSearch("Truyện", 1).books.single()
+        val chapter = bridge.previewChapters(book.id, bridge = true).first()
+        val text = bridge.previewContent(book.id, chapter.id, bridge = true)
+        assertEquals("text", text.format)
+        assertEquals("Nội dung 1", text.content)
+        assertNull(text.images)
+        assertNull(text.streams)
+
+        db.bookSourceDao.insert(base.copy(bookSourceType = BookSourceType.image))
+        engine.mediaType = BookType.image
+        assertEquals(BookType.image, bridge.info(book.id, bridge = true).type)
+        assertEquals(chapter, bridge.previewChapters(book.id, bridge = true).first())
+        val comic = bridge.previewContent(book.id, chapter.id, bridge = true) { _, updated, _, _ ->
+            assertEquals(BookType.image, updated.type)
+            DiscoveryService.ChapterText(chapter.title, "", "comic", listOf("fixture-image"))
+        }
+        assertEquals(listOf("fixture-image"), comic.resources)
+
+        db.bookSourceDao.insert(base)
+        engine.mediaType = BookType.text
+        assertEquals(BookType.text, bridge.info(book.id, bridge = true).type)
+        assertEquals("text", bridge.previewContent(book.id, chapter.id, bridge = true).format)
+        assertTrue(db.bookDao.all.isEmpty())
+        assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
+        println("BRIDGE_RECLASSIFY text -> comic -> text, old book/chapter IDs unchanged")
+    }
+
     @Test fun nativeAndWebAddPreserveTemporaryReadingPosition() {
         db.bookDao.insert(Book(bookUrl = bookUrl, name = "Truyện", author = "Tác giả",
             type = BookType.text or BookType.notShelf, durChapterIndex = 3, durChapterPos = 40, durChapterTime = 123))

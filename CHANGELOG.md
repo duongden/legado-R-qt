@@ -4,6 +4,7 @@
 
 - Update giao diện.
 - Web Service: đọc truyện chữ trực tiếp từ Khám phá mà không cần thêm vào Tủ sách; bổ sung tìm nhiều nguồn, tìm trong chương và kiểm tra nguồn.
+- Thêm Legado Bridge để mở nội dung nguồn Legado trong vBook qua mạng nội bộ.
 - Thêm tùy chọn xóa tệp dịch đang dùng. Tính năng dịch Trung → Việt chỉ hiện khi ứng dụng dùng tiếng Việt.
 - Sửa VietPhrase để chỉ hiện nghĩa đầu với dấu `|` hoặc `/`.
 
