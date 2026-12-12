@@ -80,7 +80,7 @@ object BookController {
     }
 
     internal fun requestedTranslation(parameters: Map<String, List<String>>) =
-        parameters["translate"]?.firstOrNull() == "true"
+        TranslateUtils.isAvailable() && parameters["translate"]?.firstOrNull() == "true"
 
     private fun translatedToc(chapters: List<BookChapter>, parameters: Map<String, List<String>>): List<BookChapter> =
         if (!requestedTranslation(parameters)) chapters else chapters.map { chapter ->

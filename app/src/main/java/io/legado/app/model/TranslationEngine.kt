@@ -48,6 +48,7 @@ object TranslationEngine {
     )
 
     fun chapterTitle(raw: String, data: TranslationData, checkActive: () -> Unit = {}): String {
+        if (data.isEmpty) return raw
         val text = raw.trim()
         if (text.isEmpty()) return ""
 
@@ -138,13 +139,19 @@ object TranslationEngine {
         return result
     }
 
-    private fun searchInDictionaries(key: String, data: TranslationData): String? {
+    private val vietPhraseMeaningSeparators = charArrayOf('/', '|', '¦', '／', '｜', '∕', '⁄')
+
+    private fun firstDictionaryMeaning(key: String, data: TranslationData): String? {
         // Priority: Names > VietPhrase
         data.names.findLongestMatch(key, 0)?.let { (len, value) ->
-            if (len == key.length) return value
+            if (len == key.length) return value.substringBefore('/').substringBefore('¦')
         }
         data.vietPhrase.findLongestMatch(key, 0)?.let { (len, value) ->
-            if (len == key.length) return value
+            if (len == key.length) {
+                // Apply on lookup so pre-existing dictionary.dat files work without re-import.
+                val boundary = value.indexOfAny(vietPhraseMeaningSeparators)
+                return if (boundary == -1) value else value.substring(0, boundary).trimEnd()
+            }
         }
 
         return null
@@ -257,6 +264,7 @@ object TranslationEngine {
 
 
     fun translate(text: String, data: TranslationData, checkActive: () -> Unit = {}): String {
+        if (data.isEmpty) return text
         if (data.rules.size == 0) return processText(translateWords(text, data, checkActive).joinToString(" "))
         val words = ArrayList<String>()
         var plainStart = 0
@@ -315,8 +323,7 @@ object TranslationEngine {
                     .coerceIn(tokenStart, chunkEnd)
                 tokenCursor += token.length
                 if (token == "的" || token == "了" || token == "著") continue
-                var translated = searchInDictionaries(token, data)
-                    ?.substringBefore('/')?.substringBefore('¦')
+                var translated = firstDictionaryMeaning(token, data)
                 if (translated == null || translated == token) {
                     translated = data.chinesePhienAm[token] ?: " $token "
                 }
@@ -377,15 +384,7 @@ object TranslationEngine {
                 continue
             }
 
-            // Search in dictionaries (Names -> VietPhrase)
-            var translation = searchInDictionaries(token, data)
-
-            // If translation found, take first part (split '/')
-            if (translation != null) {
-                translation = translation.substringBefore('/').substringBefore('¦')
-            } else {
-                translation = token
-            }
+            val translation = firstDictionaryMeaning(token, data) ?: token
 
             val finalWord = if (translation == token) {
                 // Not found in VietPhrase dictionaries

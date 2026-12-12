@@ -50,6 +50,7 @@ class DoubleArrayTrie : ITrieDictionary {
 
     // Statistics
     private var size = 0
+    internal val isEmpty get() = size == 0
 
     // Build-only fields
     private var used: BooleanArray = BooleanArray(0)

@@ -1,7 +1,7 @@
 <template>
   <main class="source-page">
     <tool-bar />
-    <div class="editor">
+    <div class="editor" :key="String(isBookSource)">
       <source-tab-form class="left" :config="config" />
       <source-tab-tools class="right" />
     </div>
@@ -18,6 +18,8 @@ import type { SourceConfig } from '@/config/sourceConfig'
 const route = useRoute()
 const isBookSource = computed(() => /bookSource/i.test(route.path))
 provide('isBookSource', isBookSource)
+const sourceStore = useSourceStore()
+watch(isBookSource, mode => sourceStore.setSourceMode(mode), { immediate: true, flush: 'sync' })
 const config = computed(() => (isBookSource.value ? bookSourceConfig : rssSourceConfig) as SourceConfig)
 watchEffect(() => { document.title = isBookSource.value ? t('Quản lý nguồn sách') : t('Quản lý nguồn RSS') })
 </script>

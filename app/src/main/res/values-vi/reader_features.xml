@@ -1,0 +1,22 @@
+<resources>
+    <string name="reader_paragraph_comment">Bình luận đoạn</string>
+    <string name="reader_less_actions">Thu gọn thao tác</string>
+    <string name="reader_source_all">Tất cả (%1$d)</string>
+    <string name="reader_source_new">Nguồn mới</string>
+    <string name="reader_source_update">Bản cập nhật</string>
+    <string name="reader_source_conflict">Đã có / xung đột</string>
+    <string name="reader_source_search">Tìm kiếm</string>
+    <string name="reader_source_content">Nội dung</string>
+    <string name="reader_source_compare">Đang dùng: %1$s (%2$s)\nSắp nhập: %3$s (%4$s)</string>
+    <string name="reader_source_rule_changes">Quy tắc thay đổi: %1$s</string>
+    <string name="reader_rule_test">Xem thử thay thế</string>
+    <string name="reader_rule_test_input">Trước: dán đoạn văn mẫu (tối đa 4000 ký tự)</string>
+    <string name="reader_rule_test_after">Sau:\n%1$s</string>
+    <string name="reader_rule_test_run">Chạy thử</string>
+    <string name="reader_rule_test_js">Chế độ xem thử không chạy JavaScript.</string>
+    <string name="reader_rule_test_limits">Hãy rút ngắn quy tắc, nội dung thay thế hoặc đoạn mẫu.</string>
+    <string name="reader_rule_test_timeout">Đã hết thời gian chạy thử.</string>
+    <string name="reader_rule_test_error">Quy tắc không hợp lệ: %1$s</string>
+    <string name="reader_source_show_diff">So sánh quy tắc</string>
+    <string name="reader_source_no_diff">Bốn quy tắc này không thay đổi.</string>
+</resources>

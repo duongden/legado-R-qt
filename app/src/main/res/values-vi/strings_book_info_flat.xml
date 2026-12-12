@@ -3,4 +3,10 @@
     <string name="book_info_style_flat_hint">Bìa nhỏ và thông tin sách, lưới thao tác phẳng, thư viện ảnh, cập nhật, liên kết chương và giới thiệu. Dùng các thao tác sách hiện có; chỉnh thành phần chỉ áp dụng cho Cổ điển.</string>
     <string name="book_info_flat_quick_actions">Thao tác nhanh</string>
     <string name="auto_task_book_update">Tự động kiểm tra cập nhật</string>
+    <string name="book_info_accent_title">Màu nhấn trang chi tiết</string>
+    <string name="book_info_accent_theme">Theo theme</string>
+    <string name="book_info_accent_moss">Xanh rêu</string>
+    <string name="book_info_accent_ink">Xanh mực</string>
+    <string name="book_info_accent_amber">Hổ phách</string>
+    <string name="book_info_accent_hint">Mở lại trang Chi tiết để áp dụng. Màu nền đọc không thay đổi.</string>
 </resources>

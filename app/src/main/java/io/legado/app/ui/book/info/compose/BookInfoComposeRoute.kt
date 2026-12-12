@@ -117,6 +117,7 @@ import androidx.compose.ui.zIndex
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BookInfoQuickActionConfig
+import io.legado.app.help.config.BookInfoComponentConfig
 import io.legado.app.help.config.BookInfoQuickActionItem
 import io.legado.app.help.config.BookInfoQuickActionType
 import io.legado.app.help.book.BookCloudEntryMode
@@ -279,7 +280,7 @@ private data class BookInfoMetricPreview(
 fun bookInfoComposeStyle(context: Context, coverColor: Int? = null): BookInfoComposeStyle {
     val night = AppConfig.isNightTheme
     val coverAccent = coverColor ?: context.accentColor
-    val accent = if (night) {
+    val accent = BookInfoComponentConfig.loadAccent().color(night) ?: if (night) {
         coverAccent.coverTone(saturation = 0.58f, value = 0.72f)
     } else {
         coverAccent.coverTone(saturation = 0.50f, value = 0.62f)
@@ -1058,6 +1059,7 @@ internal fun BookInfoMoreActionSheet(
     onDismiss: () -> Unit,
     allowEditQuickActions: Boolean = true
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCloudOptions by remember { mutableStateOf(false) }
     ModalBottomSheet(
@@ -1102,6 +1104,10 @@ internal fun BookInfoMoreActionSheet(
                     showCloudOptions = false
                 }
             } else {
+                BookInfoMoreActionItem(translatedUiString(R.string.book_info_manage), style) {
+                    onDismiss()
+                    context.startActivity(Intent(context, io.legado.app.ui.config.BookInfoManageActivity::class.java))
+                }
                 if (state.hasSourceLogin) {
                     BookInfoMoreActionItem(translatedUiString(R.string.login), style) {
                         onDismiss()
@@ -1907,6 +1913,13 @@ private fun BookInfoBottomActions(
             verticalAlignment = Alignment.CenterVertically
         ) {
             BookInfoActionButton(
+                text = translatedUiString(if (state.inBookshelf) R.string.continue_read else R.string.start_read),
+                primary = true,
+                style = style,
+                onClick = actions.onRead,
+                modifier = Modifier.weight(1.25f)
+            )
+            BookInfoActionButton(
                 text = if (state.inBookshelf) {
                     translatedUiString(R.string.remove_from_bookshelf)
                 } else {
@@ -1915,13 +1928,6 @@ private fun BookInfoBottomActions(
                 primary = false,
                 style = style,
                 onClick = actions.onShelf,
-                modifier = Modifier.weight(1f)
-            )
-            BookInfoActionButton(
-                text = translatedUiString(R.string.reading),
-                primary = true,
-                style = style,
-                onClick = actions.onRead,
                 modifier = Modifier.weight(1f)
             )
         }

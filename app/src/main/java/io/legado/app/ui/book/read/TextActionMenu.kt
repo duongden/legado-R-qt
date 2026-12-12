@@ -186,7 +186,14 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
                 },
                 intent = item.intent
             )
-        }
+        } + listOfNotNull(
+            if (callBack.hasSelectedParagraphComment()) TextMenuAction(
+                itemId = R.id.reader_selected_paragraph_comment,
+                actionId = "paragraphComment",
+                title = context.getString(R.string.reader_paragraph_comment),
+                intent = null
+            ) else null
+        )
     }
 
     fun upMenu() {
@@ -409,6 +416,8 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
         val selectedText: String
 
         fun supportsReplaceRules(): Boolean = true
+
+        fun hasSelectedParagraphComment(): Boolean = false
 
         fun onMenuItemSelected(itemId: Int): Boolean
 

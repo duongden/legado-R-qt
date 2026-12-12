@@ -6,7 +6,8 @@
     ref="paragraphRef"
     :data-chapterpos="chapterPos[index]"
   >
-    <p :style="{ fontFamily, fontSize }" v-html="sanitizeContent(para)" />
+    <p v-if="plainText" class="plain-text" :style="{ fontFamily, fontSize }">{{ para }}</p>
+    <p v-else :style="{ fontFamily, fontSize }" v-html="sanitizeContent(para)" />
   </div>
 </template>
 
@@ -17,6 +18,7 @@ import type { webReadConfig } from '@/web'
 import DOMPurify from 'dompurify'
 
 const props = defineProps<{
+  plainText?: boolean
   chapterIndex: number
   contents: Array<string>
   title: string
@@ -59,7 +61,7 @@ const sanitizeContent = (content: string) =>
   )
 
 const calculateWordCount = (paragraph: string) => {
-  return removeHiddenContent(paragraph).length
+  return (props.plainText ? paragraph : removeHiddenContent(paragraph)).length
 }
 const chapterPos = computed(() => {
   let pos = -1
@@ -106,7 +108,7 @@ onMounted(() => {
     },
   )
   intersectionObserver.observe(titleRef.value!)
-  paragraphRef.value!.forEach(element => {
+  paragraphRef.value?.forEach(element => {
     intersectionObserver!.observe(element)
   })
 })
@@ -129,6 +131,8 @@ onUnmounted(() => {
     'Microsoft YaHei',
     sans-serif;
 }
+
+.plain-text { white-space: pre-wrap; }
 
 p {
   display: block;

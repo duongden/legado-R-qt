@@ -12,4 +12,6 @@ data class TranslationData(
     val vietPhrase: DoubleArrayTrie,
     val chinesePhienAm: Map<String, String>,
     val rules: TranslationRules = TranslationRules.EMPTY
-)
+) {
+    internal val isEmpty get() = names.isEmpty && vietPhrase.isEmpty && chinesePhienAm.isEmpty() && rules.size == 0
+}

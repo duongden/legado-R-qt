@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -23,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.BookInfoComponentConfig
 import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
@@ -38,12 +41,16 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
     val palette = rememberAppManagementPalette()
     val colors = palette.settings
     val baseStyle = bookInfoComposeStyle(LocalContext.current)
+    val accentOverride = BookInfoComponentConfig.loadAccent().color(AppConfig.isNightTheme)
+    val accent = accentOverride?.let { Color(it) } ?: colors.accent
+    val onAccent = if (accentOverride == null) colors.onAccent else baseStyle.colors.actionText
+    val divider = colors.primaryText.copy(alpha = 0.16f)
     val style = baseStyle.copy(colors = baseStyle.colors.copy(
         background = colors.page, contentBackground = colors.page, contentTop = colors.page,
         surface = Color(colors.row), surfaceVariant = palette.miuix.surfaceVariant,
         primaryText = colors.primaryText, secondaryText = colors.secondaryText,
-        accent = colors.accent, accentContainer = colors.accent.copy(alpha = 0.12f),
-        actionText = colors.onAccent
+        accent = accent, accentContainer = accent.copy(alpha = 0.12f),
+        actionText = onAccent
     ))
     val scroll = rememberScrollState()
     val atTop by remember { derivedStateOf { scroll.value == 0 } }
@@ -61,7 +68,7 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FlatIcon(R.drawable.ic_back, translatedUiString(R.string.back), colors.primaryText, actions.onBack)
             Spacer(Modifier.weight(1f))
-            if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), color = colors.accent, strokeWidth = 2.dp)
+            if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), color = accent, strokeWidth = 2.dp)
             FlatIcon(R.drawable.ic_more_vert, translatedUiString(R.string.more), colors.primaryText) { more = true }
         }
         Column(
@@ -77,21 +84,22 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(translatedText(state.name).ifBlank { translatedUiString(R.string.book_name) },
-                        color = colors.primaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        color = colors.primaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.combinedClickable(onClick = actions.onNameClick, onLongClick = actions.onNameLongClick))
                     Text(translatedText(state.author).ifBlank { translatedUiString(R.string.author) },
                         color = colors.secondaryText, fontSize = 13.sp,
                         modifier = Modifier.combinedClickable(onClick = actions.onAuthorClick, onLongClick = actions.onAuthorLongClick))
-                    Text(translatedText(state.originName), color = colors.secondaryText, fontSize = 12.sp)
+                    if (state.originName.isNotBlank()) Text(translatedText(state.originName), color = colors.secondaryText, fontSize = 12.sp)
                     if (state.readTimeText.isNotBlank()) Text(state.readTimeText, color = colors.secondaryText, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (state.kinds + state.customTags).filter { it.isNotBlank() }.distinct().forEach { tag ->
                             Text(if (tag in state.kinds) translatedText(tag) else tag, fontSize = 11.sp,
-                                color = colors.secondaryText, modifier = Modifier.background(colors.accent.copy(alpha = 0.08f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
+                                color = colors.secondaryText, modifier = Modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
                         }
                     }
                 }
             }
+            HorizontalDivider(color = divider)
             Text(translatedUiString(R.string.book_info_flat_quick_actions), color = colors.secondaryText, fontSize = 12.sp)
             val buttons = buildList {
                 add(FlatAction(R.drawable.ic_toc, R.string.view_toc, actions.onOpenToc))
@@ -134,16 +142,19 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
             FlatDetailRow(R.drawable.ic_book_last,
                 translatedText(state.currentChapterTitle, TranslateUtils.Kind.TITLE).ifBlank { translatedUiString(R.string.view_toc) },
                 state.chapterCount.takeIf { it > 0 }?.toString().orEmpty(), style, actions.onOpenToc)
+            HorizontalDivider(color = divider)
             BookInfoIntroContent(
                 rawIntro = translatedText(state.intro).ifBlank { translatedUiString(R.string.intro_show_null) },
                 state = state, actions = actions, style = style, webIntroExpandPages = webPages
             )
             Spacer(Modifier.height(8.dp))
         }
+        HorizontalDivider(color = divider)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlatFooterButton(translatedUiString(if (state.inBookshelf) R.string.continue_read else R.string.start_read),
+                accent, onAccent, Modifier.weight(1.25f), actions.onRead)
             FlatFooterButton(translatedUiString(if (state.inBookshelf) R.string.remove_from_bookshelf else R.string.add_to_bookshelf),
-                colors.accent.copy(alpha = 0.12f), colors.primaryText, Modifier.weight(1f), actions.onShelf)
-            FlatFooterButton(translatedUiString(R.string.reading), colors.accent, colors.onAccent, Modifier.weight(1f), actions.onRead)
+                accent.copy(alpha = 0.12f), colors.primaryText, Modifier.weight(1f), actions.onShelf)
         }
     }
     if (more) BookInfoMoreActionSheet(state, style, actions,

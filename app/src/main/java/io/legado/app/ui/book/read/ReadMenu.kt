@@ -495,6 +495,14 @@ class ReadMenu @JvmOverloads constructor(
             buttonLayout
         }
         val hasButtons = layout.firstRow.isNotEmpty() || layout.secondRow.isNotEmpty()
+        val primaryIds = setOf(ReadMenuButtonConfig.Builtin.CATALOG, ReadMenuButtonConfig.Builtin.READ_STYLE)
+        val primary = (layout.firstRow + layout.secondRow).filter {
+            it.type == ReadMenuButtonConfig.TYPE_BUILTIN && it.id in primaryIds
+        }
+        val extraFirst = layout.firstRow.filterNot(primary::contains)
+        val extraSecond = layout.secondRow.filterNot(primary::contains)
+        val hasExtra = extraFirst.isNotEmpty() || extraSecond.isNotEmpty()
+        var showExtra by remember { mutableStateOf(false) }
         val showBrightness = showBrightnessView && hasButtons
         val navigationBarBottom = WindowInsets.navigationBars
             .asPaddingValues()
@@ -593,11 +601,24 @@ class ReadMenu @JvmOverloads constructor(
                     )
                 }
 
-                // 按钮区
-                if (hasButtons) {
+                if (primary.isNotEmpty() || hasExtra) {
+                    ReadMenuPrimaryButtonRow(
+                        buttons = primary,
+                        showMore = hasExtra,
+                        expanded = showExtra,
+                        customButtonMetadata = customButtonMetadata,
+                        autoPageActive = autoPageActive,
+                        isNightTheme = AppConfig.isNightTheme,
+                        style = style,
+                        onClick = ::handleMenuButtonClick,
+                        onLongClick = ::handleMenuButtonLongClick,
+                        onToggleMore = { showExtra = !showExtra }
+                    )
+                }
+                if (showExtra && hasExtra) {
                     ReadMenuButtonGrid(
-                        firstRow = layout.firstRow,
-                        secondRow = layout.secondRow,
+                        firstRow = extraFirst,
+                        secondRow = extraSecond,
                         customButtonMetadata = customButtonMetadata,
                         autoPageActive = autoPageActive,
                         isNightTheme = AppConfig.isNightTheme,

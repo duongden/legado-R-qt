@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -573,6 +574,49 @@ fun ReadMenuBrightnessRow(
 }
 
 @Composable
+internal fun ReadMenuPrimaryButtonRow(
+    buttons: List<ReadMenuButtonConfig.ButtonRef>,
+    showMore: Boolean,
+    expanded: Boolean,
+    customButtonMetadata: Map<Long, ReadMenuCustomButton>,
+    autoPageActive: Boolean,
+    isNightTheme: Boolean,
+    style: AppDialogStyle,
+    onClick: (ReadMenuButtonConfig.ButtonRef) -> Unit,
+    onLongClick: (ReadMenuButtonConfig.ButtonRef) -> Boolean,
+    onToggleMore: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth()) {
+        buttons.forEach { ref ->
+            ReadMenuButton(
+                ref = ref,
+                customButtonMetadata = customButtonMetadata,
+                autoPageActive = autoPageActive,
+                isNightTheme = isNightTheme,
+                style = style,
+                onClick = { onClick(ref) },
+                onLongClick = { onLongClick(ref) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (showMore) {
+            ReadMenuActionTile(
+                title = stringResource(if (expanded) R.string.reader_less_actions else R.string.more_menu),
+                style = style,
+                modifier = Modifier.weight(1f).clickable(role = Role.Button, onClick = onToggleMore)
+            ) {
+                Icon(
+                    painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_more_vert),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = style.primaryText
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun ReadMenuButtonGrid(
     firstRow: List<ReadMenuButtonConfig.ButtonRef>,
     secondRow: List<ReadMenuButtonConfig.ButtonRef>,
@@ -694,15 +738,13 @@ private fun ReadMenuButton(
         ref.id.toLongOrNull()?.let { customButtonMetadata[it]?.iconPath }
     } else null
 
-    Column(
-        modifier = modifier
-            .heightIn(min = READ_MENU_BUTTON_MIN_HEIGHT)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = { onLongClick() }
-            )
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    ReadMenuActionTile(
+        title = translatedUiText(title),
+        style = style,
+        modifier = modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = { onLongClick() }
+        ),
     ) {
         AndroidView(
             factory = { context ->
@@ -724,8 +766,25 @@ private fun ReadMenuButton(
             onRelease = { it.releaseComposeImage() },
             modifier = Modifier.size(22.dp)
         )
+    }
+}
+
+@Composable
+private fun ReadMenuActionTile(
+    title: String,
+    style: AppDialogStyle,
+    modifier: Modifier,
+    icon: @Composable () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .heightIn(min = READ_MENU_BUTTON_MIN_HEIGHT)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        icon()
         Text(
-            text = translatedUiText(title),
+            text = title,
             color = style.primaryText,
             fontSize = 11.sp,
             maxLines = 1,

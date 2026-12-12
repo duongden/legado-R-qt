@@ -83,3 +83,7 @@ credentials.json
 **/VietPhrase.dat
 **/ChinesePhienAmWords.txt
 **/Rule.txt
+
+# Keep local verification and release staging out of source control.
+/artifacts/
+/.release-*/

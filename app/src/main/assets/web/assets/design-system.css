@@ -94,6 +94,22 @@ button:disabled { cursor:not-allowed; }
  --accent-soft:color-mix(in srgb, var(--accent) 12%, var(--surface));
 }
 
+/* Layout and accent are independent of the selected reader palette. */
+:root[data-accent='moss']:not([data-theme='eink']) { --accent:#174c40; }
+:root[data-accent='ink']:not([data-theme='eink']) { --accent:#244577; }
+:root[data-accent='amber']:not([data-theme='eink']) { --accent:#734112; }
+:root[data-accent='moss']:is([data-theme='dark'],[data-theme='oled']) { --accent:#a2e3c8; }
+:root[data-accent='ink']:is([data-theme='dark'],[data-theme='oled']) { --accent:#afcbff; }
+:root[data-accent='amber']:is([data-theme='dark'],[data-theme='oled']) { --accent:#ffd48f; }
+:root:is([data-layout='flat'],[data-layout='compact']) {
+ --radius-sm:4px; --radius-control:6px; --radius-card:8px; --radius-overlay:8px;
+ --shadow:none; --shadow-card:none; --shadow-overlay:none;
+ --flat-divider:color-mix(in srgb,var(--ink) 22%,var(--surface));
+}
+:root[data-layout='compact'] {
+ --radius-card:6px; --space-4:12px; --space-6:16px;
+}
+
 /* Shared Web Service shell and controls. */
 :root { --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
 *,*::before,*::after { box-sizing:border-box; }

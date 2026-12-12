@@ -2,13 +2,34 @@
 
 Trong Web Service, chọn **Khám phá** bên cạnh Tủ sách. Chọn nguồn và danh mục,
 hoặc tìm tên truyện/tác giả trong nguồn đang chọn. Danh sách có phân trang.
-Trang chi tiết có **Thêm vào kệ** và **Thêm vào kệ và đọc**. Truyện đã có trong
-kệ sẽ mở bằng nguồn và tiến trình hiện tại, không tạo bản trùng hay đặt lại vị trí.
+Với truyện chữ chưa có trên kệ, **Đọc** mở cùng trình đọc và mục lục có tìm
+kiếm như Tủ sách. Trình đọc ngoài kệ dùng chung tuỳ chọn hiển thị nhưng không
+lưu truyện hay tiến trình. **Chi tiết** quay lại thông tin truyện; **Thêm vào kệ**
+là thao tác riêng.
+Truyện đã có trong kệ dùng **Đọc tiếp** với nguồn và tiến trình hiện tại.
+Manga, âm thanh và phim vẫn cần thêm vào kệ trước khi mở trình đọc.
 
 Luồng duyệt và xem chi tiết chưa ghi sách hoặc chương vào database. Nút thêm
 lấy thông tin và mục lục bằng engine Android, sau đó lưu trong một transaction.
 Reader web hiện có tiếp tục đảm nhiệm nội dung và đồng bộ tiến trình LAN.
-Mục lục hiển thị nhãn VIP/Đã mua từ cờ của nguồn.
+Mục lục trình đọc Tủ sách hiển thị nhãn VIP/Đã mua từ cờ của nguồn.
+
+### Đọc ngoài Tủ sách (LAN)
+
+- `GET /getExploreChapterList?id=BOOK_ID` trả `data: [{id, title}]` theo thứ tự
+  của nguồn. Dùng ID truyện do Khám phá trả về.
+- `GET /getExploreBookContent?id=BOOK_ID&chapterId=CHAPTER_ID` trả
+  `data: {title, content, format: "text"}`. Lấy ID chương từ mục lục của
+  chính truyện đó. Nội dung được chuyển thành văn bản; không hiển thị ảnh hoặc HTML.
+- Cả hai route dùng `{isSuccess, data, errorMsg}`, hỗ trợ `translate`, không
+  nhận URL chương từ client và không thay API Tủ sách hoặc Relay.
+  ID gắn với phiên Khám phá trong bộ nhớ; nếu hết hạn, tải lại danh sách và mục lục.
+
+### Tìm nhiều nguồn và Tủ sách (Web)
+
+- **Khám phá → Tìm nhiều nguồn** dùng các nguồn hỗ trợ tìm trong phạm vi **Loại nội dung / Lọc nguồn**. Mỗi lượt chọn tối đa 15 nguồn theo thứ tự danh sách, chạy song song tối đa 3 nguồn, lấy 20 kết quả đầu mỗi nguồn. Có thể dừng và giữ kết quả đã nhận; lỗi được liệt kê theo nguồn. Kết quả cùng tên, tác giả và loại nội dung được gom, nhưng mỗi nguồn vẫn có liên kết Chi tiết riêng. Quay lại từ Chi tiết giữ lượt tìm gần nhất trong bộ nhớ trình duyệt tối đa 5 phút; nếu ID hết hạn, hãy tìm lại.
+- `GET /getExploreBooks` nhận thêm `limit=1…200` tùy chọn, áp dụng sau khi bỏ trùng URL. Khi không truyền, giới hạn và hợp đồng cũ không đổi. Tìm nhiều nguồn tái sử dụng API chỉ đọc này, không thêm sách và không ghi tiến độ.
+- **Tủ sách → Sắp xếp** có **Theo điện thoại / Tên sách / Đọc gần đây / Cập nhật gần đây**. Web LAN còn có bộ lọc theo nguồn và sách cục bộ; đây là lọc theo nguồn của sách, không phải chỉnh nhóm Android. Thứ tự chỉ lưu trên trình duyệt, không đổi Tủ sách trên điện thoại.
 
 ## Thành phần
 
@@ -19,6 +40,8 @@ Mục lục hiển thị nhãn VIP/Đã mua từ cờ của nguồn.
 - `ExploreController` và `HttpServer`: API LAN dưới dạng `ReturnData`.
 - `BookDiscovery.vue`, `DiscoveryBook.vue`: giao diện nguồn/danh mục, tìm kiếm,
   phân trang, xem chi tiết, thêm và chuyển sang reader hiện có.
+- `DiscoveryReader.vue` mở `BookChapter.vue` ở chế độ ngoài kệ; `PopCatalog.vue`
+  dùng cùng giao diện mục lục cho cả hai luồng.
 
 ## API
 
@@ -93,3 +116,17 @@ Các control Discovery có action JS riêng vẫn thao tác trong app; browser c
 ## Bố cục và đoạn giới thiệu
 
 DTO intro chuyển HTML thành văn bản an toàn nhưng giữ newline, br và ranh giới đoạn; loại script/style. UI chi tiết dùng pre-wrap. Discovery dùng hai dropdown phụ thuộc nhau (nhóm → thể loại), gỡ ký tự trang trí ở nhãn nhóm mà không đổi URL/ID. Các thẻ lưới dùng cùng padding/gap với tủ sách và vùng cố định cho tiêu đề/tác giả/metadata/giới thiệu/footer để căn hàng ổn định.
+
+Trang Chi tiết xếp bìa cạnh thông tin truyện, đưa **Đọc / Đọc tiếp** lên trước và giữ **Thêm vào kệ** là thao tác riêng. Giới thiệu nằm dưới cụm nút.
+
+Trình đọc văn bản dùng chung cho truyện trong kệ và ngoài kệ: từ 1100px, mục lục mở sẵn bên trái và có thể thu gọn; chọn chương không đóng mục lục. Dưới 1100px, nút **Mục lục** nằm cùng cụm chuyển chương và mở bảng từ dưới lên; chọn chương sẽ đóng bảng. Cả hai đều có tìm tên chương, danh sách ảo hóa và đánh dấu chương hiện tại. Luồng ngoài kệ vẫn chỉ đọc: không thêm sách, không lưu tiến độ và không gọi API tiến độ của tủ sách.
+
+**Tìm trong chương** tìm trong văn bản đang hiển thị, không phân biệt hoa/thường, không dùng regex, hiển thị tối đa 500 kết quả và không tải chương khác. Có điều hướng trước/sau và tô sáng kết quả hiện tại. Tủ sách LAN có thể lưu một dấu trang theo chương cho mỗi sách ngay trên trình duyệt; dấu trang không đồng bộ với điện thoại và không xuất hiện trong chế độ đọc ngoài kệ hoặc Relay.
+
+Trang **Gỡ lỗi nguồn** nhóm nhật ký hiện có theo Tìm kiếm, Chi tiết, Mục lục và Nội dung. Thời gian là thời gian quan sát từ trình duyệt, không phải phép đo riêng của máy chủ. Trạng thái bỏ qua có thể xuất hiện khi nguồn đã có URL mục lục hoặc là nguồn tệp.
+
+**Cài đặt Web → Bố cục** có **Hiện tại / Phẳng / Phẳng gọn**. **Tông màu nhấn** có **Theo bảng màu / Xanh rêu / Xanh mực / Hổ phách**. Hai lựa chọn lưu theo trình duyệt và tách biệt với Sáng/Tối, Giấy ngà, E-ink và nền đọc. Bảng màu tùy chỉnh của chế độ Sáng/Tối được ưu tiên; E-ink vẫn đen trắng. Chọn **Hiện tại** và **Theo bảng màu** để trở về hình thức mặc định.
+
+Android tiếp tục dùng ba kiểu Chi tiết **Cổ điển / Toàn cảnh / Phẳng** trong **Quản lý chi tiết sách**. Toàn cảnh và Phẳng có thêm các tông màu nhấn sáng/tối; thay đổi áp dụng khi mở lại Chi tiết, không đổi màu nền đọc. Với Toàn cảnh hoặc Phẳng có thể vào phần quản lý trực tiếp qua nút **⋮** của truyện.
+
+Trên Android: Tủ sách Compose kiểu 2 chia danh sách và chi tiết ở vùng hiển thị từ 840dp; màn hình hẹp giữ thao tác mở sách cũ. Menu đọc đặt mục lục và chỉnh chữ cạnh nhóm chuyển chương, giữ các nút đã cấu hình trong **Thêm**. Nhập nguồn có bộ lọc và so sánh thông tin trước/sau, trình thử thay thế chỉ chạy trên mẫu nhập, không lưu và không chạy JavaScript. Menu chọn chữ chỉ hiện bình luận đoạn khi xác định được đúng một hành động bình luận sẵn có ở đoạn đó, không ghép với bản audio.

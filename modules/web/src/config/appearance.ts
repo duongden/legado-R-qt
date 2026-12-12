@@ -14,6 +14,48 @@ export const themeOptions = [
   { id: 'gray', label: 'Xám dịu', color: '#dfe3e5' },
 ] as const
 export type ThemeMode = (typeof themeOptions)[number]['id']
+export const layoutOptions = [
+  { id: 'standard', label: 'Hiện tại' },
+  { id: 'flat', label: 'Phẳng' },
+  { id: 'compact', label: 'Phẳng gọn' },
+] as const
+export const accentOptions = [
+  { id: 'theme', label: 'Theo bảng màu' },
+  { id: 'moss', label: 'Xanh rêu' },
+  { id: 'ink', label: 'Xanh mực' },
+  { id: 'amber', label: 'Hổ phách' },
+] as const
+const layoutKey = 'legado_ui_layout_v1'
+const accentKey = 'legado_ui_accent_v1'
+type LayoutMode = (typeof layoutOptions)[number]['id']
+type AccentMode = (typeof accentOptions)[number]['id']
+const validLayout = (value: unknown): value is LayoutMode => layoutOptions.some(option => option.id === value)
+const validAccent = (value: unknown): value is AccentMode => accentOptions.some(option => option.id === value)
+const stored = (storageKey: string) => {
+  try { return localStorage.getItem(storageKey) } catch { return null }
+}
+const storeChoice = (storageKey: string, value: string) => {
+  try { localStorage.setItem(storageKey, value) } catch { /* In-memory fallback. */ }
+}
+const initialLayout = stored(layoutKey)
+const initialAccent = stored(accentKey)
+export const layoutMode = ref<LayoutMode>(validLayout(initialLayout) ? initialLayout : 'standard')
+export const accentMode = ref<AccentMode>(validAccent(initialAccent) ? initialAccent : 'theme')
+export function setLayoutMode(value: unknown) {
+  if (!validLayout(value)) return
+  layoutMode.value = value
+  storeChoice(layoutKey, value)
+}
+export function setAccentMode(value: unknown) {
+  if (!validAccent(value)) return
+  accentMode.value = value
+  storeChoice(accentKey, value)
+}
+watch([layoutMode, accentMode], ([layout, accent]) => {
+  document.documentElement.dataset.layout = layout
+  document.documentElement.dataset.accent = accent
+}, { immediate: true, flush: 'sync' })
+
 const key = 'legado_ui_theme_v1'
 const valid = (value: unknown): value is ThemeMode =>
   themeOptions.some(option => option.id === value)
@@ -178,4 +220,6 @@ window.addEventListener('storage', event => {
     chosen = valid(value)
   }
   if (event.key === paletteStorageKey) customPalettes.value = readPalettes()
+  if (event.key === layoutKey) layoutMode.value = validLayout(event.newValue) ? event.newValue : 'standard'
+  if (event.key === accentKey) accentMode.value = validAccent(event.newValue) ? event.newValue : 'theme'
 })

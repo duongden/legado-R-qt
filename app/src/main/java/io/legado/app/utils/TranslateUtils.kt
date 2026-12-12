@@ -32,13 +32,15 @@ object TranslateUtils {
         override fun sizeOf(key: String, value: String) = (key.length + value.length) * 2
     }
 
-    fun isTranslateEnabled() = appCtx.getPrefBoolean(ENABLE_KEY, true)
+    // Use the effective app language (including "follow system"), not the book language.
+    fun isAvailable(): Boolean = UiTranslation.isEnabled()
+    fun isTranslateEnabled() = isAvailable() && appCtx.getPrefBoolean(ENABLE_KEY, true)
     fun isRuleEnabled() = appCtx.getPrefBoolean(RULE_ENABLE_KEY, true)
     fun revisionKey(enabled: Boolean = isTranslateEnabled()) = "nfc-v2:$enabled:${isRuleEnabled()}:${TranslationLoader.revision}"
 
     suspend fun translate(text: String, kind: Kind = Kind.META,
                           checkActive: () -> Unit = {}): String {
-        if (text.isBlank()) return text
+        if (!isAvailable() || text.isBlank()) return text
         if (text.none { it in '\u3400'..'\u9fff' }) {
             return translateMarkup(text, TranslationEngine::normalizeDisplayText)
         }
@@ -51,6 +53,7 @@ object TranslateUtils {
                 val check = {
                     jobContext.ensureActive()
                     checkActive()
+                    if (!isAvailable()) throw CancellationException("Ngôn ngữ ứng dụng đã thay đổi")
                     if (snapshot.revision != TranslationLoader.revision || ruleEnabled != isRuleEnabled()) {
                         throw CancellationException("Từ điển đã thay đổi")
                     }
@@ -82,10 +85,12 @@ object TranslateUtils {
     }
 
     fun document(source: TextReaderDocument.Content, checkActive: () -> Unit): TextReaderDocument.Content {
+        if (!isAvailable()) return source
         val revision = TranslationLoader.revision
         val ruleEnabled = isRuleEnabled()
         val check = {
             checkActive()
+            if (!isAvailable()) throw CancellationException("Ngôn ngữ ứng dụng đã thay đổi")
             if (revision != TranslationLoader.revision || ruleEnabled != isRuleEnabled()) throw CancellationException("Từ điển đã thay đổi")
         }
         return source.copy(

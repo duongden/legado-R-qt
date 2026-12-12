@@ -1711,6 +1711,10 @@ class ReadBookActivity : BaseReadBookActivity(),
      */
     override fun onMenuItemSelected(itemId: Int): Boolean {
         when (itemId) {
+            R.id.reader_selected_paragraph_comment -> {
+                selectedParagraphComment()?.let { action -> evalParagraphRuleClick(action.click, action.src) }
+                return true
+            }
             R.id.menu_web_search -> {
                 showDialogFragment(SelectionWebSearchDialog(selectedText))
                 return true
@@ -2176,6 +2180,22 @@ class ReadBookActivity : BaseReadBookActivity(),
             contentIndex = contentIndex,
             text = paragraph.text
         )
+    }
+
+    override fun hasSelectedParagraphComment(): Boolean = selectedParagraphComment() != null
+
+    private fun selectedParagraphComment(): io.legado.app.ui.book.read.page.entities.column.ImageColumn? {
+        if (epubCoreActive) return null
+        val selected = currentSelectedParagraphForImage() ?: return null
+        val chapter = ReadBook.curTextChapter ?: return null
+        return chapter.getParagraphs(pageSplit = false).asSequence()
+            .filter { it.sourceIndex == selected.contentIndex }
+            .flatMap { it.textLines.asSequence() }
+            .flatMap { it.columns.asSequence() }
+            .filterIsInstance<io.legado.app.ui.book.read.page.entities.column.ImageColumn>()
+            .filter { ParagraphRuleProcessor.isParagraphClick(it.click) }
+            .distinctBy { it.click to it.src }
+            .toList().singleOrNull()
     }
 
     override fun openReadAssistant() {

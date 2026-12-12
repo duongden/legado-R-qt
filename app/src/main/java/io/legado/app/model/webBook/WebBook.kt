@@ -388,7 +388,8 @@ object WebBook {
         book: Book,
         bookChapter: BookChapter,
         nextChapterUrl: String? = null,
-        needSave: Boolean = true
+        needSave: Boolean = true,
+        discoveryPreview: Boolean = false
     ): String {
         val contentRule = bookSource.getContentRule()
         if (contentRule.content.isNullOrEmpty()) {
@@ -408,7 +409,8 @@ object WebBook {
                 redirectUrl = bookChapter.getAbsoluteURL(),
                 body = book.tocHtml,
                 nextChapterUrl = nextChapterUrl,
-                needSave = needSave
+                needSave = needSave && !discoveryPreview,
+                discoveryPreview = discoveryPreview
             )
         } else {
             val analyzeUrl = AnalyzeUrl(
@@ -456,7 +458,8 @@ object WebBook {
                 redirectUrl = res.url,
                 body = res.body,
                 nextChapterUrl = nextChapterUrl,
-                needSave = needSave
+                needSave = needSave && !discoveryPreview,
+                discoveryPreview = discoveryPreview
             )
         }
     }

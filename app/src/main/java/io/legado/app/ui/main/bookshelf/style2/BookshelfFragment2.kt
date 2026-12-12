@@ -6,9 +6,18 @@ import android.os.Bundle
 import android.view.View
 import androidx.appcompat.widget.SearchView
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.isGone
 import androidx.lifecycle.Lifecycle
@@ -159,16 +170,57 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
         )
         binding.composeBookshelf.setContent {
-            if (useComposeGrid) {
-                BookshelfGridContent()
-            } else {
-                BookshelfListContent()
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                if (maxWidth >= 840.dp) {
+                    var selectedKey by remember(composeGroupId) { mutableStateOf<String?>(null) }
+                    val focusedBook = composeItems.filterIsInstance<BookshelfBookItemUi>()
+                        .let { books -> books.firstOrNull { it.key == selectedKey } ?: books.firstOrNull() }
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(0.62f)) {
+                            BookshelfPane { item ->
+                                if (item is BookshelfBookItemUi) selectedKey = item.key
+                                else onComposeItemClick(item)
+                            }
+                        }
+                        Column(
+                            Modifier.weight(0.38f).verticalScroll(rememberScrollState()).padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (focusedBook != null) {
+                                val display = focusedBook.display
+                                Text(display.name, style = MaterialTheme.typography.headlineSmall)
+                                if (display.author.isNotBlank()) Text(display.author)
+                                if (display.originName.isNotBlank()) Text(display.originName)
+                                display.durChapterTitle?.takeIf(String::isNotBlank)?.let { Text(it) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { startActivityForBook(display.toMinimalBook()) }) {
+                                        Text(stringResource(R.string.continue_read))
+                                    }
+                                    TextButton(onClick = { onComposeItemLongClick(focusedBook) }) {
+                                        Text(stringResource(R.string.book_info))
+                                    }
+                                }
+                                display.getDisplayIntro()?.takeIf(String::isNotBlank)?.let { intro ->
+                                    Text(androidx.core.text.HtmlCompat.fromHtml(intro, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString(),
+                                        maxLines = 12, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    BookshelfPane(::onComposeItemClick)
+                }
             }
         }
     }
 
     @Composable
-    private fun BookshelfGridContent() {
+    private fun BookshelfPane(onItemClick: (BookshelfItemUi) -> Unit) {
+        if (useComposeGrid) BookshelfGridContent(onItemClick) else BookshelfListContent(onItemClick)
+    }
+
+    @Composable
+    private fun BookshelfGridContent(onItemClick: (BookshelfItemUi) -> Unit) {
         val gridState = rememberLazyGridState()
         val currentGroupId = composeGroupId
         val pendingScrollRestoreGroupId = composePendingScrollRestoreGroupId
@@ -241,7 +293,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                         modifier = Modifier,
                         fragment = this@BookshelfFragment2,
                         lifecycle = viewLifecycleOwner.lifecycle,
-                        onClick = ::onComposeItemClick,
+                        onClick = onItemClick,
                         onLongClick = ::onComposeItemLongClick
                     )
                 }
@@ -255,7 +307,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     }
 
     @Composable
-    private fun BookshelfListContent() {
+    private fun BookshelfListContent(onItemClick: (BookshelfItemUi) -> Unit) {
         val listState = rememberLazyListState()
         val currentGroupId = composeGroupId
         val pendingScrollRestoreGroupId = composePendingScrollRestoreGroupId
@@ -332,7 +384,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                         modifier = Modifier.padding(vertical = marginDp.coerceAtLeast(2.dp)),
                         fragment = this@BookshelfFragment2,
                         lifecycle = viewLifecycleOwner.lifecycle,
-                        onClick = ::onComposeItemClick,
+                        onClick = onItemClick,
                         onLongClick = ::onComposeItemLongClick
                     )
                 }
