@@ -1,0 +1,12 @@
+<resources>
+    <string name="book_names_title">Name của truyện này</string>
+    <string name="book_names_import">Nhập Name từ TXT</string>
+    <string name="book_names_merge">Gộp, giữ tên đã lưu</string>
+    <string name="book_names_options">Tùy chọn khác</string>
+    <string name="book_names_update">Cập nhật tên trùng</string>
+    <string name="book_names_replace">Thay toàn bộ Name</string>
+    <string name="book_names_confirm">Thay danh sách Name hiện tại của truyện này?</string>
+    <string name="book_names_error">Không đọc hoặc lưu được Name. Dùng TXT UTF-8, mỗi dòng tên gốc=tên hiển thị.</string>
+    <string name="book_names_saved">Đã lưu Name của truyện</string>
+    <string name="book_names_summary">%1$d tên mới, %2$d trùng với tên đã lưu, %3$d dòng lỗi, %4$d dòng trùng trong file.</string>
+</resources>

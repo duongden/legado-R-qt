@@ -106,6 +106,9 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
                 add(FlatAction(R.drawable.ic_groups, R.string.group_select, actions.onChangeGroup))
                 add(FlatAction(R.drawable.ic_outline_cloud_24, R.string.book_cloud_entry_mode) { cloud = true })
                 add(FlatAction(R.drawable.ic_edit, R.string.edit, actions.onEditBookInfo))
+                if (io.legado.app.utils.TranslateUtils.isAvailable()) {
+                    add(FlatAction(R.drawable.ic_edit, R.string.book_names_title, actions.onBookNames))
+                }
                 if (state.hasBookSource) add(FlatAction(R.drawable.ic_cfg_source, R.string.change_origin, actions.onChangeSource))
                 add(FlatAction(R.drawable.ic_refresh_black_24dp, R.string.refresh, actions.onRefresh))
                 if (state.hasCustomButton) add(FlatAction(R.drawable.ic_menu, R.string.custom_button, actions.onCustomButton))

@@ -142,7 +142,10 @@ object TranslationEngine {
     private val vietPhraseMeaningSeparators = charArrayOf('/', '|', '¦', '／', '｜', '∕', '⁄')
 
     private fun firstDictionaryMeaning(key: String, data: TranslationData): String? {
-        // Priority: Names > VietPhrase
+        data.bookNames?.findLongestMatch(key, 0)?.let { (len, value) ->
+            if (len == key.length) return value
+        }
+        // Priority: built-in Names > VietPhrase
         data.names.findLongestMatch(key, 0)?.let { (len, value) ->
             if (len == key.length) return value.substringBefore('/').substringBefore('¦')
         }
@@ -164,6 +167,12 @@ object TranslationEngine {
 
         while (currentIndex < length) {
             checkActive()
+            val bookName = data.bookNames?.findLongestMatch(text, currentIndex)
+            if (bookName != null) {
+                output.add(text.substring(currentIndex, currentIndex + bookName.first))
+                currentIndex += bookName.first
+                continue
+            }
             var longestMatchLen = 0
 
             // Check names dictionary
@@ -272,8 +281,20 @@ object TranslationEngine {
         // Match original punctuation too: v21 contains quoted/contextual patterns.
         while (cursor < text.length) {
             checkActive()
+            val explicit = data.bookNames?.findLongestMatch(text, cursor)
+            if (explicit != null) {
+                if (plainStart < cursor) words.addAll(translateWords(text.substring(plainStart, cursor), data, checkActive))
+                words.add(explicit.second)
+                cursor += explicit.first
+                plainStart = cursor
+                continue
+            }
             val hit = data.rules.matchAt(text, cursor, data.vietPhrase, checkActive)
-            if (hit == null) { cursor++; continue }
+            if (hit == null || (data.bookNames != null &&
+                    (cursor + 1 until hit.end).any { data.bookNames.findLongestMatch(text, it) != null })) {
+                cursor++
+                continue
+            }
             if (plainStart < cursor) words.addAll(translateWords(text.substring(plainStart, cursor), data, checkActive))
             words.add(convertPunctuation(hit.translation))
             cursor = hit.end

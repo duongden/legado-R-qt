@@ -134,7 +134,7 @@ class ContentProcessor private constructor(
     }
 
     fun directReplacementRevision(book: Book, useReplace: Boolean = true): String =
-        "${useReplace && book.getUseReplaceRule()}:${ruleSnapshot.revision}|translate:${TranslateUtils.revisionKey()}"
+        "${useReplace && book.getUseReplaceRule()}:${ruleSnapshot.revision}|translate:${TranslateUtils.revisionKey()}:${io.legado.app.model.BookNamesStore.revision(io.legado.app.model.BookNamesStore.id(book))}"
 
     fun prepareDirectContent(
         book: Book,
@@ -165,7 +165,7 @@ class ContentProcessor private constructor(
             }
         )
         return DirectContent(
-            if (translate && (book.isLocalTxt || book.isOnLineTxt)) TranslateUtils.document(prepared.content, checkActive) else prepared.content,
+            if (translate && (book.isLocalTxt || book.isOnLineTxt)) TranslateUtils.document(prepared.content, checkActive, io.legado.app.model.BookNamesStore.id(book)) else prepared.content,
             if (enabled) snapshot.content.filter { it.id in prepared.effectiveContentRuleIds } else null
         )
     }
@@ -330,8 +330,9 @@ class ContentProcessor private constructor(
             replaceBook = replaceBook
         ) else chapter.title
         if (translating) {
-            displayTitle = TranslateUtils.blocking(displayTitle, TranslateUtils.Kind.TITLE, translationCheck)
-            mContent = TranslateUtils.blocking(mContent, TranslateUtils.Kind.CONTENT, translationCheck)
+            val namesId = io.legado.app.model.BookNamesStore.id(book)
+            displayTitle = TranslateUtils.blockingBook(displayTitle, TranslateUtils.Kind.TITLE, namesId, translationCheck)
+            mContent = TranslateUtils.blockingBook(mContent, TranslateUtils.Kind.CONTENT, namesId, translationCheck)
         }
         translationCheck()
         if (includeTitle) mContent = displayTitle + "\n" + mContent

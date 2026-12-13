@@ -39,7 +39,11 @@ object TranslateUtils {
     fun revisionKey(enabled: Boolean = isTranslateEnabled()) = "nfc-v2:$enabled:${isRuleEnabled()}:${TranslationLoader.revision}"
 
     suspend fun translate(text: String, kind: Kind = Kind.META,
-                          checkActive: () -> Unit = {}): String {
+                          checkActive: () -> Unit = {}): String =
+        translateInBook(text, kind, checkActive, null)
+
+    private suspend fun translateInBook(text: String, kind: Kind, checkActive: () -> Unit,
+                                        bookNamesId: String?): String {
         if (!isAvailable() || text.isBlank()) return text
         if (text.none { it in '\u3400'..'\u9fff' }) {
             return translateMarkup(text, TranslationEngine::normalizeDisplayText)
@@ -47,7 +51,13 @@ object TranslateUtils {
         return try {
             val snapshot = TranslationLoader.load()
             val ruleEnabled = isRuleEnabled()
-            val data = if (ruleEnabled) snapshot.data else snapshot.data.copy(rules = TranslationRules.EMPTY)
+            val names = bookNamesId?.let { id ->
+                withContext(Dispatchers.IO) { io.legado.app.model.BookNamesStore.snapshot(id) }
+            }
+            val data = snapshot.data.copy(
+                rules = if (ruleEnabled) snapshot.data.rules else TranslationRules.EMPTY,
+                bookNames = names?.trie
+            )
             withContext(Dispatchers.Default) {
                 val jobContext = coroutineContext
                 val check = {
@@ -59,7 +69,7 @@ object TranslateUtils {
                     }
                 }
                 check()
-                val key = "${snapshot.revision}:$ruleEnabled:$kind:$text"
+                val key = "${snapshot.revision}:${names?.revision}:$ruleEnabled:$kind:$text"
                 cache.get(key)?.let { check(); return@withContext it }
                 val result = if (kind == Kind.TITLE) TranslationEngine.chapterTitle(text, data, check)
                 else translateMarkup(text) { TranslationEngine.translate(it, data, check) }
@@ -79,12 +89,16 @@ object TranslateUtils {
     fun blocking(text: String, kind: Kind = Kind.CONTENT, checkActive: () -> Unit = {}): String =
         runBlocking { translate(text, kind, checkActive) }
 
+    fun blockingBook(text: String, kind: Kind, id: String, checkActive: () -> Unit): String =
+        runBlocking { translateInBook(text, kind, checkActive, id) }
+
     // Translate text spans only; never pass tags, comments, scripts or styles to punctuation conversion.
     internal fun translateMarkup(text: String, transform: (String) -> String): String {
         return TranslationMarkup.transform(text, transform)
     }
 
-    fun document(source: TextReaderDocument.Content, checkActive: () -> Unit): TextReaderDocument.Content {
+    fun document(source: TextReaderDocument.Content, checkActive: () -> Unit,
+                 bookNamesId: String? = null): TextReaderDocument.Content {
         if (!isAvailable()) return source
         val revision = TranslationLoader.revision
         val ruleEnabled = isRuleEnabled()
@@ -94,12 +108,12 @@ object TranslateUtils {
             if (revision != TranslationLoader.revision || ruleEnabled != isRuleEnabled()) throw CancellationException("Từ điển đã thay đổi")
         }
         return source.copy(
-            title = blocking(source.title, Kind.TITLE, check),
+            title = runBlocking { translateInBook(source.title, Kind.TITLE, check, bookNamesId) },
             blocks = source.blocks.map { block ->
                 check()
                 if (block.image != null) block else {
                     val translated = TranslationSegments.translate(block.text, block.inlineImages.map { it.offset }) {
-                        blocking(it, Kind.CONTENT, check)
+                        runBlocking { translateInBook(it, Kind.CONTENT, check, bookNamesId) }
                     }
                     block.copy(text = translated.text, inlineImages = block.inlineImages.mapIndexed { index, image ->
                         image.copy(offset = translated.offsets[index])

@@ -422,6 +422,9 @@ data class Book(
         newBook.customTag = customTag
         newBook.canUpdate = canUpdate
         newBook.readConfig = readConfig
+        if (bookUrl != newBook.bookUrl || origin != newBook.origin) {
+            runCatching { io.legado.app.model.BookNamesStore.copyTo(this, newBook) }
+        }
         return newBook
     }
 

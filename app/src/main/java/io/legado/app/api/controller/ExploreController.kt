@@ -31,7 +31,7 @@ object ExploreController {
 
     suspend fun sources(parameters: Map<String, List<String>>, bridge: Boolean = false) = response {
         val translate = BookController.requestedTranslation(parameters)
-        (if (bridge) service.bridgeSources() else service.sources()).map { source ->
+        (if (bridge) service.bridgeSources(includeModes = true) else service.sources()).map { source ->
             if (!translate) source else source.copy(name = TranslateUtils.translate(source.name))
         }
     }

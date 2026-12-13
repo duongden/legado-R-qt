@@ -42,9 +42,13 @@ class DiscoveryServiceTest {
         var lastPage = 0
         var lastQuery = ""
         var emptyToc = false
+        var videoLineToc = false
         var intro = "<b>Giới thiệu</b>"
         var mediaType = BookType.text
         var listType = BookType.text
+        var followSourceType = false
+        private fun fixtureType(source: BookSource, default: Int) =
+            if (followSourceType && source.bookSourceType == BookSourceType.audio) BookType.audio else default
         var nextChapterUrl: String? = null
         var contentCalls = 0
         var extraSearchResults = false
@@ -56,7 +60,7 @@ class DiscoveryServiceTest {
             lastPage = page
             if (page > 2) return emptyList()
             return listOf(Book(bookUrl = "https://fixture.invalid/book", name = "Truyện",
-                author = "Tác giả", type = listType, intro = intro, variable = "private-variable"))
+                author = "Tác giả", type = fixtureType(source, listType), intro = intro, variable = "private-variable"))
         }
         override suspend fun search(source: BookSource, query: String, page: Int): List<Book> {
             lastQuery = query
@@ -67,12 +71,21 @@ class DiscoveryServiceTest {
                 first.copy(bookUrl = "${first.bookUrl}-3", name = "Truyện ba"))
         }
         override suspend fun info(source: BookSource, book: Book) = book.apply {
-            type = mediaType
+            type = fixtureType(source, mediaType)
             tocUrl = bookUrl + "/toc"
             totalChapterNum = 7
         }
         override suspend fun chapters(source: BookSource, book: Book) =
-            if (emptyToc) emptyList() else (0..6).map {
+            if (emptyToc) emptyList() else if (videoLineToc) listOf(
+                BookChapter(bookUrl = book.bookUrl, url = "${book.bookUrl}/movie.m3u8", index = 0,
+                    title = "Tuyến phim", isVolume = true),
+                BookChapter(bookUrl = book.bookUrl, url = "Tiêu đề trống0", index = 1,
+                    title = "Tiêu đề trống", isVolume = true),
+                BookChapter(bookUrl = book.bookUrl, url = "${book.bookUrl}/season", index = 2,
+                    title = "Mùa 1", isVolume = true),
+                BookChapter(bookUrl = book.bookUrl, url = "${book.bookUrl}/episode.mp4", index = 3,
+                    title = "Tập 1")
+            ) else (0..6).map {
                 BookChapter(bookUrl = book.bookUrl, url = "${book.bookUrl}/$it", index = it,
                     title = "Chương ${it + 1}", isVip = it >= 3, isPay = false)
             }
@@ -347,6 +360,74 @@ class DiscoveryServiceTest {
             assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
             println("BRIDGE_MEDIA format=$format; shelf=0; chapterRows=0")
         }
+    }
+
+    @Test fun bridgeUsesExplicitAudioChoiceForOneSourceOpening() = runBlocking {
+        val source = db.bookSourceDao.getBookSource(sourceUrl)!!
+        engine.followSourceType = true
+        val path = bridgeFolder.newFolder()
+        fun open() = DiscoveryService(db, engine, { now }, BridgeBookStore(path))
+        val bridge = open()
+        val normal = bridge.bridgeSources().single().id
+        val text = bridge.list(normal, null, "Truyện", 1, bridge = true).books.single()
+        val audioMode = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("bridge-mode:$normal:1".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+        val attempt = runCatching { bridge.list(audioMode, null, "Truyện", 1, bridge = true).books.single() }
+        val chosen = attempt.getOrNull()
+        println("BRIDGE_AUDIO_MODE baselineOrSelected=${chosen?.type}; default=${text.type}; failure=${attempt.exceptionOrNull()?.message}")
+        assertNotNull(chosen)
+        val item = chosen!!
+        assertNotEquals(text.id, item.id)
+        val reopened = open()
+        assertEquals(BookType.text, reopened.info(text.id, bridge = true).type)
+        assertEquals(BookType.audio, reopened.info(item.id, bridge = true).type)
+        val chapter = reopened.previewChapters(item.id, bridge = true).first()
+        val payload = reopened.previewContent(item.id, chapter.id, bridge = true) { effective, book, entry, _ ->
+            assertEquals(BookSourceType.audio, effective.bookSourceType)
+            assertEquals(BookType.audio, book.type)
+            WebMediaController.bridgeChapterPayload(entry.title, "audio",
+                listOf("12345678-0000-0000-0000-000000000001"), hls = false)
+        }
+        val cat = bridge.categories(audioMode, bridge = true).first { it.available }.id!!
+        assertEquals(item.id, bridge.list(audioMode, cat, null, 1, bridge = true).books.single().id)
+        assertTrue(runCatching { bridge.list(normal, cat, null, 1, bridge = true) }.isFailure)
+        assertTrue(runCatching { bridge.list("000000000000000000000000", null, "Truyện", 1, bridge = true) }.isFailure)
+        assertEquals("audio", payload.format)
+        assertEquals(1, payload.streams?.size)
+        assertEquals(source.bookSourceType, db.bookSourceDao.getBookSource(sourceUrl)!!.bookSourceType)
+        assertTrue(db.bookDao.all.isEmpty())
+        println("BRIDGE_AUDIO_MODE detail=audio; streams=${payload.streams?.size}; default=text; source=unchanged; shelf=0")
+    }
+
+    @Test fun bridgeVideoPlaysStandaloneLineButKeepsSeasonHeadings() = runBlocking {
+        val base = db.bookSourceDao.getBookSource(sourceUrl)!!
+        db.bookSourceDao.insert(base.copy(bookSourceType = BookSourceType.video, ruleContent = ContentRule()))
+        engine.videoLineToc = true
+        engine.listType = BookType.video
+        engine.mediaType = BookType.video
+        val bridge = DiscoveryService(db, engine, { now }, BridgeBookStore(bridgeFolder.newFolder()))
+        val item = bridge.bridgeSearch("Truyện", 1).books.single()
+        val toc = bridge.previewChapters(item.id, bridge = true)
+        val id = "12345678-0000-0000-0000-000000000001"
+        suspend fun probe(index: Int) = runCatching {
+            bridge.previewContent(item.id, toc[index].id, bridge = true) { _, _, chapter, url ->
+                assertEquals(chapter.url, url)
+                WebMediaController.bridgeChapterPayload(chapter.title, "video", listOf(id), url.endsWith(".m3u8"))
+            }
+        }
+        val line = probe(0)
+        val heading = probe(1)
+        val season = probe(2)
+        val episode = probe(3)
+        println("BRIDGE_VIDEO lineIsSection=${toc[0].volume}; lineStream=${line.getOrNull()?.streams?.size ?: 0}; lineError=${line.exceptionOrNull()?.message}; headingRejected=${heading.isFailure}; seasonRejected=${season.isFailure}; episodeStreams=${episode.getOrNull()?.streams?.size ?: 0}; shelf=${db.bookDao.all.size}")
+        assertEquals(listOf(false, true, true, false), toc.map { it.volume })
+        assertEquals(listOf("/webMediaResource?id=$id"), line.getOrThrow().streams)
+        assertEquals(true, line.getOrThrow().hls)
+        assertEquals(listOf("/webMediaResource?id=$id"), episode.getOrThrow().streams)
+        assertTrue(heading.isFailure)
+        assertTrue(season.isFailure)
+        assertTrue(db.bookDao.all.isEmpty())
+        assertTrue(db.bookChapterDao.getChapterList(bookUrl).isEmpty())
     }
 
     @Test fun bridgeFollowsEditedSourceTypeForAnAlreadyOpenedBook() = runBlocking {

@@ -207,6 +207,8 @@ class BookInfoActivity :
         val rightItems: List<BookInfoPageItem> = emptyList()
     )
 
+    private val bookNamesEditor = BookNamesEditor(this)
+
     private val tocActivityResult = registerForActivityResult(TocActivityResult()) {
         it?.let {
             viewModel.getBook(false)?.let { book ->
@@ -1568,6 +1570,7 @@ class BookInfoActivity :
             !viewModel.bookSource?.loginUrl.isNullOrBlank()
         menu.findItem(R.id.menu_set_source_variable)?.isVisible =
             viewModel.bookSource != null
+        menu.findItem(R.id.menu_book_names)?.isVisible = io.legado.app.utils.TranslateUtils.isAvailable()
         menu.findItem(R.id.menu_set_book_variable)?.isVisible =
             viewModel.bookSource != null
         menu.findItem(R.id.menu_can_update)?.isVisible =
@@ -1644,6 +1647,7 @@ class BookInfoActivity :
 
             R.id.menu_top -> viewModel.topBook()
             R.id.menu_set_source_variable -> setSourceVariable()
+            R.id.menu_book_names -> viewModel.getBook(false)?.let { bookNamesEditor.show(it) }
             R.id.menu_set_book_variable -> setBookVariable()
             R.id.menu_copy_book_url -> viewModel.getBook()?.let {
                 SourceCallBack.callBackBtn(
