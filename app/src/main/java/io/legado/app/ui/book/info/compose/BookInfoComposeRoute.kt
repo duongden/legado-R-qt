@@ -208,6 +208,7 @@ data class BookInfoActions(
     val onNameClick: () -> Unit = {},
     val onNameLongClick: () -> Unit = {},
     val onEditBookInfo: () -> Unit = {},
+    val onBookNames: () -> Unit = {},
     val onChangeSource: () -> Unit = {},
     val onEditSource: () -> Unit = {},
     val onChangeGroup: () -> Unit = {},
@@ -1144,6 +1145,12 @@ internal fun BookInfoMoreActionSheet(
                 BookInfoMoreActionItem(translatedUiString(R.string.book_info_edit), style) {
                     onDismiss()
                     actions.onEditBookInfo()
+                }
+                if (io.legado.app.utils.TranslateUtils.isAvailable()) {
+                    BookInfoMoreActionItem(translatedUiString(R.string.book_names_title), style) {
+                        onDismiss()
+                        actions.onBookNames()
+                    }
                 }
                 BookInfoMoreActionItem(translatedUiString(R.string.copy_book_url), style) {
                     onDismiss()

@@ -120,6 +120,8 @@ class BookInfoComposeActivity :
 
     private val waitDialog by lazy { WaitDialog(this) }
     private var chapterChanged = false
+    private val bookNamesEditor = BookNamesEditor(this)
+
     private var uiState by mutableStateOf(BookInfoUiState(loading = true))
     private var readTimeText = ""
     private var groupText = ""
@@ -341,6 +343,7 @@ class BookInfoComposeActivity :
                     )
                 }
             },
+            onBookNames = { viewModel.getBook(false)?.let { bookNamesEditor.show(it) } },
             onEditBookInfo = {
                 viewModel.getBook()?.let { book ->
                     infoEditResult.launch {

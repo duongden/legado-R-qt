@@ -11,7 +11,8 @@ data class TranslationData(
     val names: DoubleArrayTrie,
     val vietPhrase: DoubleArrayTrie,
     val chinesePhienAm: Map<String, String>,
-    val rules: TranslationRules = TranslationRules.EMPTY
+    val rules: TranslationRules = TranslationRules.EMPTY,
+    val bookNames: io.legado.app.model.dictionary.ITrieDictionary? = null
 ) {
-    internal val isEmpty get() = names.isEmpty && vietPhrase.isEmpty && chinesePhienAm.isEmpty() && rules.size == 0
+    internal val isEmpty get() = bookNames == null && names.isEmpty && vietPhrase.isEmpty && chinesePhienAm.isEmpty() && rules.size == 0
 }

@@ -1,5 +1,10 @@
 # Lịch sử thay đổi R-qt
 
+## 3.26.1213.1 · 13/12/2026 · Build 12039
+
+- Nhập, sửa và xóa Name riêng cho từng truyện khi dùng VietPhrase.
+- Cải thiện Legado Bridge: chọn loại khi mở nguồn tổng hợp và hỗ trợ tuyến video phát trực tiếp.
+
 ## 3.26.1212.1 · 12/12/2026 · Build 12037
 
 - Update giao diện.

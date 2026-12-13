@@ -873,6 +873,7 @@ object ReadBook : CoroutineScope by MainScope() {
         return buildString {
             append(currentBook?.usesDirectReader == true).append('|')
             append(io.legado.app.utils.TranslateUtils.revisionKey()).append('|')
+            if (currentBook != null) append(BookNamesStore.revision(BookNamesStore.id(currentBook))).append('|')
             append(ChapterProvider.viewWidth).append('x').append(ChapterProvider.viewHeight)
             append('|').append(ChapterProvider.visibleWidth).append('x').append(ChapterProvider.visibleHeight)
             append('|').append(paint.textSize).append('|').append(paint.color)

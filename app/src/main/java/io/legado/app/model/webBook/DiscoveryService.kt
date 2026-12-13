@@ -69,7 +69,7 @@ class DiscoveryService(
         val images: List<String>? = null, val streams: List<String>? = null)
     private data class CachedChapter(val id: String, val chapter: BookChapter)
     private data class CachedCategory(val sourceUrl: String, val url: String)
-    private class CachedBook(val sourceUrl: String, var book: Book) {
+    private class CachedBook(val sourceUrl: String, var book: Book, val selectedType: Int? = null) {
         val mutex = Mutex()
         var detailed = false
         var previewToc: List<CachedChapter>? = null
@@ -90,10 +90,40 @@ class DiscoveryService(
 
     private fun sourceId(url: String) = digest(url).take(24)
 
-    fun bridgeSources() = sources().filter { bridgeType(it.type) != null }
+    private val bridgeModes = mapOf(
+        BookSourceType.default to "Văn bản",
+        BookSourceType.image to "Manga",
+        BookSourceType.video to "Video",
+        BookSourceType.audio to "Audio"
+    )
 
-    private fun bridgeSource(id: String) = source(id).also {
-        check(bridgeType(it.bookSourceType) != null) { "Bridge không hỗ trợ loại nguồn này." }
+    private fun modeSourceId(id: String, type: Int) = digest("bridge-mode:$id:$type").take(24)
+
+    fun bridgeSources(includeModes: Boolean = false): List<Source> {
+        val declared = sources().filter { bridgeType(it.type) != null }
+        if (!includeModes) return declared
+        return declared + declared.flatMap { entry ->
+            bridgeModes.filterKeys { it != entry.type }.map { (type, label) ->
+                entry.copy(id = modeSourceId(entry.id, type), type = type,
+                    group = listOfNotNull(entry.group, "Mở dưới dạng $label").joinToString(" · "))
+            }
+        }
+    }
+
+    private data class BridgeSource(val source: BookSource, val selectedType: Int?)
+
+    private fun bridgeSource(id: String): BridgeSource {
+        for (entry in bridgeSources()) {
+            if (entry.id == id) return BridgeSource(source(entry.id), null)
+            val mode = bridgeModes.keys.firstOrNull { modeSourceId(entry.id, it) == id }
+            if (mode != null) return BridgeSource(source(entry.id).copy(bookSourceType = mode), mode)
+        }
+        error("Nguồn không còn bật Khám phá. Hãy tải lại danh sách nguồn.")
+    }
+
+    private fun previewSource(cached: CachedBook): BookSource {
+        val source = sourceByUrl(cached.sourceUrl)
+        return cached.selectedType?.let { source.copy(bookSourceType = it) } ?: source
     }
 
     private fun bridgeType(sourceType: Int) = when (sourceType) {
@@ -108,8 +138,10 @@ class DiscoveryService(
         (book.type and BookType.allBookType) == bridgeType(source.bookSourceType)
 
     private fun store() = checkNotNull(bridgeStore) { "Bridge chưa khả dụng." }
-    private fun categoryId(source: BookSource, url: String) = digest(source.bookSourceUrl + '\u0000' + url)
-    private fun bridgeId(book: Book) = digest(book.origin + '\u0000' + book.bookUrl)
+    private fun categoryId(source: BookSource, url: String, mode: Int?) =
+        digest(source.bookSourceUrl + '\u0000' + url + (mode?.let { "\u0000mode:$it" } ?: ""))
+    private fun bridgeId(book: Book, mode: Int?) =
+        digest(book.origin + '\u0000' + book.bookUrl + (mode?.let { "\u0000mode:$it" } ?: ""))
 
 
     fun sources(): List<Source> = db.bookSourceDao.allEnabledPart
@@ -149,12 +181,13 @@ class DiscoveryService(
     }
 
     suspend fun categories(sourceId: String, bridge: Boolean = false): List<Category> {
-        val source = if (bridge) bridgeSource(sourceId) else source(sourceId)
+        val selection = if (bridge) bridgeSource(sourceId) else null
+        val source = selection?.source ?: source(sourceId)
         return request { engine.kinds(source) }.take(500).map { kind ->
             check(!kind.title.startsWith("ERROR:")) { "Không tải được danh mục. Kiểm tra nguồn trên điện thoại." }
             val url = kind.url
             val id = if (kind.type == ExploreKind.Type.url && !url.isNullOrBlank()) {
-                (if (bridge) categoryId(source, url) else UUID.randomUUID().toString()).also {
+                (if (bridge) categoryId(source, url, selection?.selectedType) else UUID.randomUUID().toString()).also {
                     put(categories, it, CachedCategory(source.bookSourceUrl, url), 2048)
                 }
             } else null
@@ -166,7 +199,8 @@ class DiscoveryService(
     suspend fun list(sourceId: String, categoryId: String?, query: String?, page: Int, limit: Int = 200, bridge: Boolean = false): Page {
         require(page in 1..1000) { "Số trang không hợp lệ" }
         require(limit in 1..200) { "Giới hạn kết quả không hợp lệ" }
-        val source = if (bridge) bridgeSource(sourceId) else source(sourceId)
+        val selection = if (bridge) bridgeSource(sourceId) else null
+        val source = selection?.source ?: source(sourceId)
         val keyword = query?.trim().orEmpty()
         require(keyword.length <= 200) { "Từ khóa quá dài" }
         val result = if (keyword.isNotEmpty()) {
@@ -176,7 +210,8 @@ class DiscoveryService(
             val id = requireNotNull(categoryId) { "Hãy chọn danh mục" }
             if (bridge && runCatching { get(categories, id) }.getOrNull() == null) categories(sourceId, true)
             val category = get(categories, id)
-            require(category.sourceUrl == source.bookSourceUrl) { "Danh mục không thuộc nguồn đã chọn" }
+            require(category.sourceUrl == source.bookSourceUrl &&
+                (!bridge || id == categoryId(source, category.url, selection?.selectedType))) { "Danh mục không thuộc nguồn đã chọn" }
             request { engine.books(source, category.url, page) }
         }
         val items = result.asSequence().filter {
@@ -184,8 +219,8 @@ class DiscoveryService(
         }.distinctBy { it.bookUrl }.take(limit).map { book ->
             book.origin = source.bookSourceUrl
             book.originName = source.bookSourceName
-            val id = if (bridge) bridgeId(book).also {
-                store().remember(it, book)
+            val id = if (bridge) bridgeId(book, selection?.selectedType).also {
+                store().remember(it, book, selection?.selectedType)
             } else UUID.randomUUID().toString()
             if (!bridge) put(books, id, CachedBook(source.bookSourceUrl, book), 512)
             item(id, book, bridge)
@@ -225,8 +260,8 @@ class DiscoveryService(
         require(id.length == 64) { "Mã truyện Bridge không hợp lệ." }
         return synchronized(cacheLock) {
             runCatching { get(books, id) }.getOrNull() ?: run {
-                val book = store().resolve(id) ?: error("Không tìm thấy mã truyện Bridge trên thiết bị này.")
-                CachedBook(book.origin, book).also { put(books, id, it, 512) }
+                val locator = store().resolve(id) ?: error("Không tìm thấy mã truyện Bridge trên thiết bị này.")
+                CachedBook(locator.book.origin, locator.book, locator.selectedType).also { put(books, id, it, 512) }
             }
         }
     }
@@ -270,7 +305,7 @@ class DiscoveryService(
     suspend fun info(id: String, bridge: Boolean = false): Item {
         val cached = cachedBook(id, bridge)
         return cached.mutex.withLock {
-            val source = sourceByUrl(cached.sourceUrl)
+            val source = previewSource(cached)
             val book = details(cached, source, bridge)
             if (bridge) requirePreviewBook(book, source, true)
             item(id, book, bridge)
@@ -280,7 +315,7 @@ class DiscoveryService(
     suspend fun cover(id: String, bridge: Boolean = false): String? {
         val cached = cachedBook(id, bridge)
         return cached.mutex.withLock {
-            val source = sourceByUrl(cached.sourceUrl)
+            val source = previewSource(cached)
             if (bridge && cached.book.coverUrl.isNullOrBlank()) details(cached, source, bridge = true).coverUrl else cached.book.coverUrl
         }
     }
@@ -318,12 +353,23 @@ class DiscoveryService(
         }.also { cached.previewToc = it }
     }
 
+    /** A video line with no child episodes may itself be playable. */
+    private fun isStandaloneVideoLine(
+        source: BookSource, chapter: BookChapter, next: BookChapter?
+    ): Boolean = source.bookSourceType == BookSourceType.video && chapter.isVolume &&
+        (next == null || next.isVolume) && chapter.url.isNotBlank() && !chapter.url.startsWith(chapter.title)
+
     suspend fun previewChapters(id: String, bridge: Boolean = false): List<Chapter> {
         val cached = cachedBook(id, bridge)
         return cached.mutex.withLock {
-            toc(cached, sourceByUrl(cached.sourceUrl), id.takeIf { bridge }).map {
-                Chapter(it.id, plainText(it.chapter.title), it.chapter.isVolume.takeIf { bridge },
-                    (it.chapter.isVip && !it.chapter.isPay).takeIf { bridge })
+            val source = previewSource(cached)
+            val chapters = toc(cached, source, id.takeIf { bridge })
+            chapters.mapIndexed { index, entry ->
+                val chapter = entry.chapter
+                val section = if (bridge) chapter.isVolume &&
+                    !isStandaloneVideoLine(source, chapter, chapters.getOrNull(index + 1)?.chapter) else null
+                Chapter(entry.id, plainText(chapter.title), section,
+                    (chapter.isVip && !chapter.isPay).takeIf { bridge })
             }
         }
     }
@@ -334,7 +380,7 @@ class DiscoveryService(
     ): ChapterText {
         val cached = cachedBook(id, bridge)
         return cached.mutex.withLock {
-            val source = sourceByUrl(cached.sourceUrl)
+            val source = previewSource(cached)
             val toc = if (bridge) toc(cached, source, id) else cached.previewToc
                 ?: error("Hãy mở lại mục lục trước khi đọc chương.")
             val index = toc.indexOfFirst { it.id == chapterId }
@@ -342,9 +388,12 @@ class DiscoveryService(
             val book = cached.book
             requirePreviewBook(book, source, bridge)
             val chapter = toc[index].chapter.copy()
-            val nextUrl = toc.getOrNull(index + 1)?.chapter?.url
+            val next = toc.getOrNull(index + 1)?.chapter
+            val nextUrl = next?.url
             if (bridge && bridgeType(source.bookSourceType) != BookType.text) {
-                check(!chapter.isVolume) { "Mục này không phải chương hoặc tập." }
+                check(!chapter.isVolume || isStandaloneVideoLine(source, chapter, next)) {
+                    "Mục này không phải chương hoặc tập."
+                }
                 val resolver = requireNotNull(media) { "Chưa bật Bridge đa phương tiện." }
                 withTimeoutOrNull(60_000) {
                     val content = if (source.getContentRule().content.isNullOrBlank()) chapter.getAbsoluteURL()

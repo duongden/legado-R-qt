@@ -1,0 +1,12 @@
+<resources>
+    <string name="book_names_title">Names for this book</string>
+    <string name="book_names_import">Import TXT</string>
+    <string name="book_names_merge">Merge, keep saved names</string>
+    <string name="book_names_options">Other options</string>
+    <string name="book_names_update">Update duplicate names</string>
+    <string name="book_names_replace">Replace all names</string>
+    <string name="book_names_confirm">Replace the current name list for this book?</string>
+    <string name="book_names_error">Cannot read or save names. Use UTF-8 TXT with one original=display name per line.</string>
+    <string name="book_names_saved">Book names saved</string>
+    <string name="book_names_summary">%1$d new, %2$d saved duplicates, %3$d invalid rows, %4$d duplicates within the file.</string>
+</resources>

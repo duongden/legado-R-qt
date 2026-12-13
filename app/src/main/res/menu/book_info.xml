@@ -58,6 +58,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_book_names"
+        android:title="@string/book_names_title"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_set_book_variable"
         android:title="@string/set_book_variable"
         app:showAsAction="never" />
