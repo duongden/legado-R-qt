@@ -1,0 +1,81 @@
+name: R-qt Release APK
+
+'on':
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rqt-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.5'
+      - name: Install Android SDK and NDK
+        run: |
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Check Vietnamese resources
+        run: python3 tools/check_android_locales.py
+      - name: Select Gradle heap for this runner
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          memory = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+          limit = Path('/sys/fs/cgroup/memory.max')
+          if limit.exists() and limit.read_text().strip().isdigit():
+              memory = min(memory, int(limit.read_text()))
+          heap = max(2, min(6, memory // (1024**3) - 4))
+          with open(os.environ['GITHUB_ENV'], 'a') as out:
+              out.write(f'RQT_GRADLE_HEAP={heap}g\n')
+          PYTHON
+      - name: Test and build release APK
+        run: |
+          gradle -I .github/ci-tests.init.gradle :app:testAppReleaseUnitTest \
+            --tests '*SourceRuntimeTransferTest' --tests '*SourceRuntimeCodecTest' \
+            --tests '*SourceCookieBackupTest' --tests '*SourceCookieDatabaseTest' \
+            --tests '*ImageDownloadCoordinatorTest' --tests '*ImageRecoveryTest' \
+            --tests '*BatchSourceChangeRunnerTest' --tests '*ReadAloudRetrySchedulerTest' \
+            --tests '*ReadAloudEmptyTextTest' --tests '*ParagraphRuleCacheExpiryTest' \
+            --tests '*ParagraphRuleProcessorCacheTest' --tests '*NativeCrossPageSelectionTest' \
+            --tests '*SelectionEdgeTurnStateTest' --tests '*EpubDirectReadAloudPagePolicyTest' \
+            --tests '*BackupFileNamesTest' --tests '*WebDavBackupRetentionTest' \
+            --tests '*ReadStyleConfigParserTest' --tests '*RestoreReadStyleTest' \
+            --tests '*RestorePackageDirectoryTest' :app:assembleAppRelease \
+            -x :app:copyAppReleaseApkToCurrentDir --build-cache --no-parallel --max-workers=2 \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            "-Dorg.gradle.jvmargs=-Xmx${RQT_GRADLE_HEAP} -Xms256m -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+      - name: Verify and stage unsigned APK
+        run: python3 tools/stage_rqt_release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rqt-release-unsigned
+          path: release/ci/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rqt-release-tests
+          path: app/build/test-results/testAppReleaseUnitTest/*.xml
+          if-no-files-found: ignore
+          retention-days: 7

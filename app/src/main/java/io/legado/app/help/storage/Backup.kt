@@ -234,7 +234,7 @@ object Backup {
             FileUtils.createFileIfNotExist(backupPath + File.separator + BookCover.configFileName)
                 .writeText(GSON.toJson(it))
         }
-        exportSourceRuntime()
+        exportSourceRuntime(aes)
         currentCoroutineContext().ensureActive()
         appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
             val edit = sp.edit()
@@ -348,53 +348,35 @@ object Backup {
         }
     }
 
-    private fun exportSourceRuntime() {
+    private suspend fun exportSourceRuntime(aes: BackupAES) {
         if (BackupConfig.ignoreSourceRuntime) return
-        val sourceCaches = appDb.cacheDao.getSourceRuntimeCaches()
-        val items = arrayListOf<SourceRuntimeBackupItem>()
-        appDb.bookSourceDao.all.forEach { source ->
-            buildSourceRuntimeItem("bookSource", source, sourceCaches)?.let(items::add)
+        val sources = buildList<Pair<String, BaseSource>> {
+            appDb.bookSourceDao.all.forEach { add("bookSource" to it) }
+            appDb.rssSourceDao.all.forEach { add("rssSource" to it) }
+            appDb.httpTTSDao.all.forEach { add("httpTts" to it) }
         }
-        appDb.rssSourceDao.all.forEach { source ->
-            buildSourceRuntimeItem("rssSource", source, sourceCaches)?.let(items::add)
+        val caches = appDb.cacheDao.getSourceRuntimeCaches()
+        val cookies = appDb.cookieDao.getAll()
+        val sessions = io.legado.app.help.CacheManager.sessionCookiesForBackup()
+        val urls = SourceCookieBackup.webUrls(sources.map { it.second }, cookies.map { it.url } + sessions.keys)
+        val webCookies = try {
+            SourceCookieBackup.captureWebCookies(urls)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A missing/disabled system WebView must not discard the rest of the backup.
+            AppLog.put("WebView cookie backup unavailable")
+            emptyMap()
         }
-        appDb.httpTTSDao.all.forEach { source ->
-            buildSourceRuntimeItem("httpTts", source, sourceCaches)?.let(items::add)
-        }
-        if (items.isNotEmpty()) {
-            FileUtils.createFileIfNotExist(backupPath + File.separator + "sourceRuntime.json")
-                .writeText(GSON.toJson(SourceRuntimeBackup(items = items)))
-        }
-    }
-
-    private fun buildSourceRuntimeItem(
-        sourceType: String,
-        source: BaseSource,
-        sourceCaches: List<io.legado.app.data.entities.Cache>
-    ): SourceRuntimeBackupItem? {
-        val loginInfo = source.getLoginInfo()?.let { raw ->
-            GSON.fromJsonObject<HashMap<String, String>>(raw).getOrNull()?.toMap()
-        }
-        val sourceVariable = source.getVariable().takeIf { it.isNotBlank() }
-        val sourceValues = sourceCaches
-            .asSequence()
-            .filter { it.key.startsWith("v_${source.getKey()}_") }
-            .mapNotNull { cache ->
-                cache.value?.let { value ->
-                    cache.key.removePrefix("v_${source.getKey()}_") to value
-                }
-            }
-            .toMap(linkedMapOf())
-        if (loginInfo == null && sourceVariable == null && sourceValues.isEmpty()) {
-            return null
-        }
-        return SourceRuntimeBackupItem(
-            sourceType = sourceType,
-            sourceKey = source.getKey(),
-            loginInfo = loginInfo,
-            sourceVariable = sourceVariable,
-            sourceValues = sourceValues
+        val backup = SourceRuntimeBackup(
+            items = sources.mapNotNull { (type, source) -> SourceRuntimeTransfer.capture(type, source, caches) },
+            cookies = cookies,
+            sessionCookies = sessions,
+            webCookies = webCookies
         )
+        // Never fall back to plaintext when writing account/session data.
+        FileUtils.createFileIfNotExist(backupPath + File.separator + "sourceRuntime.json")
+            .writeText(SourceRuntimeCodec.encode(backup, aes))
     }
 
     private fun exportBookCharacterAvatars() {

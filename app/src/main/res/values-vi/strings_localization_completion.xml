@@ -281,7 +281,7 @@ Văn bản được chọn hoặc câu hỏi:
 %6$s</string>
     <string name="read_record_year_value">%1$d</string>
     <string name="read_record_month_value">%1$d</string>
-    <string name="source_runtime_backup">Bỏ qua thông tin đăng nhập và biến của nguồn</string>
+    <string name="source_runtime_backup">Bỏ qua tài khoản, phiên đăng nhập và biến của nguồn</string>
     <string name="auto_refresh_media_toc">Tự làm mới mục lục đa phương tiện khi liên kết rỗng</string>
     <string name="auto_refresh_media_toc_summary">Làm mới mục lục một lần khi liên kết chương âm thanh hoặc video rỗng hay không hợp lệ</string>
     <string name="catalog_page_indicator_empty">0/0</string>

@@ -117,6 +117,7 @@ class ReplaceEditActivity :
         when (item.itemId) {
             R.id.menu_fullscreen_edit -> onFullEditClicked()
             R.id.menu_preview_replace -> previewReplacement()
+            R.id.menu_revert_replace -> viewModel.originalDraft()?.let(::upReplaceView)
             R.id.menu_save -> viewModel.save(getReplaceRule()) {
                 setResult(RESULT_OK)
                 finish()
@@ -174,7 +175,7 @@ class ReplaceEditActivity :
                             val result = StringBuffer()
                             while (matcher.find()) {
                                 matcher.appendReplacement(result, replacement)
-                                if (result.length > 32_000) return@runCatching result.take(32_000).toString()
+                                if (result.length > 32_000) return@runCatching result.take(32_001).toString()
                             }
                             matcher.appendTail(result)
                             result.toString()
@@ -183,7 +184,11 @@ class ReplaceEditActivity :
                 }
                 if (!dialog.isShowing) return@launch
                 after.text = result.fold(
-                    { getString(R.string.reader_rule_test_after, it.take(32_000)) },
+                    {
+                        (if (it.length > 32_000) getString(R.string.reader_rule_test_truncated)
+                        else getString(R.string.reader_rule_test_size, input.length, it.length)) + "\n" +
+                            getString(R.string.reader_rule_test_after, it.take(32_000))
+                    },
                     {
                         if (it is PreviewDeadline) getString(R.string.reader_rule_test_timeout)
                         else getString(R.string.reader_rule_test_error, it.localizedMessage.orEmpty())
@@ -237,7 +242,7 @@ class ReplaceEditActivity :
     }
 
     private fun getReplaceRule(): ReplaceRule = binding.run {
-        val replaceRule: ReplaceRule = viewModel.replaceRule ?: ReplaceRule()
+        val replaceRule: ReplaceRule = viewModel.replaceRule?.copy() ?: ReplaceRule()
         replaceRule.name = etName.text.toString()
         replaceRule.group = etGroup.text.toString()
         replaceRule.pattern = etReplaceRule.text.toString()

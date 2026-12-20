@@ -19,4 +19,7 @@
     <string name="reader_rule_test_error">Quy tắc không hợp lệ: %1$s</string>
     <string name="reader_source_show_diff">So sánh quy tắc</string>
     <string name="reader_source_no_diff">Bốn quy tắc này không thay đổi.</string>
+    <string name="reader_rule_test_size">Mẫu thử: %1$d → %2$d ký tự</string>
+    <string name="reader_rule_revert">Hoàn tác chỉnh sửa quy tắc</string>
+    <string name="reader_rule_test_truncated">Bản xem trước được giới hạn ở 32000 ký tự.</string>
 </resources>

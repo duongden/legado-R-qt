@@ -1,0 +1,3 @@
+<resources>
+    <string name="source_runtime_restore_failed">无法恢复源登录会话，请检查本地备份密码和备份文件。</string>
+</resources>

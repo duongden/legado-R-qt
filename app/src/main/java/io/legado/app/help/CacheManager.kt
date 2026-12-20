@@ -73,6 +73,14 @@ object AppCacheManager {
 @Suppress("unused")
 object CacheManager {
 
+    /** Only the session-cookie namespace is exported; arbitrary cached script data stays private. */
+    internal fun sessionCookiesForBackup(): Map<String, String> =
+        memoryLruCache.snapshot().mapNotNull { (key, value) ->
+            if (key.endsWith("_session_cookie") && value is String && value.isNotBlank()) {
+                key.removeSuffix("_session_cookie") to value
+            } else null
+        }.toMap()
+
     /**
      * saveTime 单位为秒
      */

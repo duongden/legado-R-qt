@@ -1,5 +1,6 @@
-## 3.26.1126.2 · 26/11/2026 · Build 12036
+## 3.26.1220.1 · 20/12/2026 · Build 12040
 
-- Include all six EPUB reading templates.
-- Fix EPUB pagination and switching templates.
-- Keep Hong dang day/night colors consistent when turning pages.
+- Improve book-source session backup and restore.
+- Improve image loading, caches and WebDAV.
+- Improve TTS, batch source changes and replacement rules.
+- Fix bugs.

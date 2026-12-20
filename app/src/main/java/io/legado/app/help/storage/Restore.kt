@@ -15,7 +15,6 @@ import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
-import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookCharacter
 import io.legado.app.data.entities.BookCharacterRelation
@@ -49,6 +48,7 @@ import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.CoverCollectionManager
 import io.legado.app.help.config.NavigationBarIconConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.help.config.ReadStyleConfigParser
 import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.config.ThemePackageManager
 import io.legado.app.help.config.TopBarConfig
@@ -261,19 +261,10 @@ object Restore {
             File(path, EpubReaderTemplateStore.fileName).takeIf { it.isFile }?.let {
                 EpubReaderTemplateStore.restoreJson(it.readText(Charsets.UTF_8))
             }
-            restoreFile(File(path, ReadBookConfig.configFileName), File(ReadBookConfig.configFilePath)) {
-                ReadBookConfig.initConfigs()
-            }
-            restoreFile(File(path, ReadBookConfig.shareConfigFileName), File(ReadBookConfig.shareConfigFilePath)) {
-                ReadBookConfig.initShareConfig()
-            }
-        }
-        if (!BackupConfig.ignoreReadConfig) {
-            listOf(ReadBookConfig.epubConfigFileName, ReadBookConfig.epubShareConfigFileName).forEach { name ->
-                restoreFile(File(path, name), File(appCtx.filesDir, name))
-            }
-            ReadBookConfig.initConfigs()
-            ReadBookConfig.initShareConfig()
+            restoreReadStyleFile(File(path, ReadBookConfig.configFileName), File(ReadBookConfig.configFilePath), shared = false)
+            restoreReadStyleFile(File(path, ReadBookConfig.shareConfigFileName), File(ReadBookConfig.shareConfigFilePath), shared = true)
+            restoreReadStyleFile(File(path, ReadBookConfig.epubConfigFileName), File(ReadBookConfig.epubConfigFilePath), shared = false)
+            restoreReadStyleFile(File(path, ReadBookConfig.epubShareConfigFileName), File(ReadBookConfig.epubShareConfigFilePath), shared = true)
         }
         restoreBackgroundAssets(path)
         restoreThemePackages(path)
@@ -281,7 +272,7 @@ object Restore {
         restoreTopBarPackages(path)
         restoreCoverCollections(path)
         restoreVisualResourcePackages(path)
-        restoreSourceRuntime(path)
+        restoreSourceRuntime(path, aes)
         appCtx.getSharedPreferences(path, "config")?.all?.let { map ->
             val edit = appCtx.defaultSharedPreferences.edit()
 
@@ -433,11 +424,10 @@ object Restore {
         return restoredFile.takeIf { it.exists() }?.absolutePath ?: avatar
     }
 
-    private fun restoreSourceRuntime(path: String) {
+    private suspend fun restoreSourceRuntime(path: String, aes: BackupAES) {
         if (BackupConfig.ignoreSourceRuntime) return
         File(path, "sourceRuntime.json").takeIf { it.exists() }?.runCatching {
-            val backup = GSON.fromJsonObject<SourceRuntimeBackup>(readText()).getOrNull()
-                ?: return@runCatching
+            val backup = SourceRuntimeCodec.decode(readText(), aes)
             backup.items.forEach { item ->
                 val source = when (item.sourceType) {
                     "bookSource" -> appDb.bookSourceDao.getBookSource(item.sourceKey)
@@ -446,20 +436,14 @@ object Restore {
                         ?.let { appDb.httpTTSDao.get(it) }
                     else -> null
                 } ?: return@forEach
-                restoreSourceRuntimeItem(source, item)
+                SourceRuntimeTransfer.restore(source, item)
             }
+            SourceCookieBackup.restore(backup)
         }?.onFailure {
-            AppLog.put("恢复源运行期数据出错\n${it.localizedMessage}", it)
-        }
-    }
-
-    private fun restoreSourceRuntimeItem(source: BaseSource, item: SourceRuntimeBackupItem) {
-        item.loginInfo?.takeIf { it.isNotEmpty() }?.let {
-            source.putLoginInfo(GSON.toJson(it))
-        }
-        source.putVariable(item.sourceVariable?.takeIf { it.isNotBlank() })
-        item.sourceValues.forEach { (key, value) ->
-            source.put(key, value)
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            // Parser/decryption messages can contain secrets; do not print the payload or exception.
+            AppLog.put("Source session restore failed; check backup integrity and local password")
+            appCtx.toastOnUi(R.string.source_runtime_restore_failed)
         }
     }
 
@@ -725,6 +709,22 @@ object Restore {
             verifyInstalledRoot = { AdvancedTitleDirectoryTree.verifyEquivalent(sourceDir, it) },
             invalidateCache = afterRestore
         ).restore(sourceDir, targetDir)
+    }
+
+    /** Validate imported styles before replacing the current file. Reload follows config.xml. */
+    internal fun restoreReadStyleFile(source: File, target: File, shared: Boolean): Boolean {
+        if (!source.exists()) return false
+        val valid = runCatching {
+            val json = source.readText(Charsets.UTF_8)
+            if (shared) ReadStyleConfigParser.decode(json)
+            else ReadStyleConfigParser.decodeList(json)
+        }.isSuccess
+        if (!valid) {
+            AppLog.put("跳过无效的阅读样式备份：${source.name}")
+            return false
+        }
+        restoreFile(source, target)
+        return true
     }
 
     /** The same non-destructive replacement is used when restoring journal snapshots. */

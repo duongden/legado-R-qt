@@ -25,7 +25,8 @@ import io.legado.app.utils.GSON
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.writeToOutputStream
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 
 
@@ -135,33 +136,24 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
     fun changeSource(books: List<Book>, source: BookSource) {
         batchChangeSourceCoroutine?.cancel()
         batchChangeSourceCoroutine = execute {
-            val changeSourceDelay = AppConfig.batchChangeSourceDelay * 1000L
-            books.forEachIndexed { index, book ->
-                batchChangeSourceProcessLiveData.postValue("${index + 1} / ${books.size}")
-                if (book.isLocal) return@forEachIndexed
-                if (book.origin == source.bookSourceUrl) return@forEachIndexed
-                val newBook = WebBook.preciseSearchAwait(source, book.name, book.author)
-                    .onFailure {
-                        AppLog.put("搜索书籍出错\n${it.localizedMessage}", it, true)
-                    }.getOrNull() ?: return@forEachIndexed
-                kotlin.runCatching {
-                    if (newBook.tocUrl.isEmpty()) {
-                        WebBook.getBookInfoAwait(source, newBook)
-                    }
-                }.onFailure {
-                    AppLog.put("获取书籍详情出错\n${it.localizedMessage}", it, true)
-                    return@forEachIndexed
+            BatchSourceChangeRunner.run(
+                items = books.toList(),
+                delayMillis = AppConfig.batchChangeSourceDelay * 1000L,
+                shouldChange = { !it.isLocal && it.origin != source.bookSourceUrl },
+                progress = { index, total -> batchChangeSourceProcessLiveData.postValue("$index / $total") },
+                onError = { AppLog.put("换源失败", it, true) }
+            ) { book ->
+                val newBook = WebBook.preciseSearchAwait(source, book.name, book.author).getOrThrow()
+                if (newBook.tocUrl.isEmpty()) WebBook.getBookInfoAwait(source, newBook)
+                val toc = WebBook.getChapterListAwait(source, newBook).getOrThrow()
+                check(toc.isNotEmpty()) { "Empty chapter list" }
+                currentCoroutineContext().ensureActive()
+                book.migrateTo(newBook, toc)
+                newBook.removeType(BookType.updateError)
+                appDb.runInTransaction {
+                    appDb.bookDao.insert(newBook)
+                    appDb.bookChapterDao.insert(*toc.toTypedArray())
                 }
-                WebBook.getChapterListAwait(source, newBook)
-                    .onFailure {
-                        AppLog.put("获取目录出错\n${it.localizedMessage}", it, true)
-                    }.getOrNull()?.let { toc ->
-                        book.migrateTo(newBook, toc)
-                        book.removeType(BookType.updateError)
-                        appDb.bookDao.insert(newBook)
-                        appDb.bookChapterDao.insert(*toc.toTypedArray())
-                    }
-                delay(changeSourceDelay)
             }
         }.onStart {
             batchChangeSourceState.postValue(true)

@@ -50,15 +50,7 @@ class OkHttpStreamFetcher(
     @Volatile
     private var call: Call? = null
 
-    companion object {
-        private val failUrl = hashSetOf<String>()
-    }
-
     override fun loadData(priority: Priority, callback: DataFetcher.DataCallback<in InputStream>) {
-        if (failUrl.contains(url.toStringUrl())) {
-            callback.onLoadFailed(NoStackTraceException("跳过加载失败的图片"))
-            return
-        }
         val loadOnlyWifi = options.get(OkHttpModelLoader.loadOnlyWifiOption) ?: false
         if (loadOnlyWifi && !appCtx.isWifiConnect) {
             callback.onLoadFailed(NoStackTraceException("只在wifi加载图片"))
@@ -117,9 +109,6 @@ class OkHttpStreamFetcher(
     override fun onResponse(call: Call, response: Response) {
         responseBody = response.body
         if (!response.isSuccessful) {
-            if (!manga) {
-                failUrl.add(url.toStringUrl())
-            }
             callback?.onLoadFailed(HttpException(response.message, response.code))
             return
         }
@@ -150,9 +139,6 @@ class OkHttpStreamFetcher(
 
     private fun onStreamReady(inputStream: InputStream?) {
         if (inputStream == null) {
-            if (!manga) {
-                failUrl.add(url.toStringUrl())
-            }
             callback?.onLoadFailed(NoStackTraceException("封面二次解密失败"))
         } else {
             val contentLength: Long =
