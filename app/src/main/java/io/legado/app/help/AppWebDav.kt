@@ -12,6 +12,7 @@ import io.legado.app.help.book.CacheCloudIndex
 import io.legado.app.help.book.CacheCloudIndexStore
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.storage.Backup
+import io.legado.app.help.storage.BackupFileNames
 import io.legado.app.help.storage.Restore
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
@@ -119,7 +120,7 @@ object AppWebDav {
             }.reversed()
             files.forEach { webDav ->
                 val name = webDav.displayName
-                if (name.startsWith("backup")) {
+                if (BackupFileNames.isArchive(name, webDav.isDir)) {
                     names.add(name)
                 }
             }
@@ -150,7 +151,7 @@ object AppWebDav {
             authorization?.let {
                 var lastBackupFile: WebDavFile? = null
                 WebDav(rootWebDavUrl, it).listFiles().reversed().forEach { webDavFile ->
-                    if (webDavFile.displayName.startsWith("backup")) {
+                    if (BackupFileNames.isArchive(webDavFile.displayName, webDavFile.isDir)) {
                         if (lastBackupFile == null
                             || webDavFile.lastModify > lastBackupFile.lastModify
                         ) {

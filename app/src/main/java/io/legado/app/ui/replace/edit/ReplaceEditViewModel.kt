@@ -12,6 +12,9 @@ import kotlinx.coroutines.Dispatchers
 class ReplaceEditViewModel(application: Application) : BaseViewModel(application) {
 
     var replaceRule: ReplaceRule? = null
+    private var originalRule: ReplaceRule? = null
+
+    fun originalDraft(): ReplaceRule? = originalRule?.copy()
 
     fun initData(intent: Intent, finally: (replaceRule: ReplaceRule) -> Unit) {
         execute {
@@ -31,6 +34,7 @@ class ReplaceEditViewModel(application: Application) : BaseViewModel(application
             }
         }.onFinally {
             replaceRule?.let {
+                originalRule = it.copy()
                 finally(it)
             }
         }

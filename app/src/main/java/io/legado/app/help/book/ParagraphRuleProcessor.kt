@@ -34,6 +34,7 @@ import java.util.LinkedHashMap
 object ParagraphRuleProcessor {
     private const val CLICK_PREFIX = "paragraphRule:"
     private const val RULE_PREFIX = "rule:"
+    internal const val PROCESS_CACHE_TTL_MILLIS = 5 * 60 * 1000L
     private const val PROCESS_CACHE_MAX_SIZE = 16
     private const val PROCESS_CACHE_MAX_BYTES = 8L * 1024L * 1024L
     private const val PARAGRAPH_ANCHOR_MIN_CONTAINMENT_LENGTH = 13
@@ -99,9 +100,7 @@ object ParagraphRuleProcessor {
         if (rules.isEmpty()) return content
         val ruleStates = rules.map { RuleState(it, readVars(it.id)) }
         val cacheKey = processCacheKey(book, chapter, content, ruleStates)
-        synchronized(processCache) {
-            processCache[cacheKey]?.content?.let { return it }
-        }
+        cachedProcessContent(cacheKey)?.let { return it }
         val original = content.textList.joinToString("\n")
         val protectedContent = SpecialContentProtector.protect(original)
         var result = ChapterResult(
@@ -823,11 +822,22 @@ object ParagraphRuleProcessor {
         }
     }
 
-    private fun putProcessCache(key: String, content: BookContent) {
+    internal fun cachedProcessContent(key: String, now: Long = android.os.SystemClock.elapsedRealtime()): BookContent? =
+        synchronized(processCache) {
+            val entry = processCache[key] ?: return@synchronized null
+            val age = now - entry.createdAt
+            if (age < 0 || age >= PROCESS_CACHE_TTL_MILLIS) {
+                processCache.remove(key)
+                processCacheBytes -= entry.estimatedBytes
+                null
+            } else entry.content
+        }
+
+    internal fun putProcessCache(key: String, content: BookContent, now: Long = android.os.SystemClock.elapsedRealtime()) = synchronized(processCache) {
         val estimatedBytes = estimateProcessCacheBytes(content)
         processCache.remove(key)?.let { processCacheBytes -= it.estimatedBytes }
-        if (estimatedBytes > PROCESS_CACHE_MAX_BYTES) return
-        processCache[key] = CachedBookContent(content, estimatedBytes)
+        if (estimatedBytes > PROCESS_CACHE_MAX_BYTES) return@synchronized
+        processCache[key] = CachedBookContent(content, estimatedBytes, now)
         processCacheBytes += estimatedBytes
         val iterator = processCache.entries.iterator()
         while ((processCache.size > PROCESS_CACHE_MAX_SIZE || processCacheBytes > PROCESS_CACHE_MAX_BYTES) &&
@@ -847,7 +857,8 @@ object ParagraphRuleProcessor {
 
     private data class CachedBookContent(
         val content: BookContent,
-        val estimatedBytes: Long
+        val estimatedBytes: Long,
+        val createdAt: Long
     )
 
     private fun processCacheKey(

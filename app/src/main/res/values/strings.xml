@@ -2229,7 +2229,7 @@ Selected text or question:
     <string name="read_record_select_day">Select day</string>
     <string name="read_record_year_value">%1$d</string>
     <string name="read_record_month_value">%1$d</string>
-    <string name="source_runtime_backup">Ignore source login and variables</string>
+    <string name="source_runtime_backup">Ignore source accounts, sessions and variables</string>
     <string name="auto_refresh_media_toc">Auto refresh empty media catalog link</string>
     <string name="auto_refresh_media_toc_summary">Refresh the catalog once when an audio or video chapter link is empty or invalid</string>
     <string name="book_info_manage">Book detail manager</string>

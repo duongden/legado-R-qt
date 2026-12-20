@@ -140,6 +140,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     private var speechRate: Int = AppConfig.speechRatePlay + 5
     private var downloadTask: Coroutine<*>? = null
     private var playIndexJob: Job? = null
+    private val cueRetry by lazy { io.legado.app.help.readaloud.ReadAloudRetryScheduler(lifecycleScope) }
     private var playErrorNo = 0
     private val downloadTaskActiveLock = Mutex()
 
@@ -178,6 +179,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     override fun onDestroy() {
+        cueRetry.cancel()
         super.onDestroy()
         downloadTask?.cancel()
         exoPlayer.release()
@@ -188,6 +190,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     override fun play() {
+        cueRetry.cancel()
         pageChanged = false
         exoPlayer.stop()
         if (!requestFocus()) return
@@ -205,6 +208,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     override fun playStop() {
+        cueRetry.cancel()
         downloadTask?.cancel()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -232,6 +236,7 @@ class HttpReadAloudService : BaseReadAloudService(),
             else -> -1
         }
         if (targetIndex !in contentList.indices) return
+        cueRetry.cancel()
         val mediaIndex = (0 until exoPlayer.mediaItemCount).firstOrNull { index ->
             mediaItemCueIndex(exoPlayer.getMediaItemAt(index)) == targetIndex
         }
@@ -1042,6 +1047,7 @@ class HttpReadAloudService : BaseReadAloudService(),
 
 
     override fun pauseReadAloud(abandonFocus: Boolean) {
+        if (cueRetry.cancel()) pageChanged = true
         super.pauseReadAloud(abandonFocus)
         kotlin.runCatching {
             playIndexJob?.cancel()
@@ -1110,6 +1116,7 @@ class HttpReadAloudService : BaseReadAloudService(),
      * 更新朗读速度
      */
     override fun upSpeechRate(reset: Boolean) {
+        cueRetry.cancel()
         downloadTask?.cancel()
         exoPlayer.stop()
         speechRate = AppConfig.speechRatePlay + 5
@@ -1205,9 +1212,8 @@ class HttpReadAloudService : BaseReadAloudService(),
         downloadTask?.cancel()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        lifecycleScope.launch {
-            delay((playErrorNo * 700L).coerceAtMost(3500L))
-            if (pause || nowSpeak !in contentList.indices) return@launch
+        cueRetry.schedule((playErrorNo * 700L).coerceAtMost(3500L)) {
+            if (pause || nowSpeak !in contentList.indices) return@schedule
             syncReadAloudPositionToCue()
             upTtsProgress(readAloudNumber + 1)
             if (AppConfig.streamReadAloudAudio) {

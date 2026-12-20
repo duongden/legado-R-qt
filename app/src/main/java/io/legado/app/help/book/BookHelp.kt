@@ -39,7 +39,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.apache.commons.text.similarity.JaccardSimilarity
 import splitties.init.appCtx
@@ -48,7 +47,6 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
 import kotlin.math.abs
@@ -61,7 +59,7 @@ object BookHelp {
     private const val cacheFolderName = "book_cache"
     private const val cacheImageFolderName = "images"
     private const val cacheEpubFolderName = "epub"
-    private val downloadImages = ConcurrentHashMap<String, Mutex>()
+    private val downloadImages = ImageDownloadCoordinator(4)
 
     val cachePath = FileUtils.getPath(downloadDir, cacheFolderName)
 
@@ -272,40 +270,33 @@ object BookHelp {
         if (isImageExist(book, src)) {
             return
         }
-        val mutex = synchronized(this) {
-            downloadImages.getOrPut(src) { Mutex() }
-        }
-        mutex.lock()
         try {
-            if (isImageExist(book, src)) {
-                return
-            }
-            val analyzeUrl = AnalyzeUrl(
-                dnsScope = DnsScope.IMAGE,
-                mUrl = src, source = bookSource, coroutineContext = currentCoroutineContext()
-            )
-            val bytes = analyzeUrl.getByteArrayAwait()
-            //某些图片被加密，需要进一步解密
-            runScriptWithContext {
-                ImageUtils.decode(
-                    src, bytes, isCover = false, bookSource, book
+            downloadImages.withDownload(getImage(book, src).absolutePath) {
+                if (isImageExist(book, src)) return@withDownload
+                val analyzeUrl = AnalyzeUrl(
+                    dnsScope = DnsScope.IMAGE,
+                    mUrl = src, source = bookSource, coroutineContext = currentCoroutineContext()
                 )
-            }?.let {
-                if (!checkImage(it)) {
-                    // 如果部分图片失效，每次进入正文都会花很长时间再次获取图片数据
-                    // 所以无论如何都要将数据写入到文件里
-                    // throw NoStackTraceException("数据异常")
-                    AppLog.put("${book.name} ${chapter?.title} 图片 $src 下载错误 数据异常")
+                val bytes = analyzeUrl.getByteArrayAwait()
+                //某些图片被加密，需要进一步解密
+                runScriptWithContext {
+                    ImageUtils.decode(
+                        src, bytes, isCover = false, bookSource, book
+                    )
+                }?.let {
+                    if (!checkImage(it)) {
+                        // Preserve the legacy text-image policy, but do not poison manga caches.
+                        // A later request can retry when the image server recovers.
+                        AppLog.put("${book.name} ${chapter?.title} 图片 $src 下载错误 数据异常")
+                        if (book.isImage) return@let
+                    }
+                    writeImage(book, src, it)
                 }
-                writeImage(book, src, it)
             }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             val msg = "${book.name} ${chapter?.title} 图片 $src 下载失败\n${e.localizedMessage}"
             AppLog.put(msg, e)
-        } finally {
-            downloadImages.remove(src)
-            mutex.unlock()
         }
     }
 
@@ -325,7 +316,16 @@ object BookHelp {
 
     @Synchronized
     fun isImageExist(book: Book, src: String): Boolean {
-        return getImage(book, src).exists()
+        val file = getImage(book, src)
+        if (!file.exists()) return false
+        if (!book.isImage) return true
+        // Repair old manga caches that contain an HTTP error page rather than an image.
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+        if (options.outWidth > 0 && options.outHeight > 0) return true
+        if (SvgUtils.getSize(file.absolutePath) != null) return true
+        file.delete()
+        return false
     }
 
     fun getImageSuffix(src: String): String {

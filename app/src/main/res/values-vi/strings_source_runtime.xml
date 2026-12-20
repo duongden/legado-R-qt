@@ -1,0 +1,3 @@
+<resources>
+    <string name="source_runtime_restore_failed">Không khôi phục được phiên đăng nhập nguồn. Hãy kiểm tra mật khẩu sao lưu cục bộ và file backup.</string>
+</resources>

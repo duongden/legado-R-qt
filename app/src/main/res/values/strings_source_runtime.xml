@@ -1,0 +1,3 @@
+<resources>
+    <string name="source_runtime_restore_failed">Could not restore source sessions. Check the local backup password and backup file.</string>
+</resources>

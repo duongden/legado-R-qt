@@ -1,5 +1,6 @@
-## 3.26.1126.2 · 26/11/2026 · Build 12036
+## 3.26.1220.1 · 20/12/2026 · Build 12040
 
-- Bổ sung đủ 6 mẫu đọc EPUB.
-- Sửa lỗi phân trang và đổi mẫu EPUB.
-- Sửa lỗi sáng/tối của Hồng Đăng khi chuyển trang.
+- Cải thiện sao lưu và khôi phục phiên nguồn sách.
+- Tối ưu tải ảnh, cache và WebDAV.
+- Cải thiện TTS, đổi nguồn hàng loạt và quy tắc thay thế.
+- Sửa lỗi.

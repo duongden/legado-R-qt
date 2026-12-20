@@ -21,8 +21,6 @@ import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.createFolderReplace
 import io.legado.app.utils.externalCache
 import io.legado.app.utils.externalFiles
-import io.legado.app.utils.fromJsonArray
-import io.legado.app.utils.fromJsonObject
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.model.localBook.epubcore.template.ReaderTemplateReferenceFiles
 import io.legado.app.utils.getCompatColor
@@ -126,7 +124,7 @@ object ReadBookConfig {
         if (configFile.exists()) {
             try {
                 val json = configFile.readText()
-                configs = GSON.fromJsonArray<Config>(json).getOrThrow()
+                configs = ReadStyleConfigParser.decodeList(json).map { it.repair(Config()) }
             } catch (e: Exception) {
                 Log.e(TAG, "read config failed", e)
             }
@@ -137,7 +135,7 @@ object ReadBookConfig {
         }
         val epubFile = File(epubConfigFilePath)
         val epub = runCatching {
-            GSON.fromJsonArray<Config>(epubFile.readText()).getOrThrow()
+            ReadStyleConfigParser.decodeList(epubFile.readText()).map { it.repair(Config()) }
         }.getOrNull()
         epubConfigs.clear()
         epubConfigs.addAll((epub ?: nativeConfigs).map { it.copy().normalizeUnderlineStyle() })
@@ -156,7 +154,7 @@ object ReadBookConfig {
         if (configFile.exists()) {
             try {
                 val json = configFile.readText()
-                c = GSON.fromJsonObject<Config>(json).getOrThrow()
+                c = ReadStyleConfigParser.decode(json).repair(Config())
             } catch (e: Exception) {
                 e.printOnDebug()
             }
@@ -164,7 +162,7 @@ object ReadBookConfig {
         nativeSharedConfig = (c ?: nativeConfigs.getOrNull(5)?.copy() ?: Config()).normalizeUnderlineStyle()
         val epubFile = File(epubShareConfigFilePath)
         epubSharedConfig = (runCatching {
-            GSON.fromJsonObject<Config>(epubFile.readText()).getOrThrow()
+            ReadStyleConfigParser.decode(epubFile.readText()).repair(Config())
         }.getOrNull() ?: nativeSharedConfig.copy()).normalizeUnderlineStyle()
         if (!epubFile.exists()) atomicWrite(epubFile, GSON.toJson(epubSharedConfig))
     }
@@ -336,7 +334,7 @@ object ReadBookConfig {
         val defaults = defaultConfigList()
         val loaded = if (file.exists()) {
             runCatching {
-                GSON.fromJsonArray<Config>(file.readText(Charsets.UTF_8)).getOrThrow()
+                ReadStyleConfigParser.decodeList(file.readText(Charsets.UTF_8))
             }.onFailure {
                 backupCorruptFile(file)
                 Log.e(TAG, "repair read config parse failed", it)
@@ -373,7 +371,7 @@ object ReadBookConfig {
             ?: Config()
         val loaded = if (file.exists()) {
             runCatching {
-                GSON.fromJsonObject<Config>(file.readText(Charsets.UTF_8)).getOrThrow()
+                ReadStyleConfigParser.decode(file.readText(Charsets.UTF_8))
             }.onFailure {
                 backupCorruptFile(file)
                 Log.e(TAG, "repair share read config parse failed", it)
@@ -828,7 +826,7 @@ object ReadBookConfig {
         configDir.createFolderReplace()
         ZipUtils.unZipToPath(zipFile, configDir)
         val configFile = configDir.getFile(configFileName)
-        val config: Config = GSON.fromJsonObject<Config>(configFile.readText()).getOrThrow()
+        val config: Config = ReadStyleConfigParser.decode(configFile.readText()).repair(Config())
         if (config.textFont.isNotEmpty()) {
             val fontName = config.textFont
             val fontPath =

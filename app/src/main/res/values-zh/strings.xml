@@ -1946,7 +1946,7 @@ bookUrl：%7$s
 用户选中或追问：
 %6$s</string>
 
-    <string name="source_runtime_backup">忽略书源登录与变量</string>
+    <string name="source_runtime_backup">忽略源账号、会话与变量</string>
     <string name="auto_refresh_media_toc">自动刷新空媒体目录链接</string>
     <string name="auto_refresh_media_toc_summary">音频或视频章节链接为空或失效时，自动刷新一次目录后重试</string>
     <string name="book_info_manage">详情页管理</string>

@@ -20,4 +20,7 @@
     <string name="reader_rule_test_error">Invalid rule: %1$s</string>
     <string name="reader_source_show_diff">Compare rules</string>
     <string name="reader_source_no_diff">No changes in these four rules.</string>
+    <string name="reader_rule_test_size">Sample: %1$d → %2$d characters</string>
+    <string name="reader_rule_revert">Undo rule edits</string>
+    <string name="reader_rule_test_truncated">Preview truncated to 32000 characters.</string>
 </resources>

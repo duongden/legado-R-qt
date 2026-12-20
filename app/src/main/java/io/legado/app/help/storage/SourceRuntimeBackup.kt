@@ -1,8 +1,13 @@
 package io.legado.app.help.storage
 
+import io.legado.app.data.entities.Cookie
+
 data class SourceRuntimeBackup(
-    val version: Int = 1,
-    val items: List<SourceRuntimeBackupItem> = emptyList()
+    val version: Int = 2,
+    val items: List<SourceRuntimeBackupItem> = emptyList(),
+    val cookies: List<Cookie> = emptyList(),
+    val sessionCookies: Map<String, String> = emptyMap(),
+    val webCookies: Map<String, String> = emptyMap()
 )
 
 data class SourceRuntimeBackupItem(
@@ -10,5 +15,6 @@ data class SourceRuntimeBackupItem(
     val sourceKey: String = "",
     val loginInfo: Map<String, String>? = null,
     val sourceVariable: String? = null,
-    val sourceValues: Map<String, String> = emptyMap()
+    val sourceValues: Map<String, String> = emptyMap(),
+    val loginHeader: String? = null
 )
