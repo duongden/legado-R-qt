@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.config
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.primaryColor
@@ -14,6 +15,11 @@ import io.legado.app.utils.dpToPx
 
 object ReaderSheetStyle {
 
+    internal fun appearancePalette(context: Context): AppAppearance.Palette? {
+        val style = AppAppearance.current(context)
+        return if (style == AppAppearance.Style.DEFAULT) null else AppAppearance.palette(context)
+    }
+
     data class Palette(
         val surface: Int,
         val panel: Int,
@@ -24,6 +30,20 @@ object ReaderSheetStyle {
         val primaryColor: Int,
         val accentColor: Int
     )
+
+    fun resolveReadAloud(context: Context): Palette {
+        val colors = appearancePalette(context) ?: return resolve(context)
+        return Palette(
+            surface = colors.canvas,
+            panel = colors.paper,
+            panelStrong = colors.panel,
+            stroke = colors.rule,
+            textColor = colors.ink,
+            secondaryTextColor = colors.mutedInk,
+            primaryColor = colors.accent,
+            accentColor = colors.accent
+        )
+    }
 
     fun resolve(context: Context, baseColor: Int = context.bottomBackground): Palette {
         val base = baseColor

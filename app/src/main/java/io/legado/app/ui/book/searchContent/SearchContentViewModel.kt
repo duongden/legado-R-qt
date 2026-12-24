@@ -12,6 +12,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.ChineseUtils
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
 
 class SearchContentViewModel(application: Application) : BaseViewModel(application) {
     companion object {
@@ -26,10 +27,10 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
     val cacheChapterNames = hashSetOf<String>()
     val searchResultList: MutableList<SearchResult> = mutableListOf()
 
-    fun initBook(bookUrl: String, success: () -> Unit) {
+    fun initBook(bookUrl: String, directBook: Book?, success: () -> Unit) {
         this.bookUrl = bookUrl
         execute {
-            book = appDb.bookDao.getBook(bookUrl)
+            book = directBook ?: appDb.bookDao.getBook(bookUrl)
             book?.let {
                 contentProcessor = ContentProcessor.get(it.name, it.origin)
             }
@@ -57,70 +58,63 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
         val mContent = contentProcessor!!.getContent(
             book, chapter, chapterContent, useReplace = useReplace
         ).toString()
-        val positions = searchPosition(mContent, query, useRegex)
-        positions.forEachIndexed { index, position ->
+        return findMatches(query, chapter, mContent, useRegex, direct = false)
+    }
+
+    internal suspend fun findMatches(
+        query: String,
+        chapter: BookChapter,
+        content: String,
+        useRegex: Boolean,
+        direct: Boolean
+    ): List<SearchResult> {
+        if (query.isEmpty()) return emptyList()
+        val results = mutableListOf<SearchResult>()
+        for (range in searchRanges(content, query, useRegex)) {
             currentCoroutineContext().ensureActive()
-            val construct = getResultAndQueryIndex(mContent, position, query)
-            val result = SearchResult(
-                resultCountWithinChapter = index,
-                resultText = construct.second,
+            val start = (range.first - 20).coerceAtLeast(0)
+            val end = (range.last + 21).coerceAtMost(content.length)
+            val snippet = content.substring(start, end)
+            val matchStart = range.first - start
+            val matchLength = range.last - range.first + 1
+            val fragment = if (direct) {
+                val anchor = JSONArray()
+                    .put(snippet)
+                    .put(matchStart)
+                    .put(content.substring(range.first, range.last + 1))
+                    .put(range.first.toDouble() / content.length.coerceAtLeast(1))
+                SearchResult.DIRECT_FRAGMENT_PREFIX + anchor
+            } else null
+            results += SearchResult(
+                resultCountWithinChapter = results.size,
+                resultText = snippet,
                 chapterTitle = chapter.title,
                 query = query,
                 chapterIndex = chapter.index,
-                queryIndexInResult = construct.first,
-                queryIndexInChapter = position,
-                isRegex = useRegex
+                queryIndexInResult = matchStart,
+                queryIndexInChapter = range.first,
+                isRegex = useRegex,
+                matchLength = matchLength,
+                directFragment = fragment
             )
-            searchResultsWithinChapter.add(result)
         }
-        return searchResultsWithinChapter
+        return results
     }
 
-    private suspend fun searchPosition(content: String, pattern: String, useRegex: Boolean): List<Int> {
-        val position: MutableList<Int> = mutableListOf()
-        if (useRegex) { // 正则表达式搜索
-            try {
-                Regex(pattern).findAll(content).forEach { match ->
-                    currentCoroutineContext().ensureActive()
-                    position.add(match.range.first)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                return position
+    private fun searchRanges(content: String, pattern: String, useRegex: Boolean): Sequence<IntRange> {
+        if (useRegex) {
+            val expression = try {
+                Regex(pattern)
+            } catch (_: IllegalArgumentException) {
+                return emptySequence()
             }
-        } else {
-            var index = content.indexOf(pattern)
-            while (index >= 0) {
-                currentCoroutineContext().ensureActive()
-                position.add(index)
-                index = content.indexOf(pattern, index + pattern.length)
-            }
+            return expression.findAll(content).map { it.range }.filterNot { it.isEmpty() }
         }
-        return position
-    }
-
-    private fun getResultAndQueryIndex(
-        content: String,
-        queryIndexInContent: Int,
-        query: String
-    ): Pair<Int, String> {
-        // 左右移动20个字符，构建关键词周边文字，在搜索结果里显示
-        // 判断段落，只在关键词所在段落内分割
-        // 利用标点符号分割完整的句
-        // length和设置结合，自由调整周边文字长度
-        val length = 20
-        var po1 = queryIndexInContent - length
-        var po2 = queryIndexInContent + query.length + length
-        if (po1 < 0) {
-            po1 = 0
+        return generateSequence(content.indexOf(pattern).takeIf { it >= 0 }) { index ->
+            content.indexOf(pattern, index + pattern.length).takeIf { it >= 0 }
+        }.map { start ->
+            start until (start + pattern.length)
         }
-        if (po2 > content.length) {
-            po2 = content.length
-        }
-        val queryIndexInResult = queryIndexInContent - po1
-        val newText = content.substring(po1, po2)
-        return queryIndexInResult to newText
     }
 
 }

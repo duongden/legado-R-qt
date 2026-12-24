@@ -31,15 +31,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.activity.ComponentDialog
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import io.legado.app.R
 import io.legado.app.constant.AppConst
@@ -63,6 +66,9 @@ import io.legado.app.help.webView.WebViewPool
 import io.legado.app.help.webView.WebViewRequestLifecycle
 import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.ui.association.OnLineImportActivity
+import io.legado.app.ui.browser.WebViewUiTranslation
+import io.legado.app.utils.TranslateUtils
+import io.legado.app.utils.UiTranslation
 import io.legado.app.utils.invisible
 import io.legado.app.utils.keepScreenOn
 import io.legado.app.utils.longSnackbar
@@ -99,6 +105,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -121,6 +128,7 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         preloadJs: String? = null,
         config: String? = null,
         webViewSession: CommentWebViewSession? = null,
+        translateContent: Boolean = false,
         onDismiss: (() -> Unit)? = null
     ) : this() {
         this.webViewSession = webViewSession
@@ -133,6 +141,7 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
             putString("preloadJs", preloadJs)
             putString("config", config)
             putBoolean("useCommentWebViewSession", webViewSession != null)
+            putBoolean("translateContent", translateContent)
         }
     }
 
@@ -166,6 +175,7 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
     private var requestLifecycle: WebViewRequestLifecycle? = null
     private var ownsPooledWebView = false
     private var webViewSession: CommentWebViewSession? = null
+    private var contentTranslation: WebViewUiTranslation? = null
     private var onDismissAction: (() -> Unit)? = null
     private var dismissActionNotified = false
     private var source: BaseSource? = null
@@ -192,13 +202,56 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         ownsLease(lease) && page.isCurrent
 
     private fun closeViewRequests() {
+        contentTranslation?.cancel()
+        contentTranslation = null
         requestLifecycle?.close()
         requestLifecycle = null
     }
 
     @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val dialog = super.onCreateDialog(savedInstanceState)
+        val dialog = object : BottomSheetDialog(requireContext(), theme) {
+            private val browserBack = object : OnBackPressedCallback(true) {
+                private var preview: BottomSheetBehavior<View>? = null
+
+                override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                    preview = dismissPreviewTarget()
+                    preview?.startBackProgress(backEvent)
+                }
+
+                override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                    preview?.updateBackProgress(backEvent)
+                }
+
+                override fun handleOnBackCancelled() {
+                    preview?.cancelBackProgress()
+                    preview = null
+                }
+
+                override fun handleOnBackPressed() {
+                    val target = preview
+                    preview = null
+                    if (target != null && target === dismissPreviewTarget()) {
+                        target.handleBackInvoked()
+                        return
+                    }
+                    target?.cancelBackProgress()
+                    handleBackPressed()
+                }
+            }
+
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                // Register after Material so WebView history has priority over dismissing the sheet.
+                onBackPressedDispatcher.addCallback(browserBack)
+            }
+
+            override fun onDetachedFromWindow() {
+                browserBack.handleOnBackCancelled()
+                browserBack.remove()
+                super.onDetachedFromWindow()
+            }
+        }
         dialog.window?.let { window ->
             window.decorView.systemUiVisibility = activity?.window?.decorView?.systemUiVisibility ?: 0
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -243,6 +296,24 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         val lease = requestLifecycle?.takeIf(::ownsLease) ?: return
         if (!isAdded || context == null) {
             return
+        }
+        if (arguments?.getBoolean("translateContent") == true &&
+            (first || config.commentTotal != null || config.commentHot != null)
+        ) {
+            val formatter = java.text.NumberFormat.getIntegerInstance(
+                androidx.core.os.ConfigurationCompat.getLocales(resources.configuration)[0]
+                    ?: java.util.Locale.getDefault()
+            )
+            val counts = listOfNotNull(
+                config.commentTotal?.takeIf { it >= 0 }?.let {
+                    getString(R.string.reader_comment_total, formatter.format(it))
+                },
+                config.commentHot?.takeIf { it >= 0 }?.let {
+                    getString(R.string.reader_comment_hot, formatter.format(it))
+                }
+            )
+            binding.commentCounts.text = counts.joinToString("  ·  ")
+            binding.commentCounts.visibility = if (counts.isEmpty()) View.GONE else View.VISIBLE
         }
         behavior?.let { behavior ->
             config.state?.let { behavior.state = it }
@@ -518,6 +589,21 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         view.setBackgroundColor(0)
         binding.webViewContainer.addView(currentWebView)
         val args = arguments?.let(::Bundle)
+        if (args?.getBoolean("translateContent") == true) {
+            val viewLifecycle = viewLifecycleOwner.lifecycle
+            val translation = WebViewUiTranslation(currentWebView, lease.scope, TranslateUtils::isTranslateEnabled)
+            contentTranslation = translation
+            lease.scope.launch {
+                viewLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    try {
+                        combine(TranslateUtils.updates, UiTranslation.languageUpdates) { _, _ -> Unit }
+                            .collect { if (ownsLease(lease)) translation.refresh() }
+                    } finally {
+                        translation.cancel()
+                    }
+                }
+            }
+        }
         val initialPage = lease.currentPage() ?: return
         initialPage.scope.launch(Dispatchers.Main) {
             if (args == null) {
@@ -617,14 +703,6 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
     }
 
     private fun registerBackPressedCallbacks() {
-        (dialog as? ComponentDialog)?.onBackPressedDispatcher?.addCallback(
-            viewLifecycleOwner,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    handleBackPressed()
-                }
-            }
-        )
         activity?.onBackPressedDispatcher?.addCallback(
             viewLifecycleOwner,
             object : OnBackPressedCallback(true) {
@@ -635,43 +713,37 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
         )
     }
 
+    private fun dismissPreviewTarget(): BottomSheetBehavior<View>? {
+        if (requestLifecycle?.let(::ownsLease) != true) return null
+        if (binding.customWebView.size > 0 || backNavigationSteps() != null) return null
+        return behavior?.takeIf { it.isHideable }
+    }
+
+    private fun backNavigationSteps(): Int? {
+        if (!currentWebView.canGoBack()) return null
+        val history = currentWebView.copyBackForwardList()
+        if (history.currentIndex <= 0) return null
+        val current = history.currentItem
+        val url = current?.originalUrl ?: BLANK_HTML
+        val title = current?.title
+        var steps = 1
+        for (i in history.currentIndex - 1 downTo 0) {
+            val item = history.getItemAtIndex(i)
+            if (item.originalUrl == BLANK_HTML) return null
+            if (item.originalUrl != url || item.title != title || url == DATA_HTML) break
+            steps++
+        }
+        return steps.takeIf { it <= history.currentIndex }
+    }
+
     private fun handleBackPressed(): Boolean {
         if (requestLifecycle?.let(::ownsLease) != true) return true
         if (binding.customWebView.size > 0) { //网页全屏
             customWebViewCallback?.onCustomViewHidden()
             return true
         }
-        if (currentWebView.canGoBack()) {
-            val list = currentWebView.copyBackForwardList()
-            val size = list.size
-            if (size == 1) {
-                dismiss()
-                return true
-            }
-            val currentIndex = list.currentIndex
-            val currentItem = list.currentItem
-            val currentUrl = currentItem?.originalUrl ?: BLANK_HTML
-            val currentTitle = currentItem?.title
-            var steps = 1
-            for (i in currentIndex - 1 downTo 0) {
-                val item = list.getItemAtIndex(i)
-                val itemUrl = item.originalUrl
-                if (itemUrl == BLANK_HTML) {
-                    dismiss()
-                    return true
-                }
-                if (itemUrl != currentUrl || currentTitle != item.title) {
-                    break
-                }
-                if (currentUrl == DATA_HTML) {
-                    break
-                }
-                steps++
-            }
-            if (steps == size) {
-                dismiss()
-                return true
-            }
+        val steps = backNavigationSteps()
+        if (steps != null) {
             currentWebView.goBackOrForward(-steps)
             return true
         }
@@ -899,6 +971,8 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
 
     @Keep
     data class Config(
+        val commentTotal: Long? = null,
+        val commentHot: Long? = null,
         // 底部弹窗状态相关配置
         var state: Int? = null, // 设置弹窗的初始状态： 3 STATE_EXPANDED(展开) 、 4 STATE_COLLAPSED(折叠) 、 5 STATE_HIDDEN(隐藏) 、 6 STATE_HALF_EXPANDED(半展开)
         var peekHeight: Int? = null, // 设置折叠状态下的高度（像素）
@@ -1039,6 +1113,15 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
             }
             super.onPageStarted(view, url, favicon)
             currentWebView.evaluateJavascript(basicJs, null)
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            if (ownsLease(lease) && view === currentWebView &&
+                viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                contentTranslation?.refresh()
+            }
         }
 
         private fun shouldOverrideUrlLoading(url: Uri): Boolean {

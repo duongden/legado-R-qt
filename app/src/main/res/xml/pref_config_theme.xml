@@ -2,6 +2,12 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
+    <io.legado.app.lib.prefs.Preference
+        android:key="appAppearanceStyle"
+        android:summary="@string/app_appearance_editorial_summary"
+        android:title="@string/app_appearance_style"
+        app:iconSpaceReserved="false" />
+
     <io.legado.app.lib.prefs.IconListPreference
         android:defaultValue="ic_launcher"
         android:entries="@array/icon_names"

@@ -1,11 +1,12 @@
 package io.legado.app.ui.book.import.local
 
 import android.app.Application
+import android.net.Uri
+import io.legado.app.R
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern.bookFileRegex
 import io.legado.app.constant.PreferKey
-import io.legado.app.exception.NoStackTraceException
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.FileDoc
@@ -16,6 +17,9 @@ import io.legado.app.utils.mapParallel
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.channels.awaitClose
@@ -129,17 +133,20 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
     fun addToBookshelfWithProgress(
         bookList: HashSet<ImportBook>,
         onProgress: (ImportProgress) -> Unit,
-        finally: () -> Unit
+        finally: (Set<Uri>) -> Unit
     ) {
+        val completed = mutableSetOf<Uri>()
         execute {
-            val total = bookList.size.coerceAtLeast(1)
+            val unique = bookList.distinctBy { it.file.uri }
+            val total = unique.size
             var processed = 0
             var imported = 0
             var failed = 0
             val initialProgress = ImportProgress(total, processed, imported, failed)
             importProgressFlow.value = initialProgress
             onProgress(initialProgress)
-            bookList.forEach { item ->
+            unique.forEach { item ->
+                currentCoroutineContext().ensureActive()
                 kotlin.runCatching {
                     fun emitItemStage(message: String) {
                         val progress = ImportProgress(
@@ -153,37 +160,44 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
                         onProgress(progress)
                     }
                     emitItemStage("读取文件信息 ${item.name}")
-                    val books = LocalBook.importFiles(item.file.uri) { stage ->
+                    val books = LocalBook.importFiles(item.file.uri, protectExisting = true) { stage ->
                         emitItemStage("$stage ${item.name}")
                     }
+                    completed += item.file.uri
                     books.forEach { book ->
                         var lastEmitTime = 0L
-                        LocalBook.prepareImportedBookCache(book) { stage, stageProcessed, stageTotal, title ->
-                            val now = System.currentTimeMillis()
-                            val shouldEmit = stageProcessed >= stageTotal || now - lastEmitTime >= 120L
-                            if (shouldEmit) {
-                                lastEmitTime = now
-                                val stageName = when (stage) {
-                                    "toc" -> "目录解析"
-                                    "index" -> "索引构建"
-                                    "layout" -> "排版缓存"
-                                    else -> "正文解码"
+                        runCatching {
+                            LocalBook.prepareImportedBookCache(book) { stage, stageProcessed, stageTotal, title ->
+                                val now = System.currentTimeMillis()
+                                val shouldEmit = stageProcessed >= stageTotal || now - lastEmitTime >= 120L
+                                if (shouldEmit) {
+                                    lastEmitTime = now
+                                    val stageName = when (stage) {
+                                        "toc" -> "目录解析"
+                                        "index" -> "索引构建"
+                                        "layout" -> "排版缓存"
+                                        else -> "正文解码"
+                                    }
+                                    val decodeProgress = ImportProgress(
+                                        total = total,
+                                        processed = processed,
+                                        imported = imported,
+                                        failed = failed,
+                                        message = "$stageName ${book.name}: $title ($stageProcessed/${max(stageTotal, 1)})"
+                                    )
+                                    importProgressFlow.value = decodeProgress
+                                    onProgress(decodeProgress)
                                 }
-                                val decodeProgress = ImportProgress(
-                                    total = total,
-                                    processed = processed,
-                                    imported = imported,
-                                    failed = failed,
-                                    message = "$stageName ${book.name}: $title ($stageProcessed/${max(stageTotal, 1)})"
-                                )
-                                importProgressFlow.value = decodeProgress
-                                onProgress(decodeProgress)
                             }
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            AppLog.put("Imported book cache preparation failed", it)
                         }
                     }
                 }.onSuccess {
                     imported += 1
                 }.onFailure {
+                    if (it is CancellationException) throw it
                     failed += 1
                     AppLog.put("导入失败: ${item.name}\n${it.localizedMessage}", it)
                 }
@@ -198,17 +212,14 @@ class ImportBookViewModel(application: Application) : BaseViewModel(application)
                 importProgressFlow.value = progress
                 onProgress(progress)
             }
-            if (processed == failed) {
-                throw NoStackTraceException("ImportFiles Error:\nAll input files occur error")
-            }
+            imported to failed
         }.onError {
-            context.toastOnUi("添加书架失败，请尝试重新选择文件夹")
             AppLog.put("添加书架失败\n${it.localizedMessage}", it)
         }.onSuccess {
-            context.toastOnUi("添加书架成功")
+            context.toastOnUi(context.getString(R.string.import_batch_summary, it.first, it.second))
         }.onFinally {
             importProgressFlow.value = null
-            finally.invoke()
+            finally.invoke(completed.toSet())
         }
     }
 

@@ -13,9 +13,13 @@ import android.text.TextPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -24,15 +28,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.fragment.app.Fragment
@@ -171,7 +184,8 @@ fun BookCoverImage(
     forcePath: Boolean = false,
     allowNameOverlay: Boolean? = null,
     fillBounds: Boolean = false,
-    onBoundsChanged: ((Rect) -> Unit)? = null
+    onBoundsChanged: ((Rect) -> Unit)? = null,
+    translatedOverlayTitle: String? = null
 ) {
     val context = LocalContext.current
     val defaultBitmap = rememberDefaultCoverBitmap()
@@ -214,11 +228,13 @@ fun BookCoverImage(
         ).joinToString("|")
     }
     var bitmap by remember(loadKey, defaultBitmap) { mutableStateOf(defaultBitmap) }
+    var measuredSize by remember { mutableStateOf(IntSize.Zero) }
+    val decodeSize = if (useThumb) IntSize(COVER_THUMB_WIDTH, COVER_THUMB_HEIGHT) else measuredSize
 
-    DisposableEffect(loadKey, context, fragment, lifecycle) {
+    DisposableEffect(loadKey, context, fragment, lifecycle, decodeSize) {
         var active = true
         bitmap = defaultBitmap
-        if (!(AppConfig.useDefaultCover && !forcePath)) {
+        if (!(AppConfig.useDefaultCover && !forcePath) && decodeSize.width > 0 && decodeSize.height > 0) {
             val thumbFile = if (useThumb) CoverThumbnailCache.existing(context, thumbKey) else null
             val target = object : CustomTarget<Bitmap>() {
                 override fun onLoadStarted(placeholder: Drawable?) {
@@ -266,10 +282,7 @@ fun BookCoverImage(
                 .let { if (thumbFile == null) it.placeholder(BookCover.defaultDrawable) else it }
                 .error(BookCover.defaultDrawable)
                 .priority(if (useThumb) Priority.HIGH else Priority.NORMAL)
-                .override(
-                    if (useThumb) COVER_THUMB_WIDTH else Target.SIZE_ORIGINAL,
-                    if (useThumb) COVER_THUMB_HEIGHT else Target.SIZE_ORIGINAL
-                )
+                .override(decodeSize.width, decodeSize.height)
                 .centerCrop()
                 .addListener(object : RequestListener<Bitmap> {
                     override fun onLoadFailed(
@@ -316,6 +329,7 @@ fun BookCoverImage(
     val shape = RoundedCornerShape(style.radiusDp.dp)
     val frameModifier = modifier
         .then(if (fillBounds) Modifier else Modifier.aspectRatio(BOOK_COVER_ASPECT_RATIO))
+        .onSizeChanged { measuredSize = it }
         .then(
             if (currentOnBoundsChanged != null) {
                 Modifier.onGloballyPositioned { coordinates ->
@@ -339,7 +353,8 @@ fun BookCoverImage(
             BookCoverNameOverlay(
                 name = cleanName,
                 author = cleanAuthor,
-                modifier = Modifier.matchParentSize()
+                modifier = Modifier.matchParentSize(),
+                translatedTitle = translatedOverlayTitle?.takeIf { it != cleanName }
             )
         }
     }
@@ -379,13 +394,45 @@ private fun Modifier.coverOuterShadow(
 private fun BookCoverNameOverlay(
     name: String,
     author: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    translatedTitle: String? = null
 ) {
     val context = LocalContext.current
     val themeSignature = rememberThemeUiPalette().signature
     val backgroundColor = remember(context, themeSignature) { context.backgroundColor }
     val nameColor = remember(context, themeSignature) { context.titleTextColor }
     val authorColor = remember(context, themeSignature) { context.secondaryTextColor }
+    if (!translatedTitle.isNullOrBlank()) {
+        BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+            val coverWidth = maxWidth
+            val titleSize = with(LocalDensity.current) { (coverWidth * 0.085f).toSp() }
+            val inset = coverWidth * 0.15f
+            val shadow = Shadow(color = Color(backgroundColor), blurRadius = 4f)
+            Column(Modifier.padding(horizontal = inset)) {
+                BasicText(
+                    text = translatedTitle,
+                    style = TextStyle(
+                        color = Color(nameColor),
+                        fontSize = titleSize,
+                        fontWeight = FontWeight.Bold,
+                        shadow = shadow
+                    ),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (BookCover.drawBookAuthor && !author.isNullOrBlank()) {
+                    BasicText(
+                        text = author,
+                        modifier = Modifier.padding(top = coverWidth * 0.04f),
+                        style = TextStyle(color = Color(authorColor), fontSize = titleSize * 0.75f, shadow = shadow),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        return
+    }
     Canvas(modifier = modifier) {
         val viewWidth = size.width
         val viewHeight = size.height

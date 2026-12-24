@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.searchContent
 
 import android.text.Spanned
+import android.text.TextUtils
 import androidx.core.text.HtmlCompat
 import io.legado.app.help.config.AppConfig
 
@@ -15,9 +16,32 @@ data class SearchResult(
     val pageIndex: Int = 0,
     val queryIndexInResult: Int = 0,
     val queryIndexInChapter: Int = 0,
-    val isRegex: Boolean = false
+    val isRegex: Boolean = false,
+    val matchLength: Int = 0,
+    val directFragment: String? = null
 ) {
+    companion object {
+        const val DIRECT_FRAGMENT_PREFIX = "__legado_search:"
+    }
+
     fun getHtmlCompat(textColor: String, accentColor: String): Spanned {
+        if (matchLength > 0 && queryIndexInResult in resultText.indices &&
+            matchLength <= resultText.length - queryIndexInResult
+        ) {
+            val end = queryIndexInResult + matchLength
+            val before = resultText.substring(0, queryIndexInResult)
+            val match = resultText.substring(queryIndexInResult, end)
+            val after = resultText.substring(end)
+            val html = if (AppConfig.isEInkMode) {
+                "<u>${TextUtils.htmlEncode(chapterTitle)}</u><br>" +
+                    "${TextUtils.htmlEncode(before)}<u>${TextUtils.htmlEncode(match)}</u>" +
+                    TextUtils.htmlEncode(after)
+            } else {
+                chapterTitle.colorTextForHtml(accentColor) + "<br>" + before.colorTextForHtml(textColor) +
+                    match.colorTextForHtml(accentColor) + after.colorTextForHtml(textColor)
+            }
+            return HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY)
+        }
         if (query.isNotBlank()) {
             if (isRegex) { // 正则表达式高亮处理
                 try {
@@ -107,6 +131,6 @@ data class SearchResult(
     }
 
     private fun String.colorTextForHtml(textColor: String) =
-        "<font color=#${textColor}>$this</font>"
+        "<font color=#${textColor}>${TextUtils.htmlEncode(this)}</font>"
 
 }

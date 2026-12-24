@@ -1235,4 +1235,9 @@
     <string name="bottom_bar_items_manage">底欄按鈕管理</string>
     <string name="bottom_bar_item_locked">始終顯示</string>
     <string name="bottom_bar_item_hidden">已隱藏</string>
+    <string name="bookshelf_search_current_group">在此分組中搜尋</string>
+    <string name="search_content_result_and_chapter">%1$d 個結果 · 目前章節：%2$s</string>
+    <string name="search_content_empty_cached">已快取章節中沒有符合的結果。下載更多章節後即可搜尋。</string>
+    <string name="bookshelf_group_search_empty">沒有符合的書籍</string>
+    <string name="tts_engine_unresponsive">朗讀引擎沒有回應，請點擊播放重試。</string>
 </resources>

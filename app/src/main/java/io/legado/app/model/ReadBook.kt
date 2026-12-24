@@ -29,6 +29,7 @@ import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.book.update
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.source.BackgroundSourceNavigation
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.help.coroutine.Coroutine
@@ -57,6 +58,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -70,16 +72,25 @@ import kotlin.math.min
 
 @Suppress("MemberVisibilityCanBePrivate")
 object ReadBook : CoroutineScope by MainScope() {
+    private val progressSyncSession = AtomicLong(0L)
+
     @Volatile
     var book: Book? = null
         set(value) {
+            if (field !== value) invalidateProgressSync()
             field = value
             if (ReadBookConfig.selectLayout(value?.usesDirectReader == true)) {
                 clearTextChapter()
                 ChapterProvider.upStyle()
             }
         }
+    @Volatile
     var callBack: CallBack? = null
+        set(value) {
+            if (field !== value) invalidateProgressSync()
+            field = value
+        }
+
     var inBookshelf = false
     var chapterSize = 0
     var simulatedChapterSize = 0
@@ -456,6 +467,18 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
+    internal fun invalidateProgressSync() {
+        progressSyncSession.incrementAndGet()
+    }
+
+    internal fun progressSyncGuard(target: Book): () -> Boolean {
+        val session = progressSyncSession.get()
+        val bookUrl = target.bookUrl
+        return {
+            progressSyncSession.get() == session && book === target && target.bookUrl == bookUrl
+        }
+    }
+
     /**
      * 同步阅读进度
      * 如果当前进度快于服务器进度或者没有进度进行上传，如果慢与服务器进度则执行传入动作
@@ -463,26 +486,36 @@ object ReadBook : CoroutineScope by MainScope() {
     fun syncProgress(
         newProgressAction: ((progress: BookProgress) -> Unit)? = null,
         uploadSuccessAction: (() -> Unit)? = null,
-        syncSuccessAction: (() -> Unit)? = null
+        syncSuccessAction: (() -> Unit)? = null,
+        saveOnExit: Boolean = false
     ) {
         if (!AppConfig.syncBookProgress) return
         val book = book ?: return
+        val isCurrentSession = progressSyncGuard(book)
+        val exitProgress = if (saveOnExit) BookProgress(book) else null
         Coroutine.async {
             AppCloudStorage.getBookProgress(book)
         }.onError {
             AppLog.put("拉取阅读进度失败", it)
         }.onSuccess { progress ->
-            if (progress == null || progress.durChapterIndex < book.durChapterIndex ||
-                (progress.durChapterIndex == book.durChapterIndex
-                        && progress.durChapterPos < book.durChapterPos)
+            if (exitProgress == null && !isCurrentSession()) return@onSuccess
+            val localProgress = exitProgress ?: BookProgress(book)
+            if (progress == null || progress.durChapterIndex < localProgress.durChapterIndex ||
+                (progress.durChapterIndex == localProgress.durChapterIndex
+                        && progress.durChapterPos < localProgress.durChapterPos)
             ) {
                 // 服务器没有进度或者进度比服务器快，上传现有进度
                 Coroutine.async {
-                    AppCloudStorage.uploadBookProgress(BookProgress(book), uploadSuccessAction)
-                    book.update()
+                    if (exitProgress == null && !isCurrentSession()) return@async
+                    AppCloudStorage.uploadBookProgress(localProgress) {
+                        if (isCurrentSession()) uploadSuccessAction?.invoke()
+                    }
+                    if (isCurrentSession()) book.update()
                 }
-            } else if (progress.durChapterIndex > book.durChapterIndex ||
-                progress.durChapterPos > book.durChapterPos
+            } else if (!isCurrentSession()) {
+                return@onSuccess
+            } else if (progress.durChapterIndex > localProgress.durChapterIndex ||
+                progress.durChapterPos > localProgress.durChapterPos
             ) {
                 // 进度比服务器慢，执行传入动作
                 newProgressAction?.invoke(progress)
@@ -1096,7 +1129,7 @@ object ReadBook : CoroutineScope by MainScope() {
             val generation = beginChapterLoad(index, currentChapterLayoutKey())
             if (generation != null) {
                 download(
-                    downloadScope,
+                    downloadScope + BackgroundSourceNavigation,
                     book,
                     chapter,
                     false,
@@ -1373,7 +1406,7 @@ object ReadBook : CoroutineScope by MainScope() {
             }
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
             val fallbackDisplayTitle = if (book.usesDirectReader || (io.legado.app.utils.TranslateUtils.isTranslateEnabled() &&
-                (book.isLocalTxt || book.isOnLineTxt))) chapter.title.trim() else chapter.getDisplayTitle(
+                (book.isLocalTxt || book.isOnLineTxt))) chapter.presentationTitle(book.toReplaceBook()).trim() else chapter.getDisplayTitle(
                 contentProcessor.getTitleReplaceRules(),
                 book.getUseReplaceRule() && !book.usesDirectReader,
                 replaceBook = book.toReplaceBook()
@@ -1617,7 +1650,7 @@ object ReadBook : CoroutineScope by MainScope() {
         try {
             val contentProcessor = ContentProcessor.get(book.name, book.origin)
             val fallbackDisplayTitle = if (book.usesDirectReader || (io.legado.app.utils.TranslateUtils.isTranslateEnabled() &&
-                (book.isLocalTxt || book.isOnLineTxt))) chapter.title.trim() else chapter.getDisplayTitle(
+                (book.isLocalTxt || book.isOnLineTxt))) chapter.presentationTitle(book.toReplaceBook()).trim() else chapter.getDisplayTitle(
                 contentProcessor.getTitleReplaceRules(),
                 book.getUseReplaceRule() && !book.usesDirectReader,
                 replaceBook = book.toReplaceBook()
@@ -1840,7 +1873,7 @@ object ReadBook : CoroutineScope by MainScope() {
         if (System.currentTimeMillis() - book.lastCheckTime < 600000) return
         book.lastCheckTime = System.currentTimeMillis()
         val oldBook = book.copy()
-        WebBook.getChapterList(this, bookSource, book).onSuccess(IO) { cList ->
+        WebBook.getChapterList(this + BackgroundSourceNavigation, bookSource, book).onSuccess(IO) { cList ->
             ensureActive()
             if (cList.size > chapterSize) {
                 val oldChapterList = appDb.bookChapterDao.getChapterList(oldBook.bookUrl)
@@ -1861,7 +1894,7 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
-    fun usesPageTemplate(): Boolean = ReadBookConfig.usingEpubLayout && book?.let {
+    fun usesPageTemplate(): Boolean = !ReadBookConfig.usesAppAppearance && ReadBookConfig.usingEpubLayout && book?.let {
         !it.isEpub || !it.readConfig?.epubReaderTemplateId.isNullOrBlank()
     } == true
 
@@ -2043,6 +2076,7 @@ object ReadBook : CoroutineScope by MainScope() {
     }
 
     private fun releaseAndCancel() {
+        invalidateProgressSync()
         msg = null
         preDownloadTask?.cancel()
         downloadScope.coroutineContext.cancelChildren()

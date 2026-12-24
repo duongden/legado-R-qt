@@ -73,6 +73,7 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.ThemeStore
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.bottomBackground
@@ -180,6 +181,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
     private var bottomNavigationConfigSignature: String? = null
     private var bottomNavigationInset = 0
+    private var bottomCutoutInsets = androidx.core.graphics.Insets.NONE
     private val sidebarTouchSlop by lazy {
         ViewConfiguration.get(this).scaledTouchSlop
     }
@@ -552,7 +554,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             renderSideBookshelfGroups()
         }
         bottomControls.setOnApplyWindowInsetsListenerCompat { view, windowInsets ->
-            val height = windowInsets.navigationBarHeight
+            bottomCutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val height = maxOf(windowInsets.navigationBarHeight, bottomCutoutInsets.bottom)
             bottomNavigationInset = height
             view.bottomPadding = if (isStandardBottomMode()) 0 else floatingBottomControlsBottomPadding()
             applyBottomNavigationShape(standardMode = isStandardBottomMode())
@@ -831,11 +834,28 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         searchButtonContainer.isVisible = !standardMode && !searchHidden
         val horizontalPadding = resources.getDimensionPixelSize(R.dimen.main_bottom_nav_horizontal_padding)
         val standardContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_standard_height)
-        val floatingContentHeight = resources.getDimensionPixelSize(R.dimen.main_bottom_bar_height)
+        val themedNavigation = AppAppearance.isEnabled(this@MainActivity)
+        val neumorphism = AppAppearance.isNeumorphism(this@MainActivity)
+        val floatingContentHeight = when {
+            neumorphism -> 68.dpToPx()
+            themedNavigation -> 56.dpToPx()
+            else -> resources.getDimensionPixelSize(R.dimen.main_bottom_bar_height)
+        }
+        val floatingGap = resources.getDimensionPixelSize(R.dimen.main_bottom_bar_gap)
+        val preferredSidePadding = resources.getDimensionPixelSize(R.dimen.main_bottom_controls_horizontal_padding)
+        val floatingSidePadding = if (themedNavigation) {
+            val searchWidth = if (searchHidden) 0 else floatingContentHeight + floatingGap
+            val available = resources.configuration.screenWidthDp.dpToPx() -
+                bottomCutoutInsets.left - bottomCutoutInsets.right - searchWidth - horizontalPadding * 2
+            val tabsWidth = bottomNavigationView.menu.size() * 48.dpToPx()
+            ((available - tabsWidth) / 2).coerceIn(0, preferredSidePadding)
+        } else preferredSidePadding
+        searchButtonContainer.elevation = if (themedNavigation) bottomNavigationGlass.elevation
+        else resources.getDimension(R.dimen.main_search_button_elevation)
         bottomControls.setPadding(
-            if (standardMode) 0 else resources.getDimensionPixelSize(R.dimen.main_bottom_controls_horizontal_padding),
+            (if (standardMode) 0 else floatingSidePadding) + bottomCutoutInsets.left,
             bottomControls.paddingTop,
-            if (standardMode) 0 else resources.getDimensionPixelSize(R.dimen.main_bottom_controls_horizontal_padding),
+            (if (standardMode) 0 else floatingSidePadding) + bottomCutoutInsets.right,
             if (standardMode) 0 else floatingBottomControlsBottomPadding()
         )
         bottomControls.requestLayout()
@@ -849,6 +869,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         } else {
             resources.getDimensionPixelSize(R.dimen.main_bottom_nav_icon_size)
         }
+        bottomNavigationView.applyNeumorphismItemPadding(neumorphism)
         bottomNavigationView.setPadding(
             horizontalPadding,
             0,
@@ -865,6 +886,8 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
         ConstraintSet().apply {
             clone(bottomControls)
+            constrainWidth(R.id.search_button_container, floatingContentHeight)
+            constrainHeight(R.id.search_button_container, floatingContentHeight)
             clear(R.id.bottom_navigation_glass, ConstraintSet.END)
             clear(R.id.bottom_navigation_glass, ConstraintSet.BOTTOM)
             clear(R.id.bottom_navigation_glass, ConstraintSet.TOP)
@@ -880,7 +903,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 connect(R.id.bottom_navigation_glass, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
             } else {
                 connect(R.id.bottom_navigation_glass, ConstraintSet.END, R.id.search_button_container, ConstraintSet.START)
-                setMargin(R.id.bottom_navigation_glass, ConstraintSet.END, resources.getDimensionPixelSize(R.dimen.main_bottom_bar_gap))
+                setMargin(R.id.bottom_navigation_glass, ConstraintSet.END, floatingGap)
                 connect(R.id.bottom_navigation_glass, ConstraintSet.BOTTOM, R.id.search_button_container, ConstraintSet.BOTTOM)
                 connect(R.id.bottom_navigation_glass, ConstraintSet.TOP, R.id.search_button_container, ConstraintSet.TOP)
             }
@@ -1466,6 +1489,43 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 syncSearchButtonTint()
                 return
             }
+            if (AppAppearance.isEnabled(this@MainActivity)) {
+                val palette = AppAppearance.palette(this@MainActivity)
+                val editorial = AppAppearance.isEditorial(this@MainActivity)
+                val floatingRadius = if (editorial) 18f.dpToPx() else bottomPillRadius
+                fun floatingShell(): Drawable = if (editorial) {
+                    UiCorner.opaqueRoundedStroke(palette.paper, floatingRadius, 1.dpToPx(), palette.rule)
+                } else {
+                    UiCorner.panelRounded(this@MainActivity, palette.panel, floatingRadius)
+                }
+                bottomNavigationGlassView.isVisible = false
+                searchButtonGlassView.isVisible = false
+                bottomNavigationIndicatorGlassView.isVisible = false
+                bottomNavigationWallpaper.isVisible = false
+                bottomNavigationShellOverlay.isVisible = true
+                searchButtonShellOverlay.isVisible = !standardMode
+                bottomNavigationIndicatorContainer.isVisible = true
+                bottomNavigationView.setBackgroundColor(Color.TRANSPARENT)
+                searchButton.setBackgroundColor(Color.TRANSPARENT)
+                bottomNavigationShellOverlay.background = when {
+                    !standardMode -> floatingShell()
+                    editorial -> UiCorner.opaqueRounded(palette.paper, 0f)
+                    else -> UiCorner.panelRounded(this@MainActivity, palette.panel, 12f.dpToPx())
+                }
+                searchButtonShellOverlay.background = floatingShell()
+                bottomNavigationIndicatorOverlay.background = if (editorial) {
+                    GradientDrawable().apply {
+                        cornerRadius = 12f.dpToPx()
+                        setColor(palette.field)
+                    }
+                } else UiCorner.panelInsetStrokeDrawable(this@MainActivity, palette.field, indicatorPillRadius)
+                bottomNavigationIndicatorContainer.alpha = 1f
+                bottomNavigationIndicatorContainer.scaleX = 1f
+                bottomNavigationIndicatorContainer.scaleY = 1f
+                syncSearchButtonTint()
+                updateBottomNavigationIndicator(animate = false)
+                return
+            }
             val effectMode = AppConfig.bottomBarEffectMode
             if (standardMode) {
                 bottomNavigationGlassView.visibility = android.view.View.GONE
@@ -1805,7 +1865,9 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     private fun createSideNavigationSearchDrawable(): GradientDrawable {
-        val searchSurfaceColor = if (AppConfig.isNightTheme) {
+        val searchSurfaceColor = if (AppAppearance.isEnabled(this)) {
+            AppAppearance.palette(this).field
+        } else if (AppConfig.isNightTheme) {
             AppColorUtils.withAlpha(Color.rgb(52, 52, 56), 0.42f)
         } else {
             AppColorUtils.withAlpha(Color.rgb(120, 120, 128), 0.22f)
@@ -1820,7 +1882,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     private fun createSideNavigationPanelDrawable(): GradientDrawable {
         val baseColor = bottomBackground
-        val hasWallpaper = binding.sideNavigationBackground.isVisible
+        val hasWallpaper = !AppAppearance.isEnabled(this) && binding.sideNavigationBackground.isVisible
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 0f
@@ -2283,6 +2345,9 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         observeEvent<String>(EventBus.RECREATE) {
             refreshMainThemeBackground(force = true, scheduleWarmup = false)
             recreate()
+        }
+        observeEvent<String>(EventBus.APP_APPEARANCE_CHANGED) {
+            refreshAppearanceKit()
         }
         observeEvent<Boolean>(EventBus.NAVIGATION_BAR_CHANGED) {
             if (it == AppConfig.isNightTheme) {

@@ -4,6 +4,7 @@ import android.app.Application
 import android.webkit.CookieManager
 import io.legado.app.data.entities.BookSource
 import kotlinx.coroutines.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -21,9 +22,12 @@ class SourceCookieBackupTest {
     @Test fun discoversOnlyHttpOriginsAndKeepsLoginPath() {
         val urls = SourceCookieBackup.webUrls(listOf(
             BookSource(bookSourceUrl = "https://source.invalid", loginUrl = "https://login.invalid/account/signin"),
+            BookSource(bookSourceUrl = "http://relative.invalid/books/main", loginUrl = "../account/signin"),
+            BookSource(bookSourceUrl = "https://script.invalid", loginUrl = "@js: login()"),
             BookSource(bookSourceUrl = "fixture-name", loginUrl = "@js: login()")
         ), listOf("cookie.invalid", "serialized|cookie", "file:///private"))
-        assertEquals(setOf("https://source.invalid/", "https://login.invalid/account/signin", "https://cookie.invalid/"), urls)
+        assertEquals(setOf("https://source.invalid/", "https://login.invalid/account/signin", "https://cookie.invalid/",
+            "http://relative.invalid/books/main", "http://relative.invalid/account/signin", "https://script.invalid/"), urls)
     }
 
     @Test fun webCookieRestoreNeverWidensDomainOrMakesHttpOnlyTokensVisibleToJs() {
@@ -31,6 +35,15 @@ class SourceCookieBackupTest {
         assertEquals(listOf("token=fixture==; Path=/account/; HttpOnly; Secure", "pref=dark; Path=/account/; HttpOnly; Secure"), cookies)
         assertTrue(cookies.none { it.contains("Domain=") || it.contains("Expires=") })
         assertEquals(emptyList<String>(), SourceCookieBackup.cookieAssignments("file:///private", "token=value"))
+    }
+
+    @Test fun restorePreservesCanonicalHostOnlyAndDomainCookieScopes() {
+        val url = "https://source.invalid/account/signin".toHttpUrl()
+        assertEquals("login=fixture; Path=/account; Secure", SourceCookieBackup.preserveWebCookieHostScope(
+            url, "login=fixture; domain=source.invalid; Path=/account; Secure"
+        ))
+        val domainCookie = "theme=fixture; domain=.source.invalid; Path=/account; Secure"
+        assertEquals(domainCookie, SourceCookieBackup.preserveWebCookieHostScope(url, domainCookie))
     }
 
     @Test fun generatedAssignmentsCanBeReadBackByWebViewCookieManager() {

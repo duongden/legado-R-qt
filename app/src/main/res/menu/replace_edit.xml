@@ -22,6 +22,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/menu_preview_chapters"
+        android:title="@string/reader_rule_preview_chapters"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_revert_replace"
         android:title="@string/reader_rule_revert"
         app:showAsAction="never" />

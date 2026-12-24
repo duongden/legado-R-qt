@@ -1,1 +1,0 @@
-import o from"./BookChapter-C95ivZ8f.js";import{d as r,o as i,A as t}from"./vendor-BCnaHJBO.js";import"./index-BXNDThpy.js";import"./discovery-6xBu_wlg.js";import"./loading-7civxPp4.js";const f=r({__name:"DiscoveryReader",props:{id:{}},setup(e){return(a,c)=>(i(),t(o,{key:e.id,"discovery-id":e.id},null,8,["discovery-id"]))}});export{f as default};

@@ -67,12 +67,7 @@ object TranslationLoader {
         )
     }
 
-    internal fun hasBundledDictionary(type: DictManager.DictType): Boolean =
-        appCtx.assets.list("translate/vietphrase").orEmpty().contains(type.assetName)
-
     private fun rules(custom: File?, checkActive: () -> Unit): TranslationRules {
-        checkActive()
-        if (custom == null && !hasBundledDictionary(DictManager.DictType.RULES)) return TranslationRules.EMPTY
         val text = if (custom != null) File(custom, "dictionary.txt").inputStream()
             else appCtx.assets.open("translate/vietphrase/Rule.txt")
         return text.bufferedReader(Charsets.UTF_8).use { reader ->
@@ -90,7 +85,6 @@ object TranslationLoader {
 
     private fun trie(type: DictManager.DictType, custom: File?, checkActive: () -> Unit): DoubleArrayTrie {
         checkActive()
-        if (custom == null && !hasBundledDictionary(type)) return DoubleArrayTrie()
         val file = if (custom != null) {
             val binary = File(custom, "dictionary.dat")
             if (!binary.exists()) buildCustom(custom, checkActive)
@@ -140,7 +134,5 @@ object TranslationLoader {
 
     private fun phonetic(custom: File?, checkActive: () -> Unit): Map<String, String> =
         if (custom != null) File(custom, "dictionary.txt").inputStream().use { DictManager.readEntries(it, checkActive = checkActive) }
-        else if (hasBundledDictionary(DictManager.DictType.PHIENAM))
-            appCtx.assets.open("translate/vietphrase/ChinesePhienAmWords.txt").use { DictManager.readEntries(it, checkActive = checkActive) }
-        else emptyMap()
+        else appCtx.assets.open("translate/vietphrase/ChinesePhienAmWords.txt").use { DictManager.readEntries(it, checkActive = checkActive) }
 }

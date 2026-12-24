@@ -27,8 +27,17 @@ data class BookListCardMetrics(
 fun BookshelfListRenderConfig.classicCardMetrics(compact: Boolean): BookListCardMetrics {
     return BookListCardMetrics(
         minHeight = if (compact) classicCompactMinHeight else classicMinHeight,
-        horizontalPadding = 8.dp,
-        verticalPadding = if (compact) 4.dp else 5.dp,
+        horizontalPadding = when {
+            palette.neumorphism -> 24.dp
+            palette.editorial -> 14.dp
+            else -> 8.dp
+        },
+        verticalPadding = when {
+            palette.neumorphism -> 18.dp
+            palette.editorial -> 10.dp
+            compact -> 4.dp
+            else -> 5.dp
+        },
         coverWidth = if (compact) classicCompactCoverWidth else classicCoverWidth,
         cornerRadius = 2.dp
     )
@@ -37,8 +46,17 @@ fun BookshelfListRenderConfig.classicCardMetrics(compact: Boolean): BookListCard
 fun BookshelfListRenderConfig.roundedCardMetrics(compact: Boolean): BookListCardMetrics {
     return BookListCardMetrics(
         minHeight = if (compact) roundedCompactMinHeight else roundedMinHeight,
-        horizontalPadding = if (compact) 10.dp else 12.dp,
-        verticalPadding = if (compact) 8.dp else 10.dp,
+        horizontalPadding = when {
+            palette.neumorphism -> 24.dp
+            palette.editorial -> 14.dp
+            compact -> 10.dp
+            else -> 12.dp
+        },
+        verticalPadding = when {
+            palette.neumorphism -> 18.dp
+            compact -> 8.dp
+            else -> 10.dp
+        },
         coverWidth = if (compact) cardCompactCoverWidth else cardCoverWidth,
         cornerRadius = palette.actionRadius
     )
@@ -62,13 +80,13 @@ fun BookListCardSurface(
     } else {
         renderConfig.classicCardMetrics(compact)
     }
-    val shape = RoundedCornerShape(if (rounded) palette.panelRadius else metrics.cornerRadius)
+    val cardSurface = rounded || palette.neumorphism
+    val shape = RoundedCornerShape(if (cardSurface) palette.panelRadius else metrics.cornerRadius)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
             .then(
-                if (rounded) {
+                if (cardSurface) {
                     Modifier.appSettingPanelBackground(
                         normalColor = palette.rowColor,
                         panelImage = renderConfig.panelImage,
@@ -79,6 +97,7 @@ fun BookListCardSurface(
                     Modifier
                 }
             )
+            .clip(shape)
             .heightIn(min = if (showCover) metrics.minHeight else 48.dp)
             .combinedClickable(
                 onClick = onClick,

@@ -5,6 +5,11 @@
     tools:ignore="AlwaysShowAction">
 
     <item
+        android:id="@+id/menu_bookshelf_search_group"
+        android:title="@string/bookshelf_search_current_group"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_update_toc"
         android:icon="@drawable/ic_refresh_black_24dp"
         android:title="@string/update_toc"

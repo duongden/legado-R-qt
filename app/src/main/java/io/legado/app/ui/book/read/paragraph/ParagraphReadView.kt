@@ -14,18 +14,25 @@ import android.text.style.UnderlineSpan
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.graphics.Typeface
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.style.ReplacementSpan
+import io.legado.app.help.book.ChapterHeading
+import android.text.TextUtils
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.widget.AppCompatButton
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerViewAccessibilityDelegate
@@ -34,7 +41,6 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadBook
-import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.utils.dpToPx
@@ -63,9 +69,6 @@ class ParagraphReadView @JvmOverloads constructor(
 
     var onMenu: (() -> Unit)? = null
     var onImage: ((ParagraphItem) -> Unit)? = null
-    var onPreviousChapter: (() -> Unit)? = null
-    var onNextChapter: (() -> Unit)? = null
-    var onPlayPause: (() -> Unit)? = null
     var onTopItemChanged: ((ParagraphItem) -> Unit)? = null
     var onUserScroll: (() -> Unit)? = null
 
@@ -73,10 +76,6 @@ class ParagraphReadView @JvmOverloads constructor(
     private val list = RecyclerView(context)
     private val message = TextView(context)
     private val progress = TextView(context)
-    private val controls = LinearLayout(context)
-    private val previous = AppCompatButton(context)
-    private val playPause = AppCompatButton(context)
-    private val next = AppCompatButton(context)
     private val itemAdapter = ItemAdapter()
     private var items: List<ParagraphItem> = emptyList()
     private var chapter: TextChapter? = null
@@ -84,8 +83,6 @@ class ParagraphReadView @JvmOverloads constructor(
     private val scrollState = ParagraphScrollState()
     private var pendingViewport: Viewport? = null
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var statusInset = 0
-    private var navigationInset = 0
     private var lastItemHeight = 0
 
     init {
@@ -124,23 +121,10 @@ class ParagraphReadView @JvmOverloads constructor(
         message.isVisible = false
         message.setOnClickListener { onMenu?.invoke() }
         addView(message, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        progress.gravity = Gravity.CENTER
-        progress.setPadding(8.dpToPx(), 6.dpToPx(), 8.dpToPx(), 6.dpToPx())
+        progress.gravity = Gravity.END
         // Progress remains discoverable without interrupting speech on every update.
         progress.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
         addView(progress, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        controls.orientation = HORIZONTAL
-        previous.setText(R.string.previous_chapter)
-        next.setText(R.string.next_chapter)
-        previous.setOnClickListener { onPreviousChapter?.invoke() }
-        playPause.setOnClickListener { onPlayPause?.invoke() }
-        next.setOnClickListener { onNextChapter?.invoke() }
-        listOf(previous, playPause, next).forEach {
-            it.minimumHeight = 48.dpToPx()
-            it.isAllCaps = false
-            controls.addView(it, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        }
-        addView(controls, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 // An idle layout callback (including image loading) is not manual navigation.
@@ -161,9 +145,10 @@ class ParagraphReadView @JvmOverloads constructor(
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            statusInset = if (ReadBookConfig.hideStatusBar) cutout.top else bars.top
-            navigationInset = if (ReadBookConfig.hideNavigationBar) cutout.bottom else bars.bottom
-            setPadding(cutout.left, statusInset, cutout.right, navigationInset)
+            val gestures = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures())
+            val top = maxOf(cutout.top, if (ReadBookConfig.hideStatusBar) 0 else bars.top)
+            val bottom = maxOf(cutout.bottom, gestures.bottom, if (ReadBookConfig.hideNavigationBar) 0 else bars.bottom)
+            setPadding(maxOf(cutout.left, bars.left), top, maxOf(cutout.right, bars.right), bottom)
             insets
         }
         upStyle()
@@ -184,7 +169,6 @@ class ParagraphReadView @JvmOverloads constructor(
         message.isVisible = true
         message.text = text
         progress.text = ""
-        updateControls()
     }
 
     fun setChapter(textChapter: TextChapter, itemId: String?, position: Int) {
@@ -201,7 +185,6 @@ class ParagraphReadView @JvmOverloads constructor(
         val exact = items.indexOfFirst { it.id == itemId }
         val index = if (exact >= 0) exact else findPosition(position)
         scrollToItem(index)
-        updateControls()
     }
 
     private fun findPosition(position: Int): Int {
@@ -372,16 +355,6 @@ class ParagraphReadView @JvmOverloads constructor(
         updateProgress()
     }
 
-    fun updateControls() {
-        controls.isVisible = AppConfig.paragraphReadControls
-        progress.isVisible = AppConfig.paragraphReadProgress
-        previous.isEnabled = ReadBook.durChapterIndex > 0
-        next.isEnabled = ReadBook.durChapterIndex < ReadBook.simulatedChapterSize - 1
-        playPause.setText(if (BaseReadAloudService.isPlay()) R.string.pause else R.string.paragraph_play)
-        playPause.contentDescription = playPause.text
-        updateProgress()
-    }
-
     private fun updateProgress() {
         val item = topItem ?: return
         progress.text = chapter?.let { ParagraphPosition.readProgress(it, item) }.orEmpty()
@@ -404,6 +377,10 @@ class ParagraphReadView @JvmOverloads constructor(
         upBackground()
         message.setTextColor(ReadBookConfig.textColor)
         progress.setTextColor(ReadBookConfig.textColor)
+        progress.setPadding(
+            ReadBookConfig.paddingLeft.dpToPx(), 6.dpToPx(),
+            ReadBookConfig.paddingRight.dpToPx(), 6.dpToPx()
+        )
         list.setPadding(
             ReadBookConfig.paddingLeft.dpToPx(),
             ReadBookConfig.paddingTop.dpToPx(),
@@ -411,7 +388,8 @@ class ParagraphReadView @JvmOverloads constructor(
             ReadBookConfig.paddingBottom.dpToPx()
         )
         itemAdapter.notifyDataSetChanged()
-        updateControls()
+        progress.isVisible = AppConfig.paragraphReadProgress
+        updateProgress()
         ViewCompat.requestApplyInsets(this)
     }
 
@@ -428,6 +406,18 @@ class ParagraphReadView @JvmOverloads constructor(
     }
 
     private inner class ItemHolder(val container: LinearLayout) : RecyclerView.ViewHolder(container) {
+        private fun headerLabel(size: Float) = TextView(context).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.SANS_SERIF
+            textSize = size
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val bookName = headerLabel(ReaderChapterHeader.bookSizeSp)
+        val chapterLabel = headerLabel(ReaderChapterHeader.chapterSizeSp)
+        val rule = View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         val text = TextView(context)
         val image = ImageView(context)
         var imageJob: Job? = null
@@ -436,7 +426,12 @@ class ParagraphReadView @JvmOverloads constructor(
 
         init {
             container.orientation = VERTICAL
+            container.addView(bookName, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            container.addView(chapterLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             container.addView(text, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            container.addView(rule, LayoutParams(ReaderChapterHeader.ruleWidthDp.toInt().dpToPx(), 1.dpToPx()).apply {
+                topMargin = ReaderChapterHeader.ruleGapDp.toInt().dpToPx()
+            })
             image.adjustViewBounds = true
             image.scaleType = ImageView.ScaleType.FIT_CENTER
             container.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -470,6 +465,15 @@ class ParagraphReadView @JvmOverloads constructor(
         }
     }
 
+    private object HiddenChapterPrefix : ReplacementSpan() {
+        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = 0
+
+        override fun draw(
+            canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float,
+            top: Int, y: Int, bottom: Int, paint: Paint
+        ) = Unit
+    }
+
     private inner class ItemAdapter : RecyclerView.Adapter<ItemHolder>() {
         init { setHasStableIds(true) }
 
@@ -492,17 +496,63 @@ class ParagraphReadView @JvmOverloads constructor(
             val item = items[position]
             holder.boundId = item.id
             holder.releaseImage()
+            val chapterHeader = ReadBook.book?.takeIf { position == 0 && item.isTitle && ReadBookConfig.usesAppAppearance }?.let {
+                ReaderChapterHeader.create(context, it.name)
+            }
+            val heading = chapterHeader?.let {
+                ChapterHeading.splitRenderedTitle(item.text.toString(), chapter?.title.orEmpty())
+            }
+            val bookName = chapterHeader?.bookName.orEmpty()
+            val chapterLabel = chapterHeader?.label(heading).orEmpty()
+            holder.bookName.isVisible = bookName.isNotBlank()
+            holder.chapterLabel.isVisible = chapterLabel.isNotBlank()
+            holder.chapterLabel.updateLayoutParams<LayoutParams> {
+                topMargin = if (chapterHeader != null && bookName.isNotBlank() && chapterLabel.isNotBlank()) {
+                    chapterHeader.chapterGapDp.toInt().dpToPx()
+                } else 0
+            }
+            holder.rule.isVisible = chapterHeader != null
+            chapterHeader?.let { header ->
+                val gravity = if (header.editorial) Gravity.CENTER_HORIZONTAL else Gravity.START
+                holder.rule.updateLayoutParams<LayoutParams> {
+                    this.gravity = gravity
+                    bottomMargin = header.contentGapDp.toInt().dpToPx()
+                }
+                holder.rule.setBackgroundColor(header.rule)
+                holder.bookName.gravity = gravity
+                holder.chapterLabel.gravity = gravity
+                holder.bookName.text = bookName
+                holder.bookName.setTextColor(header.muted)
+                holder.chapterLabel.text = chapterLabel
+                holder.chapterLabel.setTextColor(header.accent)
+            }
             holder.text.isVisible = !item.isImage
             holder.image.isVisible = item.isImage
+            holder.text.updateLayoutParams<LayoutParams> {
+                topMargin = if (chapterHeader != null && (bookName.isNotBlank() || chapterLabel.isNotBlank())) {
+                    chapterHeader.titleGapDp.toInt().dpToPx()
+                } else 0
+            }
+            val paragraphSpacing = if (chapterHeader != null) 0 else {
+                (ChapterProvider.contentPaintTextHeight * ReadBookConfig.pageParagraphSpacing / 10f).toInt()
+            }
             holder.container.setPadding(0, 0, 0,
-                (ChapterProvider.contentPaintTextHeight * ReadBookConfig.paragraphSpacing / 10f).toInt())
+                paragraphSpacing)
             if (!item.isImage) {
-                holder.text.setText(SpannableString(item.text), TextView.BufferType.SPANNABLE)
+                val displayText = SpannableString(item.text)
+                if (heading != null && heading.titleStart > 0) {
+                    displayText.setSpan(HiddenChapterPrefix, 0, heading.titleStart, 0)
+                    if (heading.title.isBlank()) holder.text.isVisible = false
+                }
+                holder.text.setText(displayText, TextView.BufferType.SPANNABLE)
                 holder.text.setTextColor(ReadBookConfig.textColor)
                 holder.text.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     if (item.isTitle) ChapterProvider.titlePaint.textSize else ChapterProvider.contentPaint.textSize)
                 holder.text.typeface = if (item.isTitle) ChapterProvider.titlePaint.typeface else ChapterProvider.contentPaint.typeface
-                holder.text.setLineSpacing(0f, (ReadBookConfig.lineSpacingExtra / 10f).coerceAtLeast(1f))
+                val lineSpacing = if (item.isTitle && ReadBookConfig.usesAppAppearance) {
+                    ReaderChapterHeader.titleLineHeight
+                } else (ReadBookConfig.lineSpacingExtra / 10f).coerceAtLeast(1f)
+                holder.text.setLineSpacing(0f, lineSpacing)
                 holder.text.letterSpacing = ReadBookConfig.letterSpacing
                 holder.text.gravity = if (item.isTitle && ReadBookConfig.isMiddleTitle) Gravity.CENTER else Gravity.START
                 ViewCompat.setAccessibilityHeading(holder.text, item.isTitle)

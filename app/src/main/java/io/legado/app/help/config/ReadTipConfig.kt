@@ -39,49 +39,49 @@ object ReadTipConfig {
         get() = appCtx.resources.getStringArray(R.array.tip_divider_color).toList()
 
     var tipHeaderLeft: Int
-        get() = ReadBookConfig.config.tipHeaderLeft
+        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderLeft
         set(value) {
             ReadBookConfig.config.tipHeaderLeft = value
         }
 
     var tipHeaderMiddle: Int
-        get() = ReadBookConfig.config.tipHeaderMiddle
+        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderMiddle
         set(value) {
             ReadBookConfig.config.tipHeaderMiddle = value
         }
 
     var tipHeaderRight: Int
-        get() = ReadBookConfig.config.tipHeaderRight
+        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderRight
         set(value) {
             ReadBookConfig.config.tipHeaderRight = value
         }
 
     var tipFooterLeft: Int
-        get() = ReadBookConfig.config.tipFooterLeft
+        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipFooterLeft
         set(value) {
             ReadBookConfig.config.tipFooterLeft = value
         }
 
     var tipFooterMiddle: Int
-        get() = ReadBookConfig.config.tipFooterMiddle
+        get() = if (ReadBookConfig.usesAppAppearance) page else ReadBookConfig.config.tipFooterMiddle
         set(value) {
             ReadBookConfig.config.tipFooterMiddle = value
         }
 
     var tipFooterRight: Int
-        get() = ReadBookConfig.config.tipFooterRight
+        get() = if (ReadBookConfig.usesAppAppearance) totalProgress else ReadBookConfig.config.tipFooterRight
         set(value) {
             ReadBookConfig.config.tipFooterRight = value
         }
 
     var headerMode: Int
-        get() = ReadBookConfig.config.headerMode
+        get() = if (ReadBookConfig.usesAppAppearance) HEADER_MODE_HIDE else ReadBookConfig.config.headerMode
         set(value) {
             ReadBookConfig.config.headerMode = value
         }
 
     var footerMode: Int
-        get() = ReadBookConfig.config.footerMode
+        get() = if (ReadBookConfig.usesAppAppearance) FOOTER_MODE_SHOW else ReadBookConfig.config.footerMode
         set(value) {
             ReadBookConfig.config.footerMode = value
         }

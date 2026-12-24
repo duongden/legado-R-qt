@@ -18,6 +18,7 @@
   var token = init.token, serial = 0, pending = 0, acknowledged = 0, visualRevision = 0;
   var childReady = false, disposed = false, terminal = '', lastError = '';
   var pageMap = [], fields = init.fields || {}, selectionActive = false, annotationVisible = false;
+  var pendingSelectionTurn = null;
   var queued = [], lastFragmentPage = -1, lastStateKey = '', imageMode = init.textImageMode;
   var motionState = 'settled', contentRevision = -1, childVisualRevision = -1;
   var heartbeatSequence = 0, heartbeatAcknowledged = 0;
@@ -206,6 +207,14 @@
       nativeMessage('selection', {text: String(message.text || ''), rects: message.rects || [],
         viewportWidth: message.viewportWidth, viewportHeight: message.viewportHeight}); return;
     }
+    if (message.type === 'selectionTurn') {
+      var turn = pendingSelectionTurn;
+      if (!turn || message.requestId !== turn.requestId) return;
+      pendingSelectionTurn = null;
+      var moved = selectionActive && message.pageIndex === turn.target && cached.pageIndex === turn.target;
+      nativeMessage('selectionTurn', {id: turn.id, pageIndex: moved ? turn.target : -1});
+      return;
+    }
     if (message.type === 'annotationState') {
       annotationVisible = message.visible === true;
       nativeMessage('annotationState', {visible: annotationVisible});
@@ -238,6 +247,7 @@
     setToken: function (next) {
       if (token === next) return;
       token = next; selectionActive = false; annotationVisible = false; heartbeatAcknowledged = 0;
+      pendingSelectionTurn = null;
       send('setToken', [next], true);
     },
     templateHeartbeat: function () {
@@ -283,9 +293,32 @@
       return true;
     },
     clearSelection: function () { selectionActive = false; send('clearSelection'); },
+    requestSelectionTurn: function (direction, from, id) {
+      var target = from + direction;
+      if (disposed || terminal === 'error' || !init.template ||
+          !selectionActive || pendingSelectionTurn ||
+          !Number.isSafeInteger(id) || id < 1 || from !== cached.pageIndex ||
+          (direction !== -1 && direction !== 1) || target < 0 || target >= cached.pageCount) return false;
+      // The frame serializes this with pending chrome updates. Its expected page
+      // check still rejects an extension if navigation reaches a different page.
+      pendingSelectionTurn = {id: id, target: target, requestId: send('extendSelection', [direction, from], true)};
+      return true;
+    },
     goToFragment: function (id) {
       if (!cached.ready || !pageMap.length) return false;
-      var target = fragmentPage(String(id || '').replace(/^#/, ''));
+      var identifier = String(id || '').replace(/^#/, '');
+      var target;
+      if (identifier.indexOf('__legado_search:') === 0) {
+        var match;
+        try { match = JSON.parse(identifier.substring('__legado_search:'.length)); }
+        catch (_) { return false; }
+        var result = window.__legadoEpub.locateReadAloud(match[0], match[1], match[3]);
+        if (!result.accepted) result = window.__legadoEpub.locateReadAloud(match[2], 0, match[3]);
+        if (!result.accepted) return false;
+        target = result.pageIndex;
+      } else {
+        target = fragmentPage(identifier);
+      }
       if (target < 0) return false;
       lastFragmentPage = target; return setPage(target);
     },

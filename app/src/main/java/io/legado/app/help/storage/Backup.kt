@@ -37,10 +37,8 @@ import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getFile
-import io.legado.app.utils.getSharedPreferences
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.normalizeFileName
-import io.legado.app.utils.openOutputStream
 import io.legado.app.utils.outputStream
 import io.legado.app.utils.writeToOutputStream
 import kotlinx.coroutines.Dispatchers.IO
@@ -52,14 +50,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
-import androidx.core.content.edit
 import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
 
 /**
@@ -67,7 +63,7 @@ import io.legado.app.model.VideoPlay.VIDEO_PREF_NAME
  */
 object Backup {
 
-    val backupPath: String by lazy {
+    private val backupPath: String by lazy {
         appCtx.filesDir.getFile("backup").createFolderIfNotExist().absolutePath
     }
     val zipFilePath = "${appCtx.externalFiles.absolutePath}${File.separator}tmp_backup.zip"
@@ -174,6 +170,29 @@ object Backup {
         uploadCloud: Boolean = true,
         uploadWebDavFallback: Boolean = false
     ) {
+        try {
+            writeBackup(context, path, uploadCloud, uploadWebDavFallback)
+        } finally {
+            clearBackupFiles()
+        }
+        currentCoroutineContext().ensureActive()
+        ReadBookConfig.getAllPicBgStr().map {
+            if (it.contains(File.separator)) {
+                File(it)
+            } else {
+                appCtx.externalFiles.getFile("bg", it)
+            }
+        }.let {
+            AppCloudStorage.upBgs(it.toTypedArray())
+        }
+    }
+
+    private suspend fun writeBackup(
+        context: Context,
+        path: String?,
+        uploadCloud: Boolean,
+        uploadWebDavFallback: Boolean
+    ) {
         LogUtils.d(TAG, "开始备份 path:$path")
         val aes = BackupAES()
         FileUtils.delete(backupPath)
@@ -236,51 +255,20 @@ object Backup {
         }
         exportSourceRuntime(aes)
         currentCoroutineContext().ensureActive()
-        appCtx.getSharedPreferences(backupPath, "config")?.let { sp ->
-            val edit = sp.edit()
-            appCtx.defaultSharedPreferences.all.forEach { (key, value) ->
-                if (BackupConfig.keyIsNotIgnore(key)) {
-                    when (key) {
-                        PreferKey.webDavPassword, PreferKey.s3SecretKey, PreferKey.s3SessionToken -> {
-                            edit.putString(key, aes.runCatching {
-                                encryptBase64(value.toString())
-                            }.getOrDefault(value.toString()))
-                        }
-
-                        PreferKey.s3Containers -> {
-                            edit.putString(key, S3ContainerManager.toEncryptedBackupJson(aes) ?: value.toString())
-                        }
-
-                        else -> when (value) {
-                            is Int -> edit.putInt(key, value)
-                            is Boolean -> edit.putBoolean(key, value)
-                            is Long -> edit.putLong(key, value)
-                            is Float -> edit.putFloat(key, value)
-                            is String -> edit.putString(key, value)
-                            is Set<*> -> edit.putStringSet(
-                                key,
-                                value.mapNotNull { it?.toString() }.toSet()
-                            )
-                        }
-                    }
+        val config = appCtx.defaultSharedPreferences.all
+            .filterKeys(BackupConfig::keyIsNotIgnore)
+            .mapValues { (key, value) ->
+                when (key) {
+                    PreferKey.webDavPassword, PreferKey.s3SecretKey, PreferKey.s3SessionToken ->
+                        aes.runCatching { encryptBase64(value.toString()) }.getOrDefault(value.toString())
+                    PreferKey.s3Containers ->
+                        S3ContainerManager.toEncryptedBackupJson(aes) ?: value.toString()
+                    else -> value
                 }
             }
-            edit.commit()
-        }
-        currentCoroutineContext().ensureActive()
-        appCtx.getSharedPreferences(backupPath, "videoConfig")?.let { sp ->
-            sp.edit(commit = true) {
-                appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).all.forEach { (key, value) ->
-                    when (value) {
-                        is Int -> putInt(key, value)
-                        is Boolean -> putBoolean(key, value)
-                        is Long -> putLong(key, value)
-                        is Float -> putFloat(key, value)
-                        is String -> putString(key, value)
-                    }
-                }
-            }
-        }
+        BackupPreferences.write(File(backupPath, "config.xml"), config)
+        val videoConfig = appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).all
+        BackupPreferences.write(File(backupPath, "videoConfig.xml"), videoConfig)
         currentCoroutineContext().ensureActive()
         val zipFileName = getNowZipFileName()
         val paths = arrayListOf(*backupFileNames)
@@ -290,62 +278,40 @@ object Backup {
         File(backupPath, bookCharacterAvatarsDirName).takeIf { it.exists() }?.let { paths.add(it.absolutePath) }
         File(backupPath, advancedTitlePackagesDirName).takeIf { it.exists() }?.let { paths.add(it.absolutePath) }
         File(backupPath, bubblePackagesDirName).takeIf { it.exists() }?.let { paths.add(it.absolutePath) }
+        File(backupPath, SourceRuleDataBackup.directoryName).takeIf { it.isDirectory }
+            ?.let { paths.add(it.absolutePath) }
         File(backupPath, io.legado.app.help.book.highlight.HighlightRules.BACKUP_DIR)
             .takeIf { it.exists() }?.let { paths.add(it.absolutePath) }
         File(backupPath, io.legado.app.help.reader.ReaderAssets.BACKUP_DIR)
             .takeIf { it.exists() }?.let { paths.add(it.absolutePath) }
-        FileUtils.delete(zipFilePath)
-        FileUtils.delete(zipFilePath.replace("tmp_", ""))
-        val backupFileName = if (AppConfig.onlyLatestBackup) {
-            "backup.zip"
-        } else {
-            zipFileName
-        }
-        var backupSuccess = false
-        if (ZipUtils.zipFiles(paths, zipFilePath)) {
-            when {
-                path.isNullOrBlank() -> {
-                    copyBackup(context.getExternalFilesDir(null)!!, backupFileName)
-                }
-
-                path.isContentScheme() -> {
-                    copyBackup(context, path.toUri(), backupFileName)
-                }
-
-                else -> {
-                    copyBackup(File(path), backupFileName)
-                }
-            }
-            if (uploadCloud) {
-                val cloudType = if (uploadWebDavFallback) CloudStorageType.WEBDAV else AppCloudStorage.type
-                AppLog.put("Upload cloud backup: ${cloudType.name} $zipFileName")
-                if (uploadWebDavFallback) {
-                    AppCloudStorage.backupToWebDav(zipFileName)
-                } else {
-                    AppCloudStorage.backup(zipFileName)
-                }
-                AppLog.put("Cloud backup finished: ${cloudType.name} $zipFileName")
-            }
-            backupSuccess = true
-        } else {
+        val backupFileName = if (AppConfig.onlyLatestBackup) "backup.zip" else zipFileName
+        if (!ZipUtils.zipFiles(paths, zipFilePath)) {
             throw NoStackTraceException("创建备份压缩包失败")
         }
-        if (backupSuccess) {
-            LocalConfig.lastBackup = System.currentTimeMillis()
-            LogUtils.d(TAG, "备份完成")
-        }
-        FileUtils.delete(backupPath)
-        FileUtils.delete(zipFilePath)
-        currentCoroutineContext().ensureActive()
-        ReadBookConfig.getAllPicBgStr().map {
-            if (it.contains(File.separator)) {
-                File(it)
-            } else {
-                appCtx.externalFiles.getFile("bg", it)
+        val coroutineContext = currentCoroutineContext()
+        coroutineContext.ensureActive()
+        val archive = File(zipFilePath)
+        when {
+            path.isNullOrBlank() -> publishBackupFile(
+                archive, requireNotNull(context.getExternalFilesDir(null)), backupFileName
+            ) { coroutineContext.ensureActive() }
+            path.isContentScheme() -> copyBackup(context, path.toUri(), backupFileName)
+            else -> publishBackupFile(archive, File(path), backupFileName) {
+                coroutineContext.ensureActive()
             }
-        }.let {
-            AppCloudStorage.upBgs(it.toTypedArray())
         }
+        if (uploadCloud) {
+            val cloudType = if (uploadWebDavFallback) CloudStorageType.WEBDAV else AppCloudStorage.type
+            AppLog.put("Upload cloud backup: ${cloudType.name} $zipFileName")
+            if (uploadWebDavFallback) {
+                AppCloudStorage.backupToWebDav(zipFileName)
+            } else {
+                AppCloudStorage.backup(zipFileName)
+            }
+            AppLog.put("Cloud backup finished: ${cloudType.name} $zipFileName")
+        }
+        LocalConfig.lastBackup = System.currentTimeMillis()
+        LogUtils.d(TAG, "备份完成")
     }
 
     private suspend fun exportSourceRuntime(aes: BackupAES) {
@@ -366,13 +332,26 @@ object Backup {
         } catch (_: Exception) {
             // A missing/disabled system WebView must not discard the rest of the backup.
             AppLog.put("WebView cookie backup unavailable")
-            emptyMap()
+            SourceCookieBackup.WebCookies()
         }
+        val origins = SourceWebStorageBackup.sourceOrigins(sources.map { it.second })
         val backup = SourceRuntimeBackup(
             items = sources.mapNotNull { (type, source) -> SourceRuntimeTransfer.capture(type, source, caches) },
             cookies = cookies,
             sessionCookies = sessions,
-            webCookies = webCookies
+            webCookies = webCookies.headers,
+            webCookieAttributes = webCookies.attributes,
+            webLocalStorage = SourceWebStorageBackup.capture(origins),
+            webIndexedDb = SourceWebStorageBackup.captureIndexedDb(origins),
+            ruleData = SourceRuleDataBackup.export(
+                storage = appCtx.externalFiles.getFile("ruleData"),
+                target = File(backupPath, SourceRuleDataBackup.directoryName),
+                scope = SourceRuleDataBackup.scope(
+                    appDb.bookDao.all.map { it.bookUrl },
+                    sources.filter { it.first == "rssSource" }.map { it.second.getKey() }
+                ),
+                aes = aes
+            )
         )
         // Never fall back to plaintext when writing account/session data.
         FileUtils.createFileIfNotExist(backupPath + File.separator + "sourceRuntime.json")
@@ -479,34 +458,53 @@ object Backup {
         }
     }
 
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
-    private fun copyBackup(context: Context, uri: Uri, fileName: String) {
-        val treeDoc = DocumentFile.fromTreeUri(context, uri)!!
-        treeDoc.findFile(fileName)?.delete()
-        val fileDoc = treeDoc.createFile("", fileName)
-            ?: throw NoStackTraceException("创建文件失败")
-        val outputS = fileDoc.openOutputStream()
-            ?: throw NoStackTraceException("打开OutputStream失败")
-        outputS.use {
-            FileInputStream(zipFilePath).use { inputS ->
-                inputS.copyTo(outputS)
-            }
-        }
+    private suspend fun copyBackup(context: Context, uri: Uri, fileName: String) {
+        val tree = DocumentFile.fromTreeUri(context, uri)
+            ?: throw IOException("Cannot open backup directory")
+        val previous = tree.findFile(fileName)
+        check(previous == null || previous.isFile) { "Backup destination is not a file" }
+        val resolver = context.contentResolver
+        val coroutineContext = currentCoroutineContext()
+        publishBackupDocument(
+            name = fileName,
+            previous = previous,
+            create = { name ->
+                val document = tree.createFile("application/zip", name)
+                    ?: throw IOException("Cannot create backup document")
+                check(document.uri != previous?.uri) { "Cannot create a separate backup document" }
+                document
+            },
+            write = { target, source, checkActive ->
+                copyAndVerifyBackup(
+                    source = {
+                        if (source == null) File(zipFilePath).inputStream()
+                        else resolver.openInputStream(source.uri)
+                            ?: throw IOException("Cannot read backup document")
+                    },
+                    output = { write ->
+                        val mode = if (target === previous) "wt" else "w"
+                        val stream = resolver.openOutputStream(target.uri, mode)
+                            ?: throw IOException("Cannot write backup document")
+                        stream.use(write)
+                    },
+                    stored = {
+                        resolver.openInputStream(target.uri)
+                            ?: throw IOException("Cannot verify backup document")
+                    },
+                    checkActive = checkActive
+                )
+            },
+            rename = DocumentFile::renameTo,
+            delete = { document ->
+                if (!document.delete()) AppLog.put("Cannot remove backup document: ${document.name}")
+            },
+            checkActive = { coroutineContext.ensureActive() }
+        )
     }
 
-    @Throws(Exception::class)
-    @Suppress("SameParameterValue")
-    private fun copyBackup(rootFile: File, fileName: String) {
-        FileInputStream(File(zipFilePath)).use { inputS ->
-            val file = FileUtils.createFileIfNotExist(rootFile, fileName)
-            FileOutputStream(file).use { outputS ->
-                inputS.copyTo(outputS)
-            }
-        }
-    }
+    suspend fun clearCache() = mutex.withLock { clearBackupFiles() }
 
-    fun clearCache() {
+    private fun clearBackupFiles() {
         FileUtils.delete(backupPath)
         FileUtils.delete(zipFilePath)
     }

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
 import android.os.SystemClock
 import android.text.TextPaint
 import android.view.View
@@ -15,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.legado.app.model.localBook.epubcore.archive.EpubArchive
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectChapter
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectDocumentBuilder
+import io.legado.app.model.localBook.epubcore.direct.EpubDirectLayoutMode
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectPosition
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectResourceFactory
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectSession
@@ -73,7 +75,9 @@ class EpubDirectWebResourceRenderTest {
             FONT_PATH to systemFont().readBytes(),
             SECOND_COVER_PATH to solidPng(Color.BLUE),
             SECOND_BACKGROUND_PATH to solidPng(Color.YELLOW),
-            SECOND_FONT_PATH to systemFont().readBytes()
+            SECOND_FONT_PATH to systemFont().readBytes(),
+            "OPS/Images/intrinsic.svg" to """<svg xmlns="http://www.w3.org/2000/svg" width="96" viewBox="0 0 96 24">
+                <rect width="96" height="24" fill="purple"/></svg>""".toByteArray()
         )
         val archive = MemoryArchive(entries)
         val requested = Collections.synchronizedList(arrayListOf<String>())
@@ -104,6 +108,7 @@ class EpubDirectWebResourceRenderTest {
             <div id="nestedProbe">nested import</div>
             <div id="fontProbe">MMMMMMMM</div>
             <img id="cover" src="Images/%E5%B0%81%E9%9D%A2.png" width="64" height="64">
+            <img id="svgProbe" src="Images/intrinsic.svg">
             </body></html>
         """.trimIndent()
         val chapter = EpubDirectDocumentBuilder.build(
@@ -168,6 +173,15 @@ class EpubDirectWebResourceRenderTest {
         assertEquals(diagnostic, "rgb(17, 34, 51)", state.getString("nestedColor"))
         assertTrue(diagnostic, state.getBoolean("fontLoaded"))
         assertTrue(diagnostic, state.getString("fontFamily").contains("PublisherFixture"))
+        val svg = JSONObject(requireNotNull(evaluateJavascript("chapter.xhtml", """
+            (function(){var image=document.getElementById('svgProbe'), box=image.getBoundingClientRect();
+            return JSON.stringify({ready:image.complete&&image.naturalWidth>0,
+                width:box.width,height:box.height,top:box.top,bottom:box.bottom,viewportHeight:innerHeight});})();
+        """.trimIndent())))
+        assertTrue("SVG was not visible on first render: $svg", svg.getBoolean("ready") &&
+            svg.getDouble("top") >= 0 && svg.getDouble("bottom") <= svg.getDouble("viewportHeight"))
+        assertEquals("SVG rendered at the wrong aspect ratio: $svg", 4.0,
+            svg.getDouble("width") / svg.getDouble("height"), 0.08)
 
         val expected = setOf(
             "OPS/Styles/main.css",
@@ -225,6 +239,109 @@ class EpubDirectWebResourceRenderTest {
         assertFailedHandoffRemovesSnapshot()
     }
 
+    @Test
+    fun fixedLayoutSelectionSpansPublisherDocumentsAndKeepsReadingOrder() {
+        val config = EpubCoreLayoutConfig(
+            pageWidthPx = 320,
+            pageHeightPx = 480,
+            textPaint = TextPaint().apply { textSize = 18f },
+            backgroundColor = Color.WHITE
+        )
+        val content = listOf(
+            "<p>Previous fixed page</p>",
+            "<p id='select'>Before selected passage after</p><p>Middle page ending</p>",
+            "<p>Next fixed page</p><p hidden>Invisible decoration</p>",
+            "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='80'>" +
+                "<rect width='80' height='80' fill='blue'/></svg>"
+        )
+        val chapters = content.mapIndexed { index, body ->
+            EpubDirectDocumentBuilder.build(
+                chapterIndex = index,
+                href = "fixed-$index.xhtml",
+                title = "Fixed page $index",
+                sourceHtml = "<html><head><meta name='viewport' content='width=320,height=480'>" +
+                    "</head><body>$body</body></html>",
+                config = config,
+                density = 1f,
+                layoutMode = EpubDirectLayoutMode.FIXED
+            )
+        }
+        val session = directSession(EpubDirectSession.HOST, MemoryArchive(emptyMap()),
+            mutableListOf(), chapters)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ready = CountDownLatch(1)
+        val selected = CountDownLatch(1)
+        var currentIndex = -1
+        var selectionText = ""
+        val intent = Intent(
+            ApplicationProvider.getApplicationContext(), EpubDirectWebResourceTestActivity::class.java
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        @Suppress("DEPRECATION")
+        activity = instrumentation.startActivitySync(intent) as EpubDirectWebResourceTestActivity
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            layer = EpubDirectWebLayer(activity!!).apply {
+                setListener(object : EpubDirectWebLayer.Listener {
+                    override fun onReady(position: EpubDirectPosition) {
+                        currentIndex = position.chapterIndex
+                        ready.countDown()
+                    }
+                    override fun onSelectionChanged(text: String, rects: List<RectF>) {
+                        assertTrue(rects.isNotEmpty())
+                        selectionText = text
+                        selected.countDown()
+                    }
+                })
+                bindSession(session)
+            }
+            activity!!.setContentView(layer)
+            layer!!.showChapter(chapters[1], config, initialPageIndex = 0)
+        }
+        assertTrue("fixed page did not activate", ready.await(15, TimeUnit.SECONDS))
+        evaluateJavascript("fixed-1.xhtml", """
+            (function(){
+              var node=document.getElementById('select').firstChild;
+              var range=document.createRange();
+              range.setStart(node,7);range.setEnd(node,23);
+              window.getSelection().removeAllRanges();window.getSelection().addRange(range);
+            })()
+        """.trimIndent())
+        assertTrue("initial DOM selection did not reach Android", selected.await(5, TimeUnit.SECONDS))
+        assertEquals("selected passage", selectionText)
+
+        fun extend(direction: Int, expectedIndex: Int, expectedSuccess: Boolean) {
+            val moved = CountDownLatch(1)
+            var success: Boolean? = null
+            instrumentation.runOnMainSync {
+                assertTrue(layer!!.canExtendSelection(direction))
+                layer!!.extendSelection(direction) {
+                    success = it
+                    moved.countDown()
+                }
+            }
+            assertTrue("fixed selection turn did not finish", moved.await(20, TimeUnit.SECONDS))
+            assertEquals(expectedSuccess, success)
+            assertEquals(expectedIndex, currentIndex)
+        }
+
+        extend(1, 2, true)
+        assertTrue(selectionText, selectionText.startsWith("selected passage after\nMiddle page ending\n"))
+        assertTrue(selectionText, selectionText.endsWith("Next fixed page"))
+        assertFalse(selectionText, selectionText.contains("Invisible decoration"))
+        val saved = selectionText
+        extend(1, 2, false)
+        assertEquals(saved, selectionText)
+        extend(-1, 1, true)
+        extend(-1, 0, true)
+        assertTrue(selectionText, selectionText.startsWith("Previous fixed page\n"))
+        assertTrue(selectionText, selectionText.endsWith("Next fixed page"))
+        instrumentation.runOnMainSync {
+            assertFalse(layer!!.canExtendSelection(-1))
+            layer!!.clearSelection()
+            assertFalse(layer!!.canExtendSelection(1))
+        }
+    }
+
     private fun directSession(
         host: String,
         archive: EpubArchive,
@@ -244,6 +361,7 @@ class EpubDirectWebResourceRenderTest {
             )
         },
         linkResolver = { _, _ -> null },
+        adjacentChapterResolver = { index, direction -> (index + direction).takeIf { it in chapters.indices } },
         closeAction = {}
     )
 

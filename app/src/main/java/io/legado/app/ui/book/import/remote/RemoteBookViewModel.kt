@@ -1,7 +1,9 @@
 package io.legado.app.ui.book.import.remote
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.MutableLiveData
+import io.legado.app.R
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
@@ -17,6 +19,9 @@ import io.legado.app.model.remote.RemoteBookWebDav
 import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
@@ -93,6 +98,8 @@ class RemoteBookViewModel(application: Application) : BaseViewModel(application)
     }.flowOn(Dispatchers.IO)
 
     private var remoteBookWebDav: RemoteBookWebDav? = null
+    private val stagedDownloads = mutableMapOf<Pair<Long?, String>, Uri>()
+    private var importing = false
     var isDefaultWebdav = false
 
     fun initData(onSuccess: () -> Unit) {
@@ -131,28 +138,59 @@ class RemoteBookViewModel(application: Application) : BaseViewModel(application)
         }.start()
     }
 
-    fun addToBookshelf(remoteBooks: HashSet<RemoteBook>, finally: () -> Unit) {
+    fun addToBookshelf(
+        remoteBooks: Collection<RemoteBook>,
+        protectExisting: Boolean = false,
+        finally: (Set<String>) -> Unit
+    ) {
+        if (importing) return
+        importing = true
+        val completed = mutableSetOf<String>()
         execute {
             val bookWebDav = remoteBookWebDav
                 ?: throw NoStackTraceException("没有配置webDav")
-            remoteBooks.forEach { remoteBook ->
-                val downloadBookUri = bookWebDav.downloadRemoteBook(remoteBook)
-                LocalBook.importFiles(downloadBookUri).forEach { book ->
-                    book.origin = BookType.webDavTag + CustomUrl(remoteBook.path)
-                        .putAttribute("serverID", bookWebDav.serverID)
-                        .toString()
-                    book.save()
+            val files = remoteBooks.filterNot { it.isDir }.distinctBy { it.path }
+            for (remoteBook in files) {
+                currentCoroutineContext().ensureActive()
+                val key = bookWebDav.serverID to remoteBook.path
+                try {
+                    val download = if (protectExisting) {
+                        stagedDownloads[key] ?: bookWebDav.downloadRemoteBook(remoteBook, protectExisting = true)
+                            .also { stagedDownloads[key] = it }
+                    } else {
+                        bookWebDav.downloadRemoteBook(remoteBook)
+                    }
+                    val books = LocalBook.importFiles(download, protectExisting = protectExisting)
+                    val origin = BookType.webDavTag + CustomUrl(remoteBook.path)
+                        .putAttribute("serverID", bookWebDav.serverID).toString()
+                    appDb.runInTransaction {
+                        books.forEach { book ->
+                            book.origin = origin
+                            book.save()
+                        }
+                    }
+                    stagedDownloads.remove(key)
+                    remoteBook.isOnBookShelf = true
+                    completed += remoteBook.path
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.put(context.getString(R.string.import_batch_file_failed, remoteBook.filename), e)
+                    if (e is SecurityException) permissionDenialLiveData.postValue(1)
                 }
-                remoteBook.isOnBookShelf = true
             }
+            files.size
         }.onError {
             AppLog.put("导入出错\n${it.localizedMessage}", it)
             context.toastOnUi("导入出错\n${it.localizedMessage}")
             if (it is SecurityException) {
                 permissionDenialLiveData.postValue(1)
             }
+        }.onSuccess { total ->
+            context.toastOnUi(context.getString(R.string.import_batch_summary, completed.size, total - completed.size))
         }.onFinally {
-            finally.invoke()
+            importing = false
+            finally.invoke(completed.toSet())
         }
     }
 

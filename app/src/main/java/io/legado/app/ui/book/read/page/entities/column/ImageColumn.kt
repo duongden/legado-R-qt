@@ -33,7 +33,7 @@ data class ImageColumn(
             book,
             src,
             (end - start).toInt(),
-            height.toInt()
+            height.toInt().takeIf { textLine.isImage }
         )
 
         val rectF = if (textLine.isImage) {

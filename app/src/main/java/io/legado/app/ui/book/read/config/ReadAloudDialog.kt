@@ -43,7 +43,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
             return
         }
         binding.root.applyUiBodyTypefaceDeep(requireContext().uiTypeface())
-        val palette = ReaderSheetStyle.resolve(requireContext())
+        val palette = ReaderSheetStyle.resolveReadAloud(requireContext())
         val textColor = palette.textColor
         binding.run {
             rootView.background = ReaderSheetStyle.topSheetDrawable(palette)
@@ -129,12 +129,12 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
         }
         ivTimer.setOnClickListener {
             AppConfig.ttsTimer = seekTimer.progress
-            toastOnUi("保存设定时间成功！")
+            toastOnUi(R.string.listen_timer_saved)
         }
         tvTimer.setOnClickListener {
             val times = intArrayOf(0, 5, 10, 15, 30, 60, 90, 180)
-            val timeKeys = times.map { "$it 分钟" }
-            showComposeChoiceListDialog("设定时间", timeKeys) { index ->
+            val timeKeys = times.map { getString(R.string.timer_m, it) }
+            showComposeChoiceListDialog(getString(R.string.set_timer), timeKeys) { index ->
                 times.getOrNull(index)?.let { time ->
                     ReadAloud.setTimer(requireContext(), time)
                 }
@@ -183,7 +183,7 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud) {
             binding.ivPlayPause.setImageResource(R.drawable.ic_play_24dp)
             binding.ivPlayPause.contentDescription = getString(R.string.audio_play)
         }
-        binding.ivPlayPause.setColorFilter(ReaderSheetStyle.resolve(requireContext()).textColor)
+        binding.ivPlayPause.setColorFilter(ReaderSheetStyle.resolveReadAloud(requireContext()).textColor)
     }
 
     private fun upSeekTimer() {

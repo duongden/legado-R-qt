@@ -17,6 +17,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,10 +53,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import io.legado.app.ui.widget.compose.translatedUiString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import io.legado.app.R
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.AppDialogStyle
 import io.legado.app.ui.widget.compose.ComposeDialogFragment
 import io.legado.app.ui.widget.compose.AppDialogSize
@@ -129,11 +135,16 @@ private data class BookshelfPremiumSpec(
     val sectionPadding: Dp = 10.dp,
     val sectionGap: Dp = 8.dp,
     val tileHeight: Dp = 64.dp,
-    val switchTileHeight: Dp = 46.dp,
-    val choiceHeight: Dp = 38.dp,
+    val switchTileHeight: Dp = 48.dp,
+    val choiceHeight: Dp = 48.dp,
     val popupWidth: Dp = 304.dp,
     val gridGap: Dp = 8.dp,
-    val compactGap: Dp = 6.dp
+    val compactGap: Dp = 6.dp,
+    val headingGap: Dp = 10.dp,
+    val labelGap: Dp = 2.dp,
+    val itemSidePadding: Dp = 11.dp,
+    val popupGap: Dp = 6.dp,
+    val popupPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
 )
 
 private data class BookshelfSelectItem(
@@ -186,18 +197,40 @@ class BookshelfConfigDialog : ComposeDialogFragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val style = rememberAppDialogStyle()
+                val roomy = AppAppearance.isNeumorphism(LocalContext.current)
+                val spec = remember(roomy) {
+                    if (roomy) BookshelfPremiumSpec(
+                        panelHorizontalPadding = 20.dp,
+                        panelVerticalPadding = 18.dp,
+                        sectionPadding = 14.dp,
+                        sectionGap = 16.dp,
+                        tileHeight = 72.dp,
+                        switchTileHeight = 54.dp,
+                        choiceHeight = 52.dp,
+                        popupWidth = 320.dp,
+                        gridGap = 12.dp,
+                        compactGap = 8.dp,
+                        headingGap = 14.dp,
+                        labelGap = 4.dp,
+                        itemSidePadding = 14.dp,
+                        popupGap = 12.dp,
+                        popupPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                    ) else BookshelfPremiumSpec()
+                }
                 val options = remember { buildBookshelfConfigOptions() }
                 val texts = remember { buildBookshelfConfigTexts() }
                 var values by remember { mutableStateOf(initialValues) }
                 BookshelfConfigPanel(
                     texts = texts,
                     style = style,
+                    spec = spec,
                     content = {
                         BookshelfConfigContent(
                             values = values,
                             options = options,
                             texts = texts,
                             style = style,
+                            spec = spec,
                             onValuesChange = { nextValues ->
                                 val previousValues = values
                                 values = nextValues
@@ -211,6 +244,7 @@ class BookshelfConfigDialog : ComposeDialogFragment() {
                     actions = {
                         BookshelfFooterActions(
                             style = style,
+                            actionGap = spec.headingGap,
                             cancelLabel = texts.cancelLabel,
                             applyLabel = texts.applyLabel,
                             onCancel = { dismissAllowingStateLoss() },
@@ -312,9 +346,9 @@ private fun BookshelfConfigContent(
     options: BookshelfConfigOptions,
     texts: BookshelfConfigTexts,
     style: AppDialogStyle,
+    spec: BookshelfPremiumSpec,
     onValuesChange: (BookshelfConfigValues) -> Unit
 ) {
-    val spec = BookshelfPremiumSpec()
     val selectItems = buildList {
         add(
             BookshelfSelectItem(
@@ -444,6 +478,7 @@ private fun BookshelfConfigContent(
             value = values.margin,
             range = 0..60,
             style = style,
+            spec = spec,
             onValueChange = { onValuesChange(values.copy(margin = it)) }
         )
     }
@@ -453,10 +488,10 @@ private fun BookshelfConfigContent(
 private fun BookshelfConfigPanel(
     texts: BookshelfConfigTexts,
     style: AppDialogStyle,
+    spec: BookshelfPremiumSpec,
     content: @Composable () -> Unit,
     actions: @Composable () -> Unit
 ) {
-    val spec = BookshelfPremiumSpec()
     CompositionLocalProvider(
         LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = style.bodyFontFamily)
     ) {
@@ -487,7 +522,7 @@ private fun BookshelfConfigPanel(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(spec.headingGap))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -497,7 +532,7 @@ private fun BookshelfConfigPanel(
                 ) {
                     content()
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(spec.headingGap))
                 actions()
             }
         }
@@ -628,7 +663,7 @@ private fun BookshelfSelectTile(
     )
     Surface(
         modifier = modifier
-            .height(spec.tileHeight)
+            .heightIn(min = spec.tileHeight)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(style.actionRadius),
         color = if (expanded) style.accent.copy(alpha = 0.10f) else style.surface,
@@ -637,7 +672,8 @@ private fun BookshelfSelectTile(
         shadowElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = spec.itemSidePadding, vertical = spec.compactGap),
+            horizontalArrangement = Arrangement.spacedBy(spec.labelGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -648,7 +684,7 @@ private fun BookshelfSelectTile(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(spec.labelGap))
                 Text(
                     text = translatedUiText(selected?.label.orEmpty()),
                     color = if (expanded) style.accent else style.primaryText,
@@ -685,6 +721,7 @@ private fun BookshelfChoicePopupPanel(
         label = "bookshelfChoicePopup"
     )
     val columns = 2
+    val maxPopupHeight = (LocalConfiguration.current.screenHeightDp - 32).dp.coerceIn(48.dp, spec.contentMaxHeight)
     Surface(
         modifier = Modifier
             .width(spec.popupWidth)
@@ -701,8 +738,9 @@ private fun BookshelfChoicePopupPanel(
         shadowElevation = 12.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.heightIn(max = maxPopupHeight)
+                .verticalScroll(rememberScrollState()).padding(spec.popupPadding),
+            verticalArrangement = Arrangement.spacedBy(spec.popupGap)
         ) {
             Text(
                 text = translatedUiText(item.label),
@@ -713,11 +751,10 @@ private fun BookshelfChoicePopupPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
             item.options.chunked(columns).forEach { rowOptions ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spec.popupGap)
                 ) {
                     rowOptions.forEach { option ->
                         BookshelfChoiceChip(
@@ -749,7 +786,7 @@ private fun BookshelfChoiceChip(
 ) {
     Surface(
         modifier = modifier
-            .height(spec.choiceHeight)
+            .heightIn(min = spec.choiceHeight)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(style.actionRadius),
         color = if (selected) style.accent.copy(alpha = 0.14f) else style.fieldSurface,
@@ -758,7 +795,7 @@ private fun BookshelfChoiceChip(
         shadowElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = spec.itemSidePadding, vertical = spec.compactGap),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -767,13 +804,15 @@ private fun BookshelfChoiceChip(
                 color = if (selected) style.accent else style.primaryText,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookshelfDisplaySummaryCard(
     title: String,
@@ -819,7 +858,8 @@ private fun BookshelfDisplaySummaryCard(
         shadowElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = spec.itemSidePadding, vertical = spec.headingGap),
+            horizontalArrangement = Arrangement.spacedBy(spec.compactGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -830,10 +870,11 @@ private fun BookshelfDisplaySummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
+                Spacer(modifier = Modifier.height(spec.compactGap))
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spec.compactGap),
+                    verticalArrangement = Arrangement.spacedBy(spec.compactGap)
                 ) {
                     if (activeItems.isEmpty()) {
                         BookshelfSummaryChip(
@@ -922,6 +963,7 @@ private fun BookshelfDisplayPopupPanel(
         animationSpec = tween(durationMillis = BOOKSHELF_PANEL_ANIMATION_MS),
         label = "bookshelfDisplayPopup"
     )
+    val maxPopupHeight = (LocalConfiguration.current.screenHeightDp - 32).dp.coerceIn(48.dp, spec.contentMaxHeight)
     Surface(
         modifier = Modifier
             .width(spec.popupWidth)
@@ -937,7 +979,11 @@ private fun BookshelfDisplayPopupPanel(
         tonalElevation = 0.dp,
         shadowElevation = 12.dp
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(
+            modifier = Modifier.heightIn(max = maxPopupHeight)
+                .verticalScroll(rememberScrollState()).padding(spec.popupPadding),
+            verticalArrangement = Arrangement.spacedBy(spec.popupGap)
+        ) {
             Text(
                 text = translatedUiText(title),
                 color = style.primaryText,
@@ -947,14 +993,13 @@ private fun BookshelfDisplayPopupPanel(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(8.dp))
             items.forEach { item ->
                 BookshelfDisplaySwitchRow(
                     item = item,
-                    style = style
+                    style = style,
+                    spec = spec
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -965,7 +1010,7 @@ private fun BookshelfDisplayPopupPanel(
                     onClick = onDismiss,
                     primary = true,
                     minWidth = 76.dp,
-                    minHeight = 36.dp,
+                    minHeight = 48.dp,
                     insidePadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     cornerRadius = style.actionRadius
                 )
@@ -977,15 +1022,17 @@ private fun BookshelfDisplayPopupPanel(
 @Composable
 private fun BookshelfDisplaySwitchRow(
     item: BookshelfSwitchItem,
-    style: AppDialogStyle
+    style: AppDialogStyle,
+    spec: BookshelfPremiumSpec
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(46.dp)
+            .heightIn(min = spec.switchTileHeight)
             .clip(RoundedCornerShape(style.actionRadius))
             .clickable { item.onCheckedChange(!item.checked) }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = spec.itemSidePadding, vertical = spec.compactGap),
+        horizontalArrangement = Arrangement.spacedBy(spec.compactGap),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -1045,6 +1092,7 @@ private fun BookshelfSliderRow(
     value: Int,
     range: IntRange,
     style: AppDialogStyle,
+    spec: BookshelfPremiumSpec,
     onValueChange: (Int) -> Unit
 ) {
     val palette = style.toMiuixPalette()
@@ -1057,7 +1105,8 @@ private fun BookshelfSliderRow(
         shadowElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = spec.itemSidePadding, vertical = spec.compactGap),
+            verticalArrangement = Arrangement.spacedBy(spec.gridGap)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1105,6 +1154,7 @@ private fun BookshelfSliderRow(
 @Composable
 private fun BookshelfFooterActions(
     style: AppDialogStyle,
+    actionGap: Dp,
     cancelLabel: String,
     applyLabel: String,
     onCancel: () -> Unit,
@@ -1121,16 +1171,18 @@ private fun BookshelfFooterActions(
             palette = palette,
             onClick = onCancel,
             modifier = Modifier.width(92.dp),
-            cornerRadius = style.actionRadius
+            cornerRadius = style.actionRadius,
+            minHeight = 48.dp
         )
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(actionGap))
         LegadoMiuixActionButton(
             text = translatedUiText(applyLabel),
             palette = palette,
             onClick = onApply,
             modifier = Modifier.width(108.dp),
             primary = true,
-            cornerRadius = style.actionRadius
+            cornerRadius = style.actionRadius,
+            minHeight = 48.dp
         )
     }
 }

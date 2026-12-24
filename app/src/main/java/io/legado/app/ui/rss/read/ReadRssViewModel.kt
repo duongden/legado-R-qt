@@ -12,6 +12,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppConst.imagePathKey
 import io.legado.app.data.appDb
+import io.legado.app.data.dao.RSS_SEARCH_CACHE_SORT
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.data.entities.RssSource
 import io.legado.app.data.entities.RssStar
@@ -50,24 +51,26 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
         execute {
             val origin = intent.getStringExtra("origin") ?: return@execute
             this@ReadRssViewModel.origin = origin
-            val title = intent.getStringExtra("title") ?: rssSource!!.sourceName
-            upTitleData.postValue(title)
             val link = intent.getStringExtra("link")
+            val sort = intent.getStringExtra("sort")
+            fun cachedArticle(url: String): RssArticle? =
+                if (sort == null) appDb.rssArticleDao.getByLink(origin, url)
+                else appDb.rssArticleDao.get(origin, url, sort)
             rssSource = appDb.rssSourceDao.getByKey(origin)?.also {
                 hasPreloadJs = !it.preloadJs.isNullOrBlank()
             }
+            val title = intent.getStringExtra("title") ?: rssSource?.sourceName.orEmpty()
+            upTitleData.postValue(title)
             headerMap = runScriptWithContext {
                 rssSource?.getHeaderMap() ?: emptyMap()
             }
             if (link != null) {
                 rssStar = appDb.rssStarDao.get(origin, link)
-                val sort = intent.getStringExtra("sort")
                 rssArticle = rssStar?.toRssArticle()
-                    ?: if (sort == null) {
-                        appDb.rssArticleDao.getByLink(origin, link)
-                    } else {
-                        appDb.rssArticleDao.get(origin, link, sort)
-                    }
+                    ?: cachedArticle(link)
+                    ?: if (sort == RSS_SEARCH_CACHE_SORT) {
+                        RssArticle(origin = origin, sort = sort, title = title, link = link)
+                    } else null
                 rssArticle?.let { article ->
                     if (!article.description.isNullOrBlank()) {
                         contentLiveData.postValue(article.description!!)
@@ -91,8 +94,9 @@ class ReadRssViewModel(application: Application) : BaseViewModel(application) {
                 } else if (ruleContent.isNullOrBlank() || rssSource!!.singleUrl) {
                     loadUrl(openUrl, origin)
                 } else if (openUrl != null) {
-                    val rssArticle = appDb.rssArticleDao.getByLink(origin, openUrl) ?: RssArticle(
-                        origin, title, title, link = openUrl)
+                    val rssArticle = cachedArticle(openUrl) ?: RssArticle(
+                        origin = origin, sort = sort ?: title, title = title, link = openUrl
+                    )
                     loadContent(rssArticle, ruleContent)
                 }
             }

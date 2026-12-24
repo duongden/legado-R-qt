@@ -2,6 +2,7 @@ package io.legado.app.ui.book.info.compose
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -17,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,9 +29,11 @@ import androidx.compose.ui.unit.sp
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BookInfoComponentConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
+import io.legado.app.ui.widget.compose.softReliefBackground
 import io.legado.app.ui.widget.compose.translatedText
 import io.legado.app.ui.widget.compose.translatedUiString
 import io.legado.app.ui.widget.image.CoverImageView
@@ -40,8 +45,11 @@ import io.legado.app.utils.TranslateUtils
 fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
     val palette = rememberAppManagementPalette()
     val colors = palette.settings
+    val context = LocalContext.current
+    val editorial = AppAppearance.isEditorial(context)
+    val minimal = AppAppearance.isEnabled(context)
     val baseStyle = bookInfoComposeStyle(LocalContext.current)
-    val accentOverride = BookInfoComponentConfig.loadAccent().color(AppConfig.isNightTheme)
+    val accentOverride = if (minimal) null else BookInfoComponentConfig.loadAccent().color(AppConfig.isNightTheme)
     val accent = accentOverride?.let { Color(it) } ?: colors.accent
     val onAccent = if (accentOverride == null) colors.onAccent else baseStyle.colors.actionText
     val divider = colors.primaryText.copy(alpha = 0.16f)
@@ -64,7 +72,7 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
     var more by remember { mutableStateOf(false) }
     var cloud by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(colors.page).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(colors.page).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FlatIcon(R.drawable.ic_back, translatedUiString(R.string.back), colors.primaryText, actions.onBack)
             Spacer(Modifier.weight(1f))
@@ -84,7 +92,9 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(translatedText(state.name).ifBlank { translatedUiString(R.string.book_name) },
-                        color = colors.primaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (editorial) colors.secondaryText else colors.primaryText, fontSize = if (editorial) 18.sp else 21.sp,
+                        fontFamily = if (editorial) colors.bodyFontFamily else null,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.combinedClickable(onClick = actions.onNameClick, onLongClick = actions.onNameLongClick))
                     Text(translatedText(state.author).ifBlank { translatedUiString(R.string.author) },
                         color = colors.secondaryText, fontSize = 13.sp,
@@ -94,13 +104,15 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (state.kinds + state.customTags).filter { it.isNotBlank() }.distinct().forEach { tag ->
                             Text(if (tag in state.kinds) translatedText(tag) else tag, fontSize = 11.sp,
-                                color = colors.secondaryText, modifier = Modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
+                                color = colors.secondaryText, modifier = if (minimal) Modifier else Modifier.background(accent.copy(alpha = 0.08f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
                         }
                     }
                 }
             }
-            HorizontalDivider(color = divider)
-            Text(translatedUiString(R.string.book_info_flat_quick_actions), color = colors.secondaryText, fontSize = 12.sp)
+            if (!minimal) {
+                HorizontalDivider(color = divider)
+                Text(translatedUiString(R.string.book_info_flat_quick_actions), color = colors.secondaryText, fontSize = 12.sp)
+            }
             val buttons = buildList {
                 add(FlatAction(R.drawable.ic_toc, R.string.view_toc, actions.onOpenToc))
                 add(FlatAction(R.drawable.ic_groups, R.string.group_select, actions.onChangeGroup))
@@ -140,24 +152,46 @@ fun BookInfoFlatRoute(state: BookInfoUiState, actions: BookInfoActions) {
             }
             if (state.canScheduleUpdate) FlatDetailRow(R.drawable.ic_refresh_black_24dp,
                 translatedUiString(R.string.auto_task_book_update), "", style, actions.onBookAutoTask)
-            if (state.latestChapterTitle.isNotBlank()) FlatDetailRow(R.drawable.ic_toc,
+            if (state.latestChapterTitle.isNotBlank() &&
+                (!minimal || state.latestChapterTitle.trim() != state.currentChapterTitle.trim())
+            ) FlatDetailRow(R.drawable.ic_toc,
                 translatedText(state.latestChapterTitle, TranslateUtils.Kind.TITLE), "", style, actions.onOpenToc)
             FlatDetailRow(R.drawable.ic_book_last,
                 translatedText(state.currentChapterTitle, TranslateUtils.Kind.TITLE).ifBlank { translatedUiString(R.string.view_toc) },
-                state.chapterCount.takeIf { it > 0 }?.toString().orEmpty(), style, actions.onOpenToc)
-            HorizontalDivider(color = divider)
-            BookInfoIntroContent(
-                rawIntro = translatedText(state.intro).ifBlank { translatedUiString(R.string.intro_show_null) },
-                state = state, actions = actions, style = style, webIntroExpandPages = webPages
-            )
+                state.chapterCount.takeIf { !minimal && it > 0 }?.toString().orEmpty(), style, actions.onOpenToc)
+            if (!minimal) HorizontalDivider(color = divider)
+            if (!minimal || state.intro.isNotBlank()) {
+                Box(Modifier.fillMaxWidth().padding(top = if (minimal) 10.dp else 0.dp)) {
+                    BookInfoIntroContent(
+                        rawIntro = translatedText(state.intro).ifBlank { translatedUiString(R.string.intro_show_null) },
+                        state = state, actions = actions, style = style, webIntroExpandPages = webPages
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
-        HorizontalDivider(color = divider)
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FlatFooterButton(translatedUiString(if (state.inBookshelf) R.string.continue_read else R.string.start_read),
-                accent, onAccent, Modifier.weight(1.25f), actions.onRead)
-            FlatFooterButton(translatedUiString(if (state.inBookshelf) R.string.remove_from_bookshelf else R.string.add_to_bookshelf),
-                accent.copy(alpha = 0.12f), colors.primaryText, Modifier.weight(1f), actions.onShelf)
+        if (!minimal) HorizontalDivider(color = divider)
+        Row(
+            Modifier.fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures).only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FlatFooterButton(
+                text = translatedUiString(if (state.inBookshelf) R.string.continue_read else R.string.start_read),
+                primary = true,
+                style = style,
+                modifier = Modifier.weight(1.25f),
+                onClick = actions.onRead
+            )
+            FlatFooterButton(
+                text = translatedUiString(if (state.inBookshelf) R.string.remove_from_bookshelf else R.string.add_to_bookshelf),
+                primary = false,
+                style = style,
+                modifier = Modifier.weight(1f),
+                onClick = actions.onShelf
+            )
         }
     }
     if (more) BookInfoMoreActionSheet(state, style, actions,
@@ -186,9 +220,35 @@ private fun FlatDetailRow(icon: Int, title: String, value: String, style: BookIn
 }
 
 @Composable
-private fun FlatFooterButton(text: String, background: Color, foreground: Color, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(background).clickable(onClick = onClick).padding(12.dp),
-        contentAlignment = Alignment.Center) {
-        Text(text, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+private fun FlatFooterButton(
+    text: String,
+    primary: Boolean,
+    style: BookInfoComposeStyle,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val neumorphism = AppAppearance.isNeumorphism(LocalContext.current)
+    val radius = style.metrics.actionRadius
+    val shape = RoundedCornerShape(radius)
+    val colors = style.colors
+    val background = when {
+        primary -> colors.accent
+        neumorphism -> colors.surface
+        else -> colors.accentContainer
+    }
+    val surface = when {
+        neumorphism -> Modifier.softReliefBackground(background.toArgb(), with(LocalDensity.current) { radius.toPx() })
+        primary -> Modifier.background(background, shape)
+        else -> Modifier.background(background, shape).border(1.dp, colors.accent.copy(alpha = 0.48f), shape)
+    }
+    Box(
+        modifier.heightIn(min = if (neumorphism) 60.dp else 56.dp)
+            .then(surface).clip(shape).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text, color = if (primary) colors.actionText else colors.accent, fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
     }
 }

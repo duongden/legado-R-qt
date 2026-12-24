@@ -150,6 +150,7 @@
             <button v-if="bookmark" type="button" @click="writeBookmark(null)">{{ t('Xóa dấu trang') }}</button>
           </template>
         </section>
+        <div ref="leadingEdge" class="chapter-edge" aria-hidden="true"></div>
         <div
           v-for="data in chapterData"
           :key="data.index"
@@ -174,7 +175,7 @@
           <p role="alert">{{ previewError }}</p>
           <button type="button" class="tool-icon" @click="retryPreview">{{ t('Thử lại') }}</button>
         </div>
-        <div class="loading" ref="loading"></div>
+        <div ref="trailingEdge" class="chapter-edge" aria-hidden="true"></div>
         <div class="bottom-bar" ref="bottom"></div>
       </div>
     </div>
@@ -202,7 +203,7 @@ import { resolvedTheme } from '@/config/appearance'
 import { preloadChapters, cancelTransfer, downloadSettings } from '@/api/bookTransfer'
 import { isNullOrBlank } from '@/utils/utils'
 
-const content = ref()
+const content = ref<HTMLElement>()
 // loading spinner
 const { isLoading, loadingWrapper, showLoading, closeLoading } = useLoading(content, t('Đang tải thông tin'))
 const store = useBookStore()
@@ -259,31 +260,22 @@ watch(
   { deep: 1 },
 )
 
-// 无限滚动
 const infiniteLoading = computed(() => resolvedTheme.value !== 'eink' && store.config.infiniteLoading)
-let scrollObserver: IntersectionObserver | null
-const loading = ref()
-watchEffect(() => {
+let scrollObserver: IntersectionObserver | undefined
+const restoringPosition = ref(true)
+const leadingEdge = ref<HTMLElement>()
+const trailingEdge = ref<HTMLElement>()
+function observeChapterEdges() {
+  scrollObserver?.disconnect()
   if (!infiniteLoading.value) {
-    scrollObserver?.disconnect()
-  } else {
-    scrollObserver?.observe(loading.value)
+    cancelAdjacentRequests()
+    return
   }
-})
-const loadMore = () => {
-  const index = chapterData.value[chapterData.value.length - 1]?.index
-  if (index !== undefined && catalog.value.length - 1 > index) {
-    getContent(index + 1, false)
-  }
+  if (!showContent.value || restoringPosition.value) return
+  if (leadingEdge.value) scrollObserver?.observe(leadingEdge.value)
+  if (trailingEdge.value) scrollObserver?.observe(trailingEdge.value)
 }
-// IntersectionObserver回调 底部加载
-const onReachBottom = (entries: IntersectionObserverEntry[]) => {
-  if (isLoading.value) return
-  for (const { isIntersecting } of entries) {
-    if (!isIntersecting) return
-    loadMore()
-  }
-}
+watch([infiniteLoading, showContent, restoringPosition], observeChapterEdges, { flush: 'post' })
 
 // 字体
 const fontFamily = computed(() => {
@@ -393,6 +385,83 @@ const leaveReader = () => {
 const chapterData = ref<{ index: number; content: string[]; title: string }[]>(
   [],
 )
+const adjacentRequests = new Map<number, AbortController>()
+let anchorCorrections = 0
+
+function captureReadingAnchor() {
+  const readingLine = 24
+  const nodes = content.value?.querySelectorAll<HTMLElement>('[data-reader-chapter] [data-chapterpos]')
+  for (const node of nodes ?? []) {
+    const rect = node.getBoundingClientRect()
+    if (rect.bottom > readingLine && rect.top < window.innerHeight) {
+      const fraction = rect.top < readingLine ? (readingLine - rect.top) / rect.height : 0
+      return { node, fraction, viewportY: rect.top + fraction * rect.height }
+    }
+  }
+}
+
+async function restoreReadingAnchor(anchor: ReturnType<typeof captureReadingAnchor>) {
+  if (!anchor) return
+  anchorCorrections++
+  await nextTick()
+  if (anchor.node.isConnected) {
+    const rect = anchor.node.getBoundingClientRect()
+    window.scrollBy({ top: rect.top + anchor.fraction * rect.height - anchor.viewportY, behavior: 'instant' })
+  }
+  // The progress observer runs after layout. Ignore its transient results during the correction.
+  requestAnimationFrame(() => requestAnimationFrame(() => { anchorCorrections-- }))
+}
+
+watch(
+  [fontSize, fontFamily, readWidth, () => store.config.spacing],
+  () => { if (showContent.value && !restoringPosition.value) void restoreReadingAnchor(captureReadingAnchor()) },
+  { deep: true },
+)
+
+function cancelAdjacentRequests() {
+  for (const controller of adjacentRequests.values()) controller.abort()
+  adjacentRequests.clear()
+}
+
+async function loadAdjacentChapter(direction: -1 | 1) {
+  const edge = direction < 0 ? chapterData.value[0] : chapterData.value.at(-1)
+  if (!edge || !infiniteLoading.value || !showContent.value || isLoading.value) return
+  const index = edge.index + direction
+  const item = catalog.value[index]
+  if (!item || adjacentRequests.has(index)) return
+  const controller = new AbortController()
+  adjacentRequests.set(index, controller)
+  try {
+    let title = item.title
+    let text: string
+    if (discoveryId) {
+      const result = await getExploreBookContent(discoveryId, item.url, controller.signal)
+      title = result.title
+      text = result.content
+    } else {
+      const response = await API.getBookContent(store.readingBook.bookUrl, item.index, controller.signal)
+      if (!response.data.isSuccess) throw new Error(response.data.errorMsg)
+      text = response.data.data
+    }
+    if (controller.signal.aborted || !translationViewAlive || !infiniteLoading.value ||
+        translationViewEpoch !== translationEpoch.value) return
+    const data = { index, title, content: text.split(/\n+/) }
+    if (direction < 0) {
+      const anchor = captureReadingAnchor()
+      chapterData.value.unshift(data)
+      await restoreReadingAnchor(anchor)
+    } else {
+      chapterData.value.push(data)
+    }
+  } catch {
+    if (!controller.signal.aborted && translationViewAlive && infiniteLoading.value &&
+        translationViewEpoch === translationEpoch.value) {
+      ElMessage.error(t('Không tải được nội dung chương'))
+    }
+  } finally {
+    if (adjacentRequests.get(index) === controller) adjacentRequests.delete(index)
+  }
+}
 const readerToolsOpen = ref(false)
 const readerQuery = ref('')
 const readerHitIndex = ref(0)
@@ -482,29 +551,22 @@ function openBookmark() {
 }
 const noPoint = ref(true)
 let contentRequest = 0
-let restoringPosition = true
 let restoreTimer: ReturnType<typeof setTimeout> | undefined
-const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist = true) => {
+const getContent = (index: number, chapterPos = 0, persist = true) => {
   if (!catalog.value[index]) return
+  cancelAdjacentRequests()
   if (discoveryId) {
-    void readPreviewChapter(discoveryId, index, reloadChapter)
+    void readPreviewChapter(discoveryId, index)
     return
   }
-  const request = reloadChapter ? ++contentRequest : contentRequest
-  if (reloadChapter) {
-    restoringPosition = true
-    clearTimeout(restoreTimer)
-    noPoint.value = true
-  }
-  if (reloadChapter) {
-    //展示进度条
-    setShowContent(false)
-    //强制滚回顶层
-    jump(top.value, { duration: 0 })
-    //从目录，按钮切换章节时保存进度 预加载时不保存
-    saveReadingBookProgressToBrowser(index, chapterPos)
-    chapterData.value = []
-  }
+  const request = ++contentRequest
+  restoringPosition.value = true
+  clearTimeout(restoreTimer)
+  noPoint.value = true
+  setShowContent(false)
+  jump(top.value, { duration: 0 })
+  saveReadingBookProgressToBrowser(index, chapterPos)
+  chapterData.value = []
   const bookUrl = store.readingBook.bookUrl
   const { title, index: chapterIndex } = catalog.value[index]
 
@@ -524,10 +586,10 @@ const getContent = (index: number, reloadChapter = true, chapterPos = 0, persist
         store.setContentLoading(true)
         noPoint.value = false
         setShowContent(true)
-        if (res.data.isSuccess && reloadChapter) {
+        if (res.data.isSuccess) {
           void prefetch(index)
           toChapterPos(chapterPos)
-          restoreTimer = setTimeout(() => { restoringPosition = false }, 250)
+          restoreTimer = setTimeout(() => { restoringPosition.value = false }, 250)
           if (persist) {
             store.markReadProgress()
             void store.saveBookProgress()
@@ -560,18 +622,18 @@ function abortPreview() {
   previewRequest?.abort()
   previewRequest = undefined
 }
-async function requestPreview<T>(load: (signal: AbortSignal) => Promise<T>, reportError = true) {
+async function requestPreview<T>(load: (signal: AbortSignal) => Promise<T>) {
   abortPreview()
   const controller = new AbortController()
   previewRequest = controller
-  if (reportError) previewError.value = ''
+  previewError.value = ''
   let result: T | undefined
   showLoading()
   try {
     const data = await load(controller.signal)
     if (!controller.signal.aborted) result = data
   } catch (error) {
-    if (!controller.signal.aborted && reportError) {
+    if (!controller.signal.aborted) {
       previewError.value = error instanceof Error && error.name !== 'AxiosError'
         ? error.message : t('Không tải được truyện')
     }
@@ -593,20 +655,18 @@ async function loadPreviewCatalog(id: string) {
   if (chapters.length) getContent(0)
   else previewError.value = t('Không có chương')
 }
-async function readPreviewChapter(id: string, index: number, reload: boolean) {
-  if (!reload && (previewError.value || previewRequest)) return
+async function readPreviewChapter(id: string, index: number) {
   const { url: chapterId } = catalog.value[index]
-  if (reload) {
-    chapterIndex.value = index
-    setShowContent(false)
-    chapterData.value = []
-    jump(top.value, { duration: 0 })
-  }
-  const result = await requestPreview(signal => getExploreBookContent(id, chapterId, signal), reload)
-  if (!result || !translationViewAlive || (reload && chapterIndex.value !== index)) return
+  chapterIndex.value = index
+  setShowContent(false)
+  chapterData.value = []
+  jump(top.value, { duration: 0 })
+  const result = await requestPreview(signal => getExploreBookContent(id, chapterId, signal))
+  if (!result || !translationViewAlive || chapterIndex.value !== index) return
   chapterData.value.push({ index, title: result.title, content: result.content.split(/\n+/) })
   setShowContent(true)
   noPoint.value = false
+  restoringPosition.value = false
 }
 function retryPreview() {
   if (!discoveryId) return
@@ -645,12 +705,13 @@ const saveBookProgressSoon = useDebounceFn(
 )
 
 const onReadedLengthChange = (index: number, pos: number) => {
+  if (anchorCorrections) return
   if (discoveryId) {
     if (showContent.value && !previewRequest) chapterIndex.value = index
     return
   }
   if (!translationViewAlive || translationViewEpoch !== translationEpoch.value ||
-      restoringPosition || document.visibilityState === 'hidden') return
+      restoringPosition.value || document.visibilityState === 'hidden') return
   saveReadingBookProgressToBrowser(index, pos)
   store.markReadProgress()
   void saveBookProgressSoon()
@@ -698,7 +759,7 @@ const onPageHide = () => { void store.saveBookProgress(true) }
 let progressTimer: ReturnType<typeof setInterval> | undefined
 watch(() => store.remoteProgressEpoch, () => {
   if (discoveryId || !translationViewAlive) return
-  getContent(store.readingBook.chapterIndex, true, store.readingBook.chapterPos, false)
+  getContent(store.readingBook.chapterIndex, store.readingBook.chapterPos, false)
 })
 // 定时同步
 
@@ -804,8 +865,12 @@ function setupReaderControls(resize = true) {
   }
   window.addEventListener('keyup', handleKeyPress)
   window.addEventListener('keydown', ignoreKeyPress)
-  scrollObserver = new IntersectionObserver(onReachBottom, { rootMargin: '-100% 0% 20% 0%' })
-  if (infiniteLoading.value) scrollObserver.observe(loading.value)
+  scrollObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) void loadAdjacentChapter(entry.target === leadingEdge.value ? -1 : 1)
+    }
+  }, { rootMargin: '0px 0px 20% 0px' })
+  observeChapterEdges()
 }
 
 onMounted(async () => {
@@ -844,7 +909,7 @@ onMounted(async () => {
     store.loadWebCatalog(book).then(async chapters => {
       if (!translationViewAlive || translationViewEpoch !== translationEpoch.value) return
       store.setReadingBook(book)
-      if (isRelay) getContent(chapterIndex, true, chapterPos, false)
+      if (isRelay) getContent(chapterIndex, chapterPos, false)
       else {
         try { await store.startProgressSync() } catch { /* Retry through the status button. */ }
       }
@@ -865,6 +930,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   translationViewAlive = false
+  cancelAdjacentRequests()
   clearInterval(progressTimer)
   clearTimeout(restoreTimer)
   window.removeEventListener('pagehide', onPageHide)
@@ -879,7 +945,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
   readSettingsVisible.value = false
   scrollObserver?.disconnect()
-  scrollObserver = null
+  scrollObserver = undefined
 })
 
 const addToBookShelfConfirm = async () => {
@@ -931,7 +997,8 @@ onBeforeRouteLeave(async () => {
 :global(.reader-catalog-sheet) { border-radius:var(--radius-card) var(--radius-card) 0 0; background:var(--surface); }
 :global(.reader-catalog-sheet .el-drawer__body) { padding:0 0 env(safe-area-inset-bottom); overflow:hidden; display:flex; flex-direction:column; }
 .chapter { padding:0 65px; margin:0 auto; min-height:100vh; border-inline:1px solid var(--line); }
-.content { line-height:1.8; }
+.content { line-height:1.8; overflow-anchor:none; }
+.chapter-edge { height:1px; }
 .reader-tools-panel { position:sticky; top:58px; z-index:90; display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px; margin-bottom:20px; background:var(--surface); color:var(--ink); border:var(--border-ui); border-radius:var(--radius-control); }
 .reader-tools-panel label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .reader-tools-panel input,.reader-tools-panel button { max-width:100%; padding:5px; font:inherit; color:var(--ink); background:var(--page); border:var(--border-ui); border-radius:var(--radius-control); }

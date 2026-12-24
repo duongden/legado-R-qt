@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_extend_selection_previous">Chọn sang trang trước</string>
+    <string name="reader_extend_selection_next">Chọn sang trang sau</string>
+    <string name="reader_extend_selection_unavailable">Trang này không có văn bản để chọn.</string>
+    <string name="cache_batch_chapter_missing">%1$s · Chương %2$d bị thiếu trong mục lục.</string>
+    <string name="cache_batch_chapter_duplicate">%1$s · Chương %2$d trùng định danh cache với chương khác.</string>
+    <string name="app_appearance_preview">Xem trước ngày và đêm</string>
+    <string name="app_appearance_preview_title">Buổi sáng bên sông</string>
+    <string name="app_appearance_preview_text">Những con thuyền đầu tiên đã rời bến. Nắng chậm rãi trải trên mặt nước.</string>
+    <string name="import_batch_more">… và %d mục khác</string>
+    <string name="import_batch_summary">Đã nhập %1$d, thất bại %2$d.</string>
+    <string name="import_batch_file_failed">Không nhập được %s.</string>
+    <string name="import_batch_existing_file">Đã có tệp khác mang tên %s.</string>
+    <string name="reader_rule_preview_chapters">So sánh các chương lân cận</string>
+    <string name="reader_rule_preview_no_chapters">Các chương lân cận chưa có nội dung để xem trước.</string>
+    <string name="reader_rule_preview_unchanged">Đoạn trích không thay đổi.</string>
+    <string name="reader_rule_saved">Đã lưu quy tắc</string>
+    <string name="reader_rule_undo_save">Hoàn tác</string>
+    <string name="reader_rule_undo_stale">Quy tắc đã được sửa tiếp. Hãy chỉnh bản hiện tại để khôi phục.</string>
+    <string name="reader_comment_total">Tổng bình luận: %s</string>
+    <string name="reader_comment_hot">Bình luận nổi bật: %s</string>
+    <string name="tts_http_stream_connection_failed">Máy chủ đọc thành tiếng chưa trả về âm thanh có thể phát.</string>
+</resources>

@@ -4,13 +4,16 @@ import androidx.room.*
 import io.legado.app.data.entities.RssArticle
 import kotlinx.coroutines.flow.Flow
 
+internal const val RSS_SEARCH_CACHE_SORT = "\nlegado:rss-search"
+
 @Dao
 interface RssArticleDao {
 
     @Query("select * from rssArticles where origin = :origin and link = :link and sort = :sort")
     fun get(origin: String, link: String, sort: String): RssArticle?
 
-    @Query("select * from rssArticles where origin = :origin and link = :link")
+    @Query("select * from rssArticles where origin = :origin and link = :link " +
+        "order by sort = '$RSS_SEARCH_CACHE_SORT' limit 1")
     fun getByLink(origin: String, link: String): RssArticle?
 
     @Query(
@@ -24,6 +27,17 @@ interface RssArticleDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insert(vararg rssArticle: RssArticle)
+
+    @Transaction
+    fun cacheOpenedSearchArticle(item: RssArticle): RssArticle {
+        val cached = get(item.origin, item.link, RSS_SEARCH_CACHE_SORT)
+        if (cached != null && cached.title == item.title && cached.pubDate == item.pubDate &&
+            cached.image == item.image && cached.content == item.content && cached.type == item.type &&
+            (item.description.isNullOrBlank() || cached.description == item.description) &&
+            cached.variableMap.entries.containsAll(item.variableMap.entries)
+        ) return cached
+        return item.copy(sort = RSS_SEARCH_CACHE_SORT).also { insert(it) }
+    }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun append(vararg rssArticle: RssArticle)
@@ -39,5 +53,8 @@ interface RssArticleDao {
 
     @Query("delete from rssArticles where origin = :origin")
     fun delete(origin: String)
+
+    @Query("delete from rssArticles where origin = :origin and sort = '$RSS_SEARCH_CACHE_SORT'")
+    fun deleteSearchCache(origin: String)
 
 }

@@ -1,10 +1,17 @@
 package io.legado.app.help.webView
 
+import android.view.View
 import android.webkit.WebView
+import android.widget.TextView
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentDialog
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import io.legado.app.R
 import io.legado.app.constant.BookType
+import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.webView.WebViewLifecycleTestSupport.Heartbeat
@@ -14,7 +21,13 @@ import io.legado.app.help.webView.WebViewLifecycleTestSupport.findWebView
 import io.legado.app.help.webView.WebViewLifecycleTestSupport.main
 import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.ui.widget.dialog.BottomWebViewDialog
+import io.legado.app.ui.widget.dialog.CommentWebViewSession
+import io.legado.app.utils.TranslateUtils
+import io.legado.app.utils.defaultSharedPreferences
+import kotlinx.coroutines.runBlocking
+import org.json.JSONTokener
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,6 +39,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
@@ -89,6 +103,39 @@ class BottomWebViewDialogLifecycleTest {
     }
 
     @Test
+    fun predictiveBackPreviewsDismissalAndRestoresAContractedSheetOnCancel() {
+        val probe = Heartbeat()
+        val (dialog, webView) = openDialog(probe = probe)
+        advancing(probe, "predictive back fixture")
+        val windowDialog = dialog.requireDialog() as ComponentDialog
+        val sheet = windowDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)!!
+        val behavior = BottomSheetBehavior.from(sheet)
+        val dispatcher = windowDialog.onBackPressedDispatcher
+        val start = BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT)
+        val progress = BackEventCompat(100f, 0f, .65f, BackEventCompat.EDGE_LEFT)
+        awaitMain("sheet was not laid out") { sheet.width > 0 && sheet.height > 0 }
+        main {
+            webView.clearHistory()
+            behavior.isHideable = true
+            dispatcher.dispatchOnBackStarted(start)
+            dispatcher.dispatchOnBackProgressed(progress)
+            assertTrue("The sheet should shrink during the back preview", sheet.scaleX < 1f)
+            dispatcher.dispatchOnBackCancelled()
+        }
+        awaitMain("Cancelling the gesture did not restore the sheet") {
+            sheet.scaleX == 1f && windowDialog.isShowing
+        }
+        main {
+            behavior.isHideable = false
+            dispatcher.dispatchOnBackStarted(start)
+            dispatcher.dispatchOnBackProgressed(progress)
+            assertEquals(1f, sheet.scaleX, .0001f)
+            dispatcher.onBackPressed()
+        }
+        awaitMain("Back did not close the non-hideable sheet") { !windowDialog.isShowing }
+    }
+
+    @Test
     fun recreatedDialogViewAcquiresAUsableLeaseWithoutAnotherFragmentAttach() {
         val originalProbe = Heartbeat()
         val (dialog, oldWebView) = openDialog(probe = originalProbe)
@@ -125,6 +172,109 @@ class BottomWebViewDialogLifecycleTest {
             advancing(currentProbe, "replacement dialog after old response")
             advancing(currentProbe, "replacement dialog remains current")
         }
+    }
+
+    @Test
+    fun commentTranslationFollowsTheToggleAndTranslatesNewContentInBothBrowsers() {
+        val prefs = host.defaultSharedPreferences
+        val oldLanguage = prefs.getString(PreferKey.language, null)
+        val hadTranslation = prefs.contains(TranslateUtils.ENABLE_KEY)
+        val oldTranslation = prefs.getBoolean(TranslateUtils.ENABLE_KEY, true)
+        val commentSession = CommentWebViewSession()
+        fun setTranslation(enabled: Boolean) {
+            main { prefs.edit().putBoolean(TranslateUtils.ENABLE_KEY, enabled).commit() }
+            runBlocking { TranslateUtils.notifyChanged() }
+        }
+        try {
+            main { prefs.edit().putString(PreferKey.language, "vi").commit() }
+            for (session in listOf(null, commentSession)) {
+                setTranslation(false)
+                lateinit var dialog: BottomWebViewDialog
+                lateinit var webView: WebView
+                val probe = Heartbeat()
+                val html = WebViewLifecycleTestSupport.html.replace(
+                    "<p>Visible WebView lifecycle fixture</p>",
+                    """
+                        <p id="comment">登录出错</p>
+                        <input id="draft" value="保留草稿">
+                        <a id="link" href="/comment?id=98">98</a>
+                    """.trimIndent()
+                )
+                main {
+                    if (session == null) {
+                        SourceLoginJsExtensions(host, source, BookType.text, translateBrowserContent = true)
+                            .showBrowser(WebViewLifecycleTestSupport.URL, html, config = """{"commentHot":2}""")
+                    } else {
+                        BottomWebViewDialog(
+                            source.bookSourceUrl, BookType.text, WebViewLifecycleTestSupport.URL, html,
+                            config = """{"commentTotal":0}""",
+                            webViewSession = session, translateContent = true
+                        ).show(host.supportFragmentManager, null)
+                    }
+                    host.supportFragmentManager.executePendingTransactions()
+                    dialog = host.supportFragmentManager.fragments.filterIsInstance<BottomWebViewDialog>().single()
+                    webView = checkNotNull(findWebView(dialog.view))
+                    webView.addJavascriptInterface(probe, WebViewLifecycleTestSupport.BRIDGE)
+                }
+                advancing(probe, if (session == null) "source comment browser" else "pooled comment browser")
+                awaitMain("only the source-supplied count should appear") {
+                    val header = dialog.requireView().findViewById<TextView>(R.id.comment_counts)
+                    val expected = if (session == null) dialog.getString(R.string.reader_comment_hot, "2")
+                    else dialog.getString(R.string.reader_comment_total, "0")
+                    header.visibility == View.VISIBLE && header.text.toString() == expected
+                }
+                val comment = "document.getElementById('comment')?.textContent"
+                assertEquals("登录出错", evaluate(webView, comment))
+                setTranslation(true)
+                WebViewLifecycleTestSupport.await("Visible comment was not translated", 25_000) {
+                    evaluate(webView, comment) == "Lỗi đăng nhập"
+                }
+                evaluate(webView, """
+                    (function() {
+                        var reply = document.createElement('p');
+                        reply.id = 'reply';
+                        reply.textContent = '未找到书源';
+                        document.body.appendChild(reply);
+                    })();
+                """.trimIndent())
+                WebViewLifecycleTestSupport.await("Newly loaded reply was not translated") {
+                    evaluate(webView, "document.getElementById('reply')?.textContent") == "Không tìm thấy nguồn sách"
+                }
+                assertEquals("保留草稿", evaluate(webView, "document.getElementById('draft').value"))
+                assertEquals("/comment?id=98", evaluate(webView, "document.getElementById('link').getAttribute('href')"))
+                setTranslation(false)
+                WebViewLifecycleTestSupport.await("Disabling translation did not restore the original") {
+                    evaluate(webView, comment) == "登录出错" &&
+                        evaluate(webView, "document.getElementById('reply')?.textContent") == "未找到书源"
+                }
+                dismissAndReset(dialog, webView)
+            }
+        } finally {
+            main {
+                host.supportFragmentManager.fragments.filterIsInstance<BottomWebViewDialog>().forEach {
+                    it.dismissAllowingStateLoss()
+                }
+                host.supportFragmentManager.executePendingTransactions()
+                commentSession.destroy()
+                prefs.edit().putString(PreferKey.language, oldLanguage).apply {
+                    if (hadTranslation) putBoolean(TranslateUtils.ENABLE_KEY, oldTranslation)
+                    else remove(TranslateUtils.ENABLE_KEY)
+                }.commit()
+            }
+        }
+    }
+
+    private fun evaluate(webView: WebView, js: String): String? {
+        val result = AtomicReference<String>()
+        val done = CountDownLatch(1)
+        main {
+            webView.evaluateJavascript(js) {
+                result.set(it)
+                done.countDown()
+            }
+        }
+        assertTrue("WebView did not return a result", done.await(10, TimeUnit.SECONDS))
+        return JSONTokener(result.get() ?: "null").nextValue() as? String
     }
 
     private fun openDialog(

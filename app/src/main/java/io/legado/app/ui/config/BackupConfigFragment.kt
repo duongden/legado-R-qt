@@ -36,6 +36,7 @@ import io.legado.app.ui.config.compose.SettingPageSpec
 import io.legado.app.ui.config.compose.SettingSectionSpec
 import io.legado.app.ui.config.compose.SettingSwitchSpec
 import io.legado.app.ui.file.HandleFileContract
+import io.legado.app.ui.widget.compose.showComposeActionListDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
 import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
 import io.legado.app.ui.widget.compose.showComposeConfirmDialog
@@ -281,8 +282,8 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
                         SettingActionSpec(
                             key = KEY_WEB_DAV_RESTORE,
                             title = uiString(R.string.restore),
-                            summary = uiString(R.string.restore_summary),
-                            onClick = { restore() },
+                            summary = uiString(R.string.choose_restore_location),
+                            onClick = { chooseRestoreLocation() },
                             onLongClick = { restoreFromLocal() }
                         ),
                         SettingActionSpec(
@@ -487,16 +488,17 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
      * 备份忽略设置
      */
     private fun backupIgnore() {
-        val checkedIndices = BackupConfig.ignoreKeys.indices
-            .filter { BackupConfig.ignoreConfig[BackupConfig.ignoreKeys[it]] ?: false }
+        val options = BackupConfig.ignoreOptions
+        val checkedIndices = options.indices
+            .filter { BackupConfig.ignoreConfig[options[it].first] == true }
             .toSet()
         showComposeMultiChoiceDialog(
             title = uiString(R.string.restore_ignore),
-            labels = BackupConfig.ignoreTitle.toList(),
+            labels = options.map { uiString(it.second) },
             checkedIndices = checkedIndices,
             negativeText = uiString(android.R.string.ok),
             onItemCheckedChange = { which, isChecked ->
-                BackupConfig.ignoreKeys.getOrNull(which)?.let { key ->
+                options.getOrNull(which)?.let { (key, _) ->
                     BackupConfig.ignoreConfig[key] = isChecked
                     BackupConfig.saveIgnoreConfig()
                 }
@@ -691,7 +693,19 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
             .request()
     }
 
-    fun restore() {
+    private fun chooseRestoreLocation() {
+        showComposeActionListDialog(
+            title = uiString(R.string.restore),
+            labels = listOf(
+                uiString(R.string.restore_from_cloud),
+                uiString(R.string.restore_from_local)
+            )
+        ) { index ->
+            if (index == 0) restoreFromCloud() else restoreFromLocal()
+        }
+    }
+
+    private fun restoreFromCloud() {
         waitDialog.setText(R.string.loading)
         waitDialog.setOnCancelListener {
             restoreJob?.cancel()
@@ -707,7 +721,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
             }
             showComposeConfirmDialog(
                 title = uiString(R.string.restore),
-                message = "Cloud storage error\n${it.localizedMessage}\nRestore from local backup?",
+                message = uiString(R.string.cloud_restore_local_fallback, it.localizedMessage.orEmpty()),
                 onPositive = {
                     restoreFromLocal()
                 }
@@ -740,7 +754,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
                     }
                 }
         } else {
-            throw NoStackTraceException("Cloud storage backup file not found")
+            throw NoStackTraceException(context.uiString(R.string.no_cloud_backup_found))
         }
     }
 
@@ -757,7 +771,7 @@ class BackupConfigFragment : ComposeSettingFragment(), MenuProvider {
         val fallbackType = when {
             hasS3Account() -> CloudStorageType.S3
             hasWebDavAccount() -> CloudStorageType.WEBDAV
-            else -> throw NoStackTraceException("Cloud storage is not configured")
+            else -> throw NoStackTraceException(uiString(R.string.cloud_storage_config_required))
         }
         appCtx.defaultSharedPreferences.edit {
             putString(PreferKey.cloudStorageType, fallbackType.name)

@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.read.config
 
 import io.legado.app.ui.widget.compose.fixedUiText
+import io.legado.app.ui.widget.compose.translatedUiText
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -75,6 +76,7 @@ import io.legado.app.model.ReadAloud
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.association.ImportHttpTtsDialog
 import io.legado.app.ui.association.showShibbolethDialog
+import io.legado.app.ui.book.read.ReadAloudControlSpacing
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.widget.compose.showComposeConfirmDialog
@@ -221,7 +223,7 @@ class SpeakEngineDialog : BaseDialogFragment(0), SpeakEngineDialogActions {
                             if (result.characterCount > 0) add("${result.characterCount} 个角色")
                             if (result.bookCount > 0) add("${result.bookCount} 本书")
                             if (result.speakerGroupItemCount > 0) add("${result.speakerGroupItemCount} 个发言人分组条目")
-                            if (result.globalCleared) add("通用朗读引擎")
+                            if (result.globalCleared) add(getString(R.string.listen_generic_engine))
                         }.joinToString("、")
                         appContext.toastOnUi("已清理 $message 的失效朗读配置")
                     }
@@ -394,7 +396,7 @@ private fun SpeakEngineScreen(
                 TextButton(onClick = actions::close) { Text(fixedUiText("关闭"), color = colors.subText) }
             }
             Text(
-                text = speechRouteSummary(currentRoute, groups, defaultText = "系统默认"),
+                text = speechRouteSummary(currentRoute, groups, defaultText = context.getString(R.string.listen_system_default)),
                 color = colors.subText,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -557,6 +559,7 @@ private fun ImportChoiceRow(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun EngineGroupRow(
     group: SpeechVoiceEngineGroup,
     selected: Boolean,
@@ -568,26 +571,46 @@ private fun EngineGroupRow(
     onDelete: (() -> Unit)?
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().heightIn(min = ReadAloudControlSpacing.minHeight).clickable(onClick = onClick),
         color = if (selected) colors.accent.copy(alpha = 0.15f) else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(group.title, color = colors.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(group.subtitle, color = colors.subText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.padding(ReadAloudControlSpacing.padding)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.side)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.labelGap)
+                ) {
+                    Text(
+                        translatedUiText(group.displayTitle(LocalContext.current)),
+                        color = colors.text,
+                        fontSize = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val subtitle = group.displaySubtitle(LocalContext.current)
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, color = colors.subText, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 if (selected) {
-                    Text(fixedUiText("当前"), color = colors.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        fixedUiText("当前"), color = colors.accent, fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.widthIn(max = 80.dp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             val explicitCount = group.options.count { it.explicitSpeaker }
             if (explicitCount > 0 || group.emotions.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (explicitCount > 0) {
                         InfoPill(fixedUiText("%s发言人").format(explicitCount), colors)
@@ -598,9 +621,10 @@ private fun EngineGroupRow(
                 }
             }
             if (onLogin != null || onEdit != null || onExport != null || onDelete != null) {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     onLogin?.let { InlineEngineAction("登录", colors.accent, it) }
                     onEdit?.let { InlineEngineAction("编辑", colors.accent, it) }
@@ -648,14 +672,15 @@ private fun EngineDetail(
     Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(group.title, color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(group.subtitle, color = colors.subText, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(translatedUiText(group.displayTitle(LocalContext.current)), color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(group.displaySubtitle(LocalContext.current), color = colors.subText, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
         if (!group.loginUrl.isNullOrBlank() || httpTts != null) {
-            Row(
-                modifier = Modifier.padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!group.loginUrl.isNullOrBlank()) {
                     DetailEngineAction("登录", colors.accent) { actions.login(group) }
@@ -731,9 +756,9 @@ private fun SpeakerOptionRow(option: SpeechVoiceOption, colors: SpeakEngineColor
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(option.speakerName, color = colors.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(translatedUiText(option.speakerName), color = colors.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    option.groupName.ifBlank { option.engineName },
+                    translatedUiText(option.groupName.ifBlank { option.engineName }),
                     color = colors.subText,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -767,7 +792,11 @@ private fun InfoPill(text: String, colors: SpeakEngineColors) {
 
 @Composable
 private fun InlineEngineAction(text: String, color: Color, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.height(32.dp)) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight),
+        contentPadding = ReadAloudControlSpacing.compactPadding
+    ) {
         Text(fixedUiText(text), color = color, fontSize = 12.sp)
     }
 }
@@ -775,12 +804,12 @@ private fun InlineEngineAction(text: String, color: Color, onClick: () -> Unit) 
 @Composable
 private fun DetailEngineAction(text: String, color: Color, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.height(34.dp).clickable(onClick = onClick),
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight).clickable(onClick = onClick),
         color = color.copy(alpha = 0.10f),
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
     ) {
-        Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.padding(ReadAloudControlSpacing.padding), contentAlignment = Alignment.Center) {
             Text(fixedUiText(text), color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -789,12 +818,13 @@ private fun DetailEngineAction(text: String, color: Color, onClick: () -> Unit) 
 @Composable
 private fun SmallEngineAction(text: String, onClick: () -> Unit, colors: SpeakEngineColors) {
     Surface(
-        modifier = Modifier.height(34.dp).clickable(onClick = onClick),
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight)
+            .widthIn(min = ReadAloudControlSpacing.minHeight).clickable(onClick = onClick),
         color = colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, colors.stroke)
     ) {
-        Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.padding(ReadAloudControlSpacing.padding), contentAlignment = Alignment.Center) {
             Text(fixedUiText(text), color = colors.text, fontSize = 12.sp)
         }
     }
@@ -814,12 +844,13 @@ private data class SpeakEngineColors(
 private fun rememberSpeakEngineColors(): SpeakEngineColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
+    val appearance = ReaderSheetStyle.appearancePalette(context)
     val accent = context.accentColor
-    val page = Color(if (night) 0xff15171b.toInt() else 0xffffffff.toInt())
-    val card = Color(if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt())
+    val page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt())
+    val card = Color(appearance?.paper ?: if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt())
     val text = Color(context.primaryTextColor)
     val subText = Color(context.secondaryTextColor)
-    val stroke = Color(if (night) 0x26ffffff else 0x18000000)
+    val stroke = Color(appearance?.rule ?: if (night) 0x26ffffff else 0x18000000)
     return SpeakEngineColors(
         page = page,
         card = card,

@@ -1,0 +1,25 @@
+plugins {
+    alias libs.plugins.android.library
+}
+
+android {
+    namespace = 'io.legado.app.lib.icu4j'
+    compileSdk = compile_sdk_version
+
+    defaultConfig {
+        minSdk 21
+    }
+
+    // Keep javac's Java 8 accessors so D8 can process a recognizer independently
+    // of its enclosing class during incremental dexing.
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    compileOnly(libs.androidx.annotation) {
+        transitive = false
+    }
+}

@@ -30,6 +30,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.TopBarConfig
 import io.legado.app.lib.theme.TopBarSearchStyle
 import io.legado.app.lib.theme.UiCorner
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.backgroundColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -189,9 +190,6 @@ class MainTopBarView @JvmOverloads constructor(
         listOf(primaryBar, selectsBar, tagsBar).forEach {
             it.setLabelTextSizeSp(if (browseMode) 15f else 13f)
         }
-        listOf(primaryFilterRow, selectsBar, tagsBar).forEach {
-            it.layoutParams = (it.layoutParams as LayoutParams).apply { height = browseTagBarHeight() }
-        }
         titleText.applyUiTitleTypeface(context)
         applyTopBarStyle(force = true)
     }
@@ -315,7 +313,7 @@ class MainTopBarView @JvmOverloads constructor(
     }
 
     private fun applyTopBarStyle(force: Boolean = false, resetFilters: Boolean = force) {
-        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$mode"
+        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$mode|${AppAppearance.current(context)}"
         if (!force && styleSignature == signature) return
         val signatureChanged = styleSignature != signature
         styleSignature = signature
@@ -327,6 +325,14 @@ class MainTopBarView @JvmOverloads constructor(
             applyRegularStyle(config)
         } else {
             applyDefaultStyle()
+        }
+        val tagBarHeight = browseTagBarHeight()
+        listOf(primaryFilterRow, selectsBar, tagsBar).forEach {
+            val params = it.layoutParams
+            if (params.height != tagBarHeight) {
+                params.height = tagBarHeight
+                it.layoutParams = params
+            }
         }
         updatePrimaryBarVisibility()
         updateFilterBarsVisibility()
@@ -557,6 +563,7 @@ class MainTopBarView @JvmOverloads constructor(
     }
 
     private fun browseTagBarHeight(): Int {
+        if (AppAppearance.isNeumorphism(context)) return primaryBar.neumorphismHeight()
         val base = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_height)
         if (mode != Mode.BOOKSHELF && mode != Mode.DISCOVERY) return base
         val textHeight = kotlin.math.ceil(15f * resources.displayMetrics.scaledDensity * 1.3f).toInt()

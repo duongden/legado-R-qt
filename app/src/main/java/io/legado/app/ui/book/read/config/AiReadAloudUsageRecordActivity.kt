@@ -54,9 +54,9 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
     }
 
     private fun initView() = binding.run {
-        titleBar.title = "消耗记录"
+        titleBar.title = getString(R.string.listen_usage_records)
         tabBar.visibility = View.GONE
-        btnAdd.text = "全选"
+        btnAdd.text = getString(R.string.listen_select_all)
         btnAdd.background = UiCorner.actionSelector(
             themeCardColorOrDefault(),
             themeMutedColorOrDefault(),
@@ -71,10 +71,10 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, MENU_FILTER_TYPE, 0, "类型筛选").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_FILTER_BOOK, 1, "当前书/全部").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_DELETE_SELECTED, 2, "删除选中").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_CLEAR_ALL, 3, "清空全部").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_FILTER_TYPE, 0, getString(R.string.listen_type_filter)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_FILTER_BOOK, 1, getString(R.string.listen_book_filter)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_DELETE_SELECTED, 2, getString(R.string.listen_delete_selected)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_CLEAR_ALL, 3, getString(R.string.listen_clear_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return super.onCompatCreateOptionsMenu(menu)
     }
 
@@ -110,22 +110,22 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
         val totalCached = records.sumOf { it.cachedInputTokens }
         val totalOutput = records.sumOf { it.outputTokens }
         val total = records.sumOf { it.totalTokens.takeIf { value -> value > 0 } ?: (it.inputTokens + it.outputTokens) }
-        val typeText = typeLabel(typeFilter).takeIf { typeFilter.isNotBlank() } ?: "全部类型"
-        val bookText = if (currentBookOnly) "当前书" else "全部书籍"
-        binding.tvSummary.text = "$typeText · $bookText · ${records.size} 条 · 输入 $totalInput · 缓存 $totalCached · 输出 $totalOutput · 总 $total · 已选 ${selectedIds.size}"
+        val typeText = typeLabel(typeFilter).takeIf { typeFilter.isNotBlank() } ?: getString(R.string.listen_all_types)
+        val bookText = if (currentBookOnly) getString(R.string.listen_this_book) else getString(R.string.listen_all_books)
+        binding.tvSummary.text = getString(R.string.listen_record_summary, typeText, bookText, records.size, totalInput, totalCached, totalOutput, total, selectedIds.size)
     }
 
     private fun showTypeFilter() {
         val types = listOf(
-            "" to "全部",
-            AiReadAloudUsageRecord.TYPE_ROLE to "多角色",
-            AiReadAloudUsageRecord.TYPE_BGM to "配乐",
-            AiReadAloudUsageRecord.TYPE_SFX to "音效",
-            AiReadAloudUsageRecord.TYPE_AUDIO to "音频分析"
+            "" to getString(R.string.listen_all),
+            AiReadAloudUsageRecord.TYPE_ROLE to getString(R.string.listen_ai_roles),
+            AiReadAloudUsageRecord.TYPE_BGM to getString(R.string.listen_bgm),
+            AiReadAloudUsageRecord.TYPE_SFX to getString(R.string.listen_sfx),
+            AiReadAloudUsageRecord.TYPE_AUDIO to getString(R.string.listen_audio_analysis)
         )
         showDialogFragment(
             ComposeActionListDialog.create(
-                title = "类型筛选",
+                title = getString(R.string.listen_type_filter),
                 labels = types.map { if (it.first == typeFilter) "${it.second} ✓" else it.second },
                 negativeText = getString(R.string.cancel),
                 onSelected = { index ->
@@ -154,13 +154,13 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
     private fun deleteSelected() {
         val ids = selectedIds.toList()
         if (ids.isEmpty()) {
-            toastOnUi("请先长按选择记录")
+            toastOnUi(getString(R.string.listen_select_records))
             return
         }
         showDialogFragment(
             ComposeConfirmDialog.create(
-                title = "删除记录",
-                message = "确定删除选中的 ${ids.size} 条消耗记录？",
+                title = getString(R.string.listen_delete_records),
+                message = getString(R.string.listen_delete_records_confirm, ids.size),
                 positiveText = getString(R.string.delete),
                 negativeText = getString(R.string.cancel),
                 dangerPositive = true,
@@ -178,8 +178,8 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
     private fun confirmClearAll() {
         showDialogFragment(
             ComposeConfirmDialog.create(
-                title = "清空记录",
-                message = "确定清空所有朗读 AI 消耗记录？",
+                title = getString(R.string.listen_clear_records),
+                message = getString(R.string.listen_clear_records_confirm),
                 positiveText = getString(R.string.clear),
                 negativeText = getString(R.string.cancel),
                 dangerPositive = true,
@@ -198,7 +198,7 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
         showDialogFragment(
             ComposeActionListDialog.create(
                 title = typeLabel(record.type),
-                labels = listOf("删除"),
+                labels = listOf(getString(R.string.delete)),
                 dangerIndices = setOf(0),
                 negativeText = getString(R.string.cancel),
                 onSelected = { index ->
@@ -279,13 +279,13 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
                 if (record.batchName.isNotBlank()) append(" · ").append(record.batchName)
             }
             sub.text = buildList {
-                add(record.chapterTitle.ifBlank { record.bookName.ifBlank { "未知章节" } })
+                add(record.chapterTitle.ifBlank { record.bookName.ifBlank { getString(R.string.listen_unknown_chapter) } })
                 add(formatTime(record.createdAt))
                 if (record.modelId.isNotBlank()) add(record.modelId)
-                add("输入 ${record.inputTokens}")
-                if (record.cachedInputTokens > 0) add("缓存 ${record.cachedInputTokens}")
-                add("输出 ${record.outputTokens}")
-                add("总 ${record.totalTokens.takeIf { it > 0 } ?: (record.inputTokens + record.outputTokens)}")
+                add(getString(R.string.listen_token_in, record.inputTokens))
+                if (record.cachedInputTokens > 0) add(getString(R.string.listen_token_cached, record.cachedInputTokens))
+                add(getString(R.string.listen_token_out, record.outputTokens))
+                add(getString(R.string.listen_token_total, record.totalTokens.takeIf { it > 0 } ?: (record.inputTokens + record.outputTokens)))
                 if (record.error.isNotBlank()) add(record.error)
             }.joinToString(" · ")
             itemView.setOnClickListener {
@@ -308,6 +308,21 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
         }
     }
 
+    private fun typeLabel(type: String): String = when (type) {
+        AiReadAloudUsageRecord.TYPE_ROLE -> getString(R.string.listen_ai_roles)
+        AiReadAloudUsageRecord.TYPE_BGM -> getString(R.string.listen_bgm)
+        AiReadAloudUsageRecord.TYPE_SFX -> getString(R.string.listen_sfx)
+        AiReadAloudUsageRecord.TYPE_AUDIO -> getString(R.string.listen_audio_analysis)
+        else -> getString(R.string.listen_all)
+    }
+
+    private fun statusLabel(status: String): String = when (status) {
+        AiReadAloudUsageRecord.STATUS_SUCCESS -> getString(R.string.listen_success)
+        AiReadAloudUsageRecord.STATUS_FAILED -> getString(R.string.listen_failed)
+        AiReadAloudUsageRecord.STATUS_CACHE -> getString(R.string.listen_cache)
+        else -> status.ifBlank { getString(R.string.listen_unknown) }
+    }
+
     companion object {
         private const val MENU_FILTER_TYPE = 1
         private const val MENU_FILTER_BOOK = 2
@@ -315,21 +330,6 @@ class AiReadAloudUsageRecordActivity : BaseActivity<ActivityThemeManageBinding>(
         private const val MENU_CLEAR_ALL = 4
 
         private val timeFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-
-        private fun typeLabel(type: String): String = when (type) {
-            AiReadAloudUsageRecord.TYPE_ROLE -> "多角色"
-            AiReadAloudUsageRecord.TYPE_BGM -> "配乐"
-            AiReadAloudUsageRecord.TYPE_SFX -> "音效"
-            AiReadAloudUsageRecord.TYPE_AUDIO -> "音频分析"
-            else -> "全部"
-        }
-
-        private fun statusLabel(status: String): String = when (status) {
-            AiReadAloudUsageRecord.STATUS_SUCCESS -> "成功"
-            AiReadAloudUsageRecord.STATUS_FAILED -> "失败"
-            AiReadAloudUsageRecord.STATUS_CACHE -> "缓存"
-            else -> status.ifBlank { "未知" }
-        }
 
         private fun formatTime(time: Long): String {
             return if (time > 0) timeFormat.format(Date(time)) else "-"

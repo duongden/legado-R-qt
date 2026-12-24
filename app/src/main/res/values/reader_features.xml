@@ -1,7 +1,29 @@
 <resources>
     <item name="reader_selected_paragraph_comment" type="id"/>
+    <item name="reader_extend_selection_previous" type="id"/>
+    <item name="reader_extend_selection_next" type="id"/>
+    <string name="reader_extend_selection_previous">Select into previous page</string>
+    <string name="reader_extend_selection_next">Select into next page</string>
+    <string name="reader_extend_selection_unavailable">This page has no text to select.</string>
+    <string name="cache_batch_chapter_missing">%1$s · Chapter %2$d is missing from the table of contents.</string>
+    <string name="cache_batch_chapter_duplicate">%1$s · Chapter %2$d has the same cache identity as another chapter.</string>
+    <string name="app_appearance_preview">Preview day and night</string>
+    <string name="app_appearance_preview_title">Morning by the river</string>
+    <string name="app_appearance_preview_text">The first boats had left the shore. Sunlight spread slowly across the water.</string>
+    <string name="import_batch_more">… and %d more</string>
+    <string name="import_batch_summary">Imported %1$d, failed %2$d.</string>
+    <string name="import_batch_file_failed">Could not import %s.</string>
+    <string name="import_batch_existing_file">A different file named %s already exists.</string>
+    <string name="reader_rule_preview_chapters">Compare nearby chapters</string>
+    <string name="reader_rule_preview_no_chapters">No nearby chapters have text available to preview.</string>
+    <string name="reader_rule_preview_unchanged">No change in this excerpt.</string>
+    <string name="reader_rule_saved">Rule saved</string>
+    <string name="reader_rule_undo_save">Undo</string>
+    <string name="reader_rule_undo_stale">The rule was changed again. Edit its current version to restore it.</string>
+    <string name="reader_comment_total">All comments: %s</string>
+    <string name="reader_comment_hot">Popular comments: %s</string>
+    <string name="tts_http_stream_connection_failed">The text-to-speech server did not return playable audio.</string>
     <string name="reader_paragraph_comment">Paragraph comments</string>
-    <string name="reader_less_actions">Fewer actions</string>
     <string name="reader_source_all">All (%1$d)</string>
     <string name="reader_source_new">New</string>
     <string name="reader_source_update">Updates</string>

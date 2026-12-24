@@ -47,6 +47,37 @@ data class TextChapter(
         return getPage(getPageIndexByCharIndex(readPos))
     }
 
+    private var highlightedPages: IntRange = IntRange.EMPTY
+
+    internal fun updateReadAloudHighlight(position: Int?, pageSplit: Boolean = false): Boolean {
+        val paragraph = position?.let { offset ->
+            val paragraphs = getParagraphs(pageSplit)
+            val index = paragraphs.fastBinarySearchBy(offset) { it.chapterPosition }
+            paragraphs.getOrNull(if (index >= 0) index else -index - 2)
+                ?.takeIf { offset < it.lastLine.chapterPosition + it.lastLine.charSize }
+        }
+        val targetPages = paragraph?.let { it.firstLine.textPage.index..it.lastLine.textPage.index }
+            ?: IntRange.EMPTY
+        var changed = false
+        for (index in highlightedPages) {
+            if (index in targetPages) continue
+            val page = getPage(index) ?: continue
+            if (page.hasReadAloudSpan) {
+                page.removePageAloudSpan()
+                changed = true
+            }
+        }
+        if (paragraph != null) {
+            for (index in targetPages) {
+                if (getPage(index)?.highlightReadAloudParagraph(paragraph.realNum) == true) {
+                    changed = true
+                }
+            }
+        }
+        highlightedPages = targetPages
+        return changed
+    }
+
     val lastPage: TextPage? get() = pages.lastOrNull()
 
     val lastIndex: Int get() = pages.lastIndex

@@ -26,30 +26,17 @@ object BackupConfig {
     private const val localBookKey = "localBook"
     private const val sourceRuntimeKey = "sourceRuntime"
 
-    //配置忽略key
-    val ignoreKeys = arrayOf(
-        readConfigKey,
-        PreferKey.themeMode,
-        themeConfigKey,
-        coverConfigKey,
-        PreferKey.bookshelfLayout,
-        PreferKey.showRss,
-        PreferKey.threadCount,
-        localBookKey,
-        sourceRuntimeKey
-    )
-
-    //配置忽略标题
-    val ignoreTitle = arrayOf(
-        appCtx.getString(R.string.read_config),
-        appCtx.getString(R.string.theme_mode),
-        appCtx.getString(R.string.theme_config),
-        appCtx.getString(R.string.cover_config),
-        appCtx.getString(R.string.bookshelf_layout),
-        appCtx.getString(R.string.show_rss),
-        appCtx.getString(R.string.thread_count),
-        appCtx.getString(R.string.local_book),
-        appCtx.getString(R.string.source_runtime_backup)
+    val ignoreOptions = listOf(
+        readConfigKey to R.string.read_config,
+        PreferKey.themeMode to R.string.theme_mode,
+        PreferKey.appAppearanceStyle to R.string.app_appearance_style,
+        themeConfigKey to R.string.theme_config,
+        coverConfigKey to R.string.cover_config,
+        PreferKey.bookshelfLayout to R.string.bookshelf_layout,
+        PreferKey.showRss to R.string.show_rss,
+        PreferKey.threadCount to R.string.thread_count,
+        localBookKey to R.string.local_book,
+        sourceRuntimeKey to R.string.source_runtime_backup
     )
 
     //自动忽略keys
@@ -167,6 +154,7 @@ object BackupConfig {
             ignoreThemeConfig && themePrefKeys.contains(key) -> false
             ignoreCoverConfig && coverPrefKeys.contains(key) -> false
             PreferKey.themeMode == key && ignoreThemeMode -> false
+            PreferKey.appAppearanceStyle == key && ignoreConfig[key] == true -> false
             PreferKey.bookshelfLayout == key && ignoreBookshelfLayout -> false
             PreferKey.showRss == key && ignoreShowRss -> false
             PreferKey.threadCount == key && ignoreThreadCount -> false

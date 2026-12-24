@@ -37,6 +37,7 @@ object EpubTemplateBridgePolicy {
         "contentChanged" to setOf("revision"),
         "textPosition" to setOf("page", "revision", "offset"),
         "selection" to setOf("text", "rects", "viewportWidth", "viewportHeight"),
+        "selectionTurn" to setOf("id", "pageIndex"),
         "sourceImage" to setOf("page", "revision", "imageId", "sequence"),
         "image" to setOf("url"),
         "link" to setOf("url"),
@@ -82,6 +83,8 @@ object EpubTemplateBridgePolicy {
                 "contentChanged" -> payload.integer("revision") != null
                 "textPosition" -> payload.pageAndRevision() && payload.integer("offset", max = Int.MAX_VALUE.toLong()) != null
                 "selection" -> validSelection(payload)
+                "selectionTurn" -> payload.integer("id", min = 1) != null &&
+                    payload.integer("pageIndex", min = -1, max = Int.MAX_VALUE.toLong()) != null
                 "sourceImage" -> payload.pageAndRevision() && payload.integer("sequence", min = 1) != null &&
                     payload.string("imageId", 64)?.matches(imageId) == true
                 "image", "link" -> payload.string("url", MAX_URL_CHARS)?.let { validUrl(it, type == "image") } == true

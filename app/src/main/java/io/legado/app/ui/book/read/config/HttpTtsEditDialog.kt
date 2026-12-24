@@ -137,7 +137,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(0) {
         if (!validate(tts)) return
         viewModel.save(tts) {
             dismissAllowingStateLoss()
-            toastOnUi("保存成功")
+            toastOnUi(R.string.listen_rule_saved)
         }
     }
 
@@ -145,7 +145,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(0) {
         val tts = draft.toHttpTts(viewModel.id)
         if (!validate(tts)) return
         if (tts.loginUrl.isNullOrBlank()) {
-            toastOnUi("登录url不能为空")
+            toastOnUi(R.string.listen_login_url_required)
             return
         }
         viewModel.save(tts) {
@@ -158,7 +158,7 @@ class HttpTtsEditDialog() : BaseDialogFragment(0) {
 
     private fun validate(httpTTS: HttpTTS): Boolean {
         if (httpTTS.name.isBlank()) {
-            toastOnUi("名称不能为空")
+            toastOnUi(R.string.listen_name_required)
             return false
         }
         fun validJsonCatalog(value: String): Boolean {
@@ -166,11 +166,11 @@ class HttpTtsEditDialog() : BaseDialogFragment(0) {
             return text.isBlank() || text.isJsonArray() || text.isJsonObject()
         }
         if (!validJsonCatalog(httpTTS.speakersJson)) {
-            toastOnUi("发言人列表 JSON 必须是数组或对象")
+            toastOnUi(R.string.listen_voice_json_shape)
             return false
         }
         if (!validJsonCatalog(httpTTS.emotionsJson)) {
-            toastOnUi("情绪列表 JSON 必须是数组或对象")
+            toastOnUi(R.string.listen_emotion_json_shape)
             return false
         }
         return true

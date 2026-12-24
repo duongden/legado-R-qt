@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.toColorInt
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
@@ -57,16 +56,14 @@ object ReaderSheetDefaults {
     val ContentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     val SectionPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
     val SectionGap = 8.dp
-    val ActionHeight = 38.dp
+    val ActionHeight = 48.dp
 }
 
 @Composable
 fun rememberReaderMenuDialogStyle(): AppDialogStyle {
     val context = LocalContext.current
-    val bgColor = if (AppConfig.readBarStyleFollowPage && ReadBookConfig.durConfig.curBgType() == 0) {
-        runCatching {
-            ReadBookConfig.durConfig.curBgStr().toColorInt()
-        }.getOrDefault(context.bottomBackground)
+    val bgColor = if (AppConfig.readBarStyleFollowPage) {
+        ReadBookConfig.solidPageBackgroundColor() ?: context.bottomBackground
     } else {
         context.bottomBackground
     }

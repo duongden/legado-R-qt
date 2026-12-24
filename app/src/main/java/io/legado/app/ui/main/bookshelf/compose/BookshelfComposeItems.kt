@@ -2,15 +2,12 @@ package io.legado.app.ui.main.bookshelf.compose
 
 import io.legado.app.ui.widget.compose.translatedText
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -34,6 +31,7 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.titleTypeface
 import io.legado.app.lib.theme.titleTextColor
@@ -139,6 +137,7 @@ fun BookshelfGridItem(
     onLongClick: (BookshelfItemUi) -> Unit
 ) {
     val context = LocalContext.current
+    val neumorphism = AppAppearance.isNeumorphism(context)
     val themeSignature = rememberThemeUiPalette().signature
     val showBookName = AppConfig.showBookname
     val titleFontFamily = remember(context, themeSignature) {
@@ -155,7 +154,10 @@ fun BookshelfGridItem(
                 onClick = { onClick(item) },
                 onLongClick = { onLongClick(item) }
             )
-            .padding(4.dp),
+            .padding(
+                horizontal = if (neumorphism) 8.dp else 4.dp,
+                vertical = if (neumorphism) 10.dp else 4.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -179,9 +181,9 @@ fun BookshelfGridItem(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = if (neumorphism) 10.dp else 6.dp, vertical = 6.dp),
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     lineHeight = 18.sp,
                     fontFamily = titleFontFamily,
                     fontWeight = FontWeight.SemiBold,
@@ -195,13 +197,14 @@ fun BookshelfGridItem(
                 text = if (item is BookshelfBookItemUi) translatedText(item.displayName) else item.displayName,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(horizontal = if (neumorphism) 6.dp else 0.dp)
+                    .padding(top = if (neumorphism) 10.dp else 6.dp),
                 color = titleColor,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                     lineHeight = 18.sp,
                 fontFamily = titleFontFamily,
                 fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
+                textAlign = if (neumorphism) TextAlign.Start else TextAlign.Center,
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -237,26 +240,7 @@ private fun BookshelfStatusBadge(item: BookshelfBookItemUi) {
         )
         return
     }
-    if (!AppConfig.showUnread || item.unreadCount <= 0) return
-    val badgeColor = if (item.hasNewChapter) {
-        Color(LocalContext.current.accentColor)
-    } else {
-        Color.Black.copy(alpha = 0.55f)
-    }
-    Text(
-        text = item.unreadCount.coerceAtMost(99999).toString(),
-        modifier = Modifier
-            .padding(5.dp)
-            .clip(CircleShape)
-            .background(badgeColor)
-            .widthIn(min = 20.dp)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        color = Color.White,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        textAlign = TextAlign.Center,
-        maxLines = 1
-    )
+    BookshelfUnreadBadge(item, rememberBookshelfListPalette(), Modifier.padding(5.dp))
 }
 
 private val BookshelfItemUi.displayName: String

@@ -108,10 +108,7 @@ object DictManager {
         }
     }
 
-    fun hasBundledDictionary(type: DictType): Boolean = TranslationLoader.hasBundledDictionary(type)
-
     suspend fun restoreDefault(type: DictType) = withContext(Dispatchers.IO) {
-        check(hasBundledDictionary(type)) { "Không có từ điển mặc định trong bản này. Hãy nhập file TXT của bạn." }
         TranslationLoader.mutex.withLock {
             val data = TranslationLoader.readData(type to Selection.Default)
             coroutineContext.ensureActive()

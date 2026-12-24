@@ -254,36 +254,16 @@ data class TextPage(
         return this
     }
 
-    /**
-     * 更新朗读标志
-     * @param aloudSpanStart 朗读文字开始位置
-     */
-    fun upPageAloudSpan(aloudSpanStart: Int) {
-        removePageAloudSpan()
-        var lineStart = 0
-        for (index in textLines.indices) {
-            val textLine = textLines[index]
-            val lineLength = textLine.text.length + if (textLine.isParagraphEnd) 1 else 0
-            if (aloudSpanStart >= lineStart && aloudSpanStart < lineStart + lineLength) {
-                for (i in index - 1 downTo 0) {
-                    if (textLines[i].isParagraphEnd) {
-                        break
-                    } else {
-                        textLines[i].isReadAloud = true
-                    }
-                }
-                for (i in index until textLines.size) {
-                    if (textLines[i].isParagraphEnd) {
-                        textLines[i].isReadAloud = true
-                        break
-                    } else {
-                        textLines[i].isReadAloud = true
-                    }
-                }
-                break
+    internal fun highlightReadAloudParagraph(paragraphNum: Int): Boolean {
+        var changed = false
+        for (line in textLines) {
+            val highlight = line.paragraphNum == paragraphNum
+            if (line.isReadAloud != highlight) {
+                line.isReadAloud = highlight
+                changed = true
             }
-            lineStart += lineLength
         }
+        return changed
     }
 
     /**

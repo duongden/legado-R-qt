@@ -9,6 +9,7 @@ import com.bumptech.glide.load.model.GlideUrl
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
 import io.legado.app.help.glide.OkHttpStreamFetcher
+import io.legado.app.model.ImageProvider
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,8 +19,10 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -34,7 +37,27 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 class ImageRecoveryTest {
+    @get:Rule val temp = TemporaryFolder()
     @Before fun setup() { RuntimeEnvironment.getApplication().injectAsAppCtx() }
+
+    @Test fun readerCachesDifferentRequestedRasterSizesSeparately() {
+        val image = temp.newFile("raster.png")
+        val source = Bitmap.createBitmap(256, 128, Bitmap.Config.ARGB_8888)
+        try {
+            image.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val book = Book(bookUrl = "fixture-raster-variants")
+            val small = ImageProvider.getImage(book, image.absolutePath, 64, null)
+            val large = ImageProvider.getImage(book, image.absolutePath, 256, null)
+            assertEquals(64, small.width)
+            assertEquals(32, small.height)
+            assertEquals(256, large.width)
+            assertEquals(128, large.height)
+        } finally {
+            source.recycle()
+            ImageProvider.clear()
+        }
+    }
+
     private fun png(): ByteArray = ByteArrayOutputStream().use { out ->
         val bitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
         try { bitmap.compress(Bitmap.CompressFormat.PNG, 100, out); out.toByteArray() }

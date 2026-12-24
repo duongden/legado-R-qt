@@ -141,7 +141,8 @@ class EpubDirectRuntimeAssetTest {
         assertTrue("#legado-epub-annotation-overlay" in source)
         assertTrue("#legado-epub-image-overlay" in source)
         assertTrue("for(var child=element.firstChild;child;child=child.nextSibling)visit(child)" in buildIndex)
-        assertTrue("pendingSpace=true" in buildIndex)
+        assertTrue("if(isLineBreak&&preserveBreaks)pendingSeparator=" in buildIndex)
+        assertTrue("else if(!pendingSeparator)pendingSeparator=' '" in buildIndex)
         assertTrue("rawToNormalized" in normalizeCue)
         assertTrue("text.lastIndexOf(cue" in nearestOccurrence)
         assertTrue("text.indexOf(cue" in nearestOccurrence)
@@ -500,7 +501,7 @@ class EpubDirectRuntimeAssetTest {
 
         assertTrue("val textHeightPx = textPaint.textHeight" in body)
         assertTrue("StaticLayout.getDesiredWidth(it, textPaint)" in body)
-        assertTrue("paragraphSpacingPx = textHeightPx * ReadBookConfig.paragraphSpacing / 10f" in body)
+        assertTrue("paragraphSpacingPx = textHeightPx * ReadBookConfig.pageParagraphSpacing / 10f" in body)
         assertTrue("lineHeightPx = textHeightPx * ReadBookConfig.lineSpacingExtra / 10f" in body)
         assertTrue("textFontWeight = ReadBookConfig.textWeight" in body)
         assertTrue("AppConfig.paddingDisplayCutouts" in body)

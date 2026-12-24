@@ -16,10 +16,13 @@ import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.transparentNavBar
 import io.legado.app.ui.widget.text.BadgeView
 import io.legado.app.lib.theme.elevation
+import io.legado.app.utils.dpToPx
 import androidx.core.graphics.drawable.toDrawable
 
 class ThemeBottomNavigationVIew(context: Context, attrs: AttributeSet) :
     BottomNavigationView(context, attrs) {
+
+    private val defaultItemPaddingTop = itemPaddingTop
 
     init {
         val transparentNavBar = context.transparentNavBar
@@ -42,6 +45,11 @@ class ThemeBottomNavigationVIew(context: Context, attrs: AttributeSet) :
         itemBackground = Color.TRANSPARENT.toDrawable()
 
         ViewCompat.setOnApplyWindowInsetsListener(this, null)
+    }
+
+    fun applyNeumorphismItemPadding(enabled: Boolean) {
+        // Material uses this padding above and below the icon for unlabeled tabs.
+        itemPaddingTop = if (enabled) 18.dpToPx() else defaultItemPaddingTop
     }
 
     fun createThemeColorStateList(): ColorStateList {

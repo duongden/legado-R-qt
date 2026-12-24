@@ -9,6 +9,20 @@ class ChapterCacheRemapPolicyTest {
     private fun chapter(url: String, title: String = "Chapter", index: Int = 0) =
         BookChapter(url = url, title = title, index = index, baseUrl = "https://fixture.invalid/book/")
 
+    @Test fun sameLengthReplacementIsOneUpdate() {
+        val old = listOf(chapter("1", "One"), chapter("2", "Two"))
+        val fresh = listOf(chapter("1", "Renamed"), chapter("3", "Three"))
+        assertEquals(1, ChapterCacheRemapPolicy.countNewChapters(old, fresh))
+    }
+
+    @Test fun reorderAndResignedUrlAndNewVolumeAreNotUpdates() {
+        val first = chapter("1?sig=old", "One")
+        val second = chapter("2", "Two")
+        val volume = chapter("volume", "Volume").copy(isVolume = true)
+        val fresh = listOf(volume, second.copy(title = "Renamed"), first.copy(url = "1?sig=new"))
+        assertEquals(0, ChapterCacheRemapPolicy.countNewChapters(listOf(first, second), fresh))
+    }
+
     @Test fun tocInsertAndTitleChangeKeepStableUrlIdentity() {
         val old = chapter("1", "Before", 0)
         val fresh = chapter("1", "After", 8)

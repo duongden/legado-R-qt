@@ -10,6 +10,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.PopupMenu
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.annotation.MenuRes
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -50,10 +53,15 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.ui.widget.compose.LegadoMiuixChoiceRow
@@ -67,7 +75,7 @@ object ModernActionPopup {
 
     private const val MIN_WIDTH_DP = 124
     private const val MAX_WIDTH_DP = 244
-    private const val ROW_HEIGHT_DP = 44
+    private const val ROW_HEIGHT_DP = 48
 
     data class Action(
         val title: String,
@@ -83,6 +91,7 @@ object ModernActionPopup {
         private val visibleState: MutableState<Boolean>,
         private val overlay: ComposeView,
         private val host: ViewGroup,
+        private val previousFocus: View?,
         private val backCallback: OnBackPressedCallback?,
         private val anchor: View,
         private val anchorDetachListener: View.OnAttachStateChangeListener,
@@ -97,6 +106,7 @@ object ModernActionPopup {
             dismissed = true
             visibleState.value = false
             backCallback?.remove()
+            if (overlay.hasFocus()) previousFocus?.requestFocus()
             anchor.removeOnAttachStateChangeListener(anchorDetachListener)
             host.removeOnAttachStateChangeListener(hostDetachListener)
             val delay = if (AppConfig.isEInkMode) 0L else 170L
@@ -135,14 +145,18 @@ object ModernActionPopup {
         val snapshot = calculateAnchorSnapshot(anchor, host, actions, maxHeightRatio, bottomGapDp)
         previousPopup?.dismiss()
         val visibleState = mutableStateOf(false)
+        val previousFocus = host.findFocus()
         var handle: Handle? = null
         val overlay = ComposeView(host.context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             installViewTreeOwnersFrom(anchor, host.context)
+            isolateRetainedValues()
             isFocusable = true
             isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if ((keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) &&
+                    event.action == KeyEvent.ACTION_UP
+                ) {
                     handle?.dismiss()
                     true
                 } else {
@@ -175,6 +189,7 @@ object ModernActionPopup {
             visibleState = visibleState,
             overlay = overlay,
             host = host,
+            previousFocus = previousFocus,
             backCallback = backCallback,
             anchor = anchor,
             anchorDetachListener = anchorDetachListener,
@@ -262,14 +277,18 @@ object ModernActionPopup {
         )
         previousPopup?.dismiss()
         val visibleState = mutableStateOf(false)
+        val previousFocus = host.findFocus()
         var handle: Handle? = null
         val overlay = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             installViewTreeOwnersFrom(host, context)
+            isolateRetainedValues()
             isFocusable = true
             isFocusableInTouchMode = true
             setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if ((keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) &&
+                    event.action == KeyEvent.ACTION_UP
+                ) {
                     handle?.dismiss()
                     true
                 } else {
@@ -297,6 +316,7 @@ object ModernActionPopup {
             visibleState = visibleState,
             overlay = overlay,
             host = host,
+            previousFocus = previousFocus,
             backCallback = backCallback,
             anchor = dummyAnchor,
             anchorDetachListener = object : View.OnAttachStateChangeListener {
@@ -424,6 +444,7 @@ object ModernActionPopup {
         val palette = style.toMiuixPalette()
         val panelShape = RoundedCornerShape(style.panelRadius)
         val context = LocalContext.current
+        val menuTitle = context.getString(R.string.more_menu)
         // 仅当主题确实设置了面板边框色才画边框；无边框主题不应再显描边线。
         val hasPanelBorder = UiCorner.panelBorderColor(context) != null
         // 跟踪 persistent 项的 checked 状态
@@ -464,6 +485,17 @@ object ModernActionPopup {
                         .offset { panelOffset }
                         .width(with(density) { snapshot.fallbackWidthPx.toDp() })
                         .heightIn(max = maxHeightDp)
+                        .semantics {
+                            if (visible) {
+                                paneTitle = menuTitle
+                                dismiss {
+                                    onDismiss()
+                                    true
+                                }
+                            } else {
+                                hideFromAccessibility()
+                            }
+                        }
                         .onSizeChanged { panelSize = it }
                         .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                         .graphicsLayer {
@@ -516,7 +548,7 @@ object ModernActionPopup {
                                         anchorPostAction(action.invoke)
                                     }
                                 },
-                                minHeight = 42.dp,
+                                minHeight = 48.dp,
                                 compact = true,
                                 showSelectedMark = action.checked || action.persistent,
                                 enabled = action.enabled,
@@ -529,6 +561,22 @@ object ModernActionPopup {
                 }
             }
         }
+    }
+
+    private fun ComposeView.isolateRetainedValues() {
+        // A transient popup must not reuse a screen's lifecycle-retained Compose state.
+        val store = ViewModelStore()
+        setViewTreeViewModelStoreOwner(object : ViewModelStoreOwner {
+            override val viewModelStore = store
+        })
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+
+            override fun onViewDetachedFromWindow(view: View) {
+                store.clear()
+                view.removeOnAttachStateChangeListener(this)
+            }
+        })
     }
 
     private fun anchorPostAction(action: () -> Unit) {

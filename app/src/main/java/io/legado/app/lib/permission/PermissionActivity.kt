@@ -1,20 +1,26 @@
 package io.legado.app.lib.permission
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
+import io.legado.app.base.AppContextWrapper
 import io.legado.app.constant.AppLog
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.lib.theme.UiCorner
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.utils.registerForActivityResult
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.launch
@@ -24,6 +30,16 @@ import androidx.core.net.toUri
 class PermissionActivity : AppCompatActivity() {
 
     private var rationaleDialog: AlertDialog? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppContextWrapper.wrap(newBase))
+    }
+
+    override fun onDestroy() {
+        rationaleDialog?.dismiss()
+        rationaleDialog = null
+        super.onDestroy()
+    }
 
     private val settingActivityResult =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -239,6 +255,16 @@ class PermissionActivity : AppCompatActivity() {
                 finish()
             }
             .show()
+            .also { dialog ->
+                if (AppAppearance.isEnabled(this)) {
+                    val colors = AppAppearance.palette(this)
+                    dialog.window?.setBackgroundDrawable(UiCorner.opaqueRounded(colors.paper, UiCorner.panelRadius(this)))
+                    dialog.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(colors.ink)
+                    dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(colors.ink)
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE).setTextColor(colors.accent)
+                    dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(colors.mutedInk)
+                }
+            }
     }
 
     private fun incrementDenyCount(permission: String): Int {

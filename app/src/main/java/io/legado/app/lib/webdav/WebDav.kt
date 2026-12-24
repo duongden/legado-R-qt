@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -256,20 +257,34 @@ open class WebDav(
         }.getOrDefault(false)
     }
 
-    /**
-     * 检查用户名密码是否有效
-     */
-    suspend fun check(): Boolean {
-        return kotlin.runCatching {
-            webDavClient.newCallResponse {
-                url(url)
-                addHeader("Depth", "0")
-                val requestBody = EXISTS.toRequestBody("application/xml".toMediaType())
-                method("PROPFIND", requestBody)
-            }.use { it.code != 401 }
-        }.onFailure {
-            currentCoroutineContext().ensureActive()
-        }.getOrDefault(true)
+    internal suspend fun verifyBackupDirectory(createIfMissing: Boolean = false) {
+        val target = httpUrl ?: throw WebDavException("Invalid WebDAV URL")
+        suspend fun probe(): Boolean = webDavClient.newCallResponse {
+            url(target)
+            cacheControl(CacheControl.FORCE_NETWORK)
+            addHeader("Depth", "0")
+            method("PROPFIND", EXISTS.toRequestBody("application/xml".toMediaType()))
+        }.use { response ->
+            if (response.code == 404) return@use false
+            if (!response.isSuccessful) throw WebDavException("WebDAV PROPFIND failed (HTTP ${response.code})")
+            if (!isWebDavCollection(response.body.string())) {
+                throw WebDavException("WebDAV did not return a collection")
+            }
+            true
+        }
+
+        if (probe()) return
+        if (!createIfMissing) throw WebDavException("WebDAV backup directory does not exist")
+        webDavClient.newCallResponse {
+            url(target)
+            method("MKCOL", null)
+        }.use { response ->
+            // Another client may have created the folder between PROPFIND and MKCOL.
+            if (!response.isSuccessful && response.code != 405) {
+                throw WebDavException("WebDAV MKCOL failed (HTTP ${response.code})")
+            }
+        }
+        if (!probe()) throw WebDavException("WebDAV backup directory is still unavailable")
     }
 
     /**
@@ -471,4 +486,21 @@ open class WebDav(
         }
     }
 
+}
+
+internal fun isWebDavCollection(xml: String): Boolean {
+    val root = Jsoup.parse(xml, Parser.xmlParser()).children().first() ?: return false
+    val prefix = root.tagName().removeSuffix("multistatus")
+    if (root.tagName().substringAfter(':') != "multistatus") return false
+    val namespace = if (prefix.isEmpty()) "xmlns" else "xmlns:${prefix.removeSuffix(":")}"
+    if (root.attr(namespace) != "DAV:") return false
+    return root.getElementsByTag(prefix + "response").any { response ->
+        response.getElementsByTag(prefix + "href").text().isNotBlank() &&
+            response.getElementsByTag(prefix + "propstat").any { propstat ->
+                val status = propstat.getElementsByTag(prefix + "status").text()
+                val type = propstat.getElementsByTag(prefix + "resourcetype").first()
+                status.split(' ').getOrNull(1) == "200" &&
+                    type?.getElementsByTag(prefix + "collection")?.isNotEmpty() == true
+            }
+    }
 }

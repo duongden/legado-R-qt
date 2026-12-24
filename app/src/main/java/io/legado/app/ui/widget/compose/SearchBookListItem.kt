@@ -109,8 +109,8 @@ private fun SearchBookListText(
             Text(
                 text = translatedText(book.name),
                 color = palette.primaryText,
-                fontSize = if (rounded) 18.sp else 17.sp,
-                lineHeight = 24.sp,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = palette.titleFontFamily,
                 maxLines = 2,

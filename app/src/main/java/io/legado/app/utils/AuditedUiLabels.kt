@@ -2,6 +2,21 @@ package io.legado.app.utils
 
 /** Fixed UI copy only. Keys and editable user/source values are never rewritten. */
 internal val auditedUiLabels = mapOf(
+    "已更新片段分配" to "Đã cập nhật phân vai",
+    "当前章节角色已分配" to "Chương hiện tại đã được phân vai",
+    "当前章节分配角色中" to "Đang phân vai cho chương hiện tại",
+    "下一章节分配角色中" to "Đang phân vai cho chương sau",
+    "当前章节角色分配完成" to "Đã phân vai cho chương hiện tại",
+    "下一章节角色分配完成" to "Đã phân vai cho chương sau",
+    "当前章节角色分配失败" to "Không phân vai được cho chương hiện tại",
+    "下一章节角色分配失败" to "Không phân vai được cho chương sau",
+    "AI分角色失败，请重新分配当前章节" to "AI phân vai thất bại. Hãy thử phân vai lại cho chương hiện tại.",
+    "系统默认" to "Mặc định hệ thống",
+    "系统 TTS" to "Giọng hệ thống",
+    "1.百度" to "1. Baidu",
+    "2.阿里云语音" to "2. Giọng đọc Alibaba Cloud",
+    "🌈Next引擎-长按切换音色" to "🌈 Bộ đọc Next · Nhấn giữ để đổi giọng",
+    "Speech Recognition and Synthesis from Google" to "Nhận dạng và tổng hợp giọng nói của Google",
     "导出 JSON" to "Xuất JSON",
     "查询书架书籍" to "Tra cứu sách trong tủ",
     "读取书籍详情" to "Đọc thông tin sách",

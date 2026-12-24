@@ -142,7 +142,9 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
                             AppLog.putDebug("Reader selection action failed", error)
                             context.toastOnUi("文字操作失败，请缩小选区后重试")
                         } finally {
-                            callBack.onMenuActionFinally()
+                            if (action.itemId != R.id.reader_extend_selection_previous &&
+                                action.itemId != R.id.reader_extend_selection_next
+                            ) callBack.onMenuActionFinally()
                         }
                     },
                     onActionLongClick = { action ->
@@ -193,7 +195,18 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
                 title = context.getString(R.string.reader_paragraph_comment),
                 intent = null
             ) else null
-        )
+        ) + listOf(-1, 1).mapNotNull { direction ->
+            if (!callBack.canExtendSelection(direction)) return@mapNotNull null
+            val previous = direction < 0
+            TextMenuAction(
+                itemId = if (previous) R.id.reader_extend_selection_previous else R.id.reader_extend_selection_next,
+                actionId = if (previous) "selectionPreviousPage" else "selectionNextPage",
+                title = context.getString(
+                    if (previous) R.string.reader_extend_selection_previous else R.string.reader_extend_selection_next
+                ),
+                intent = null
+            )
+        }
     }
 
     fun upMenu() {
@@ -418,6 +431,8 @@ class TextActionMenu(private val context: Context, private val callBack: CallBac
         fun supportsReplaceRules(): Boolean = true
 
         fun hasSelectedParagraphComment(): Boolean = false
+
+        fun canExtendSelection(direction: Int): Boolean = false
 
         fun onMenuItemSelected(itemId: Int): Boolean
 

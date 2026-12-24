@@ -21,7 +21,7 @@
   var fieldBindingPages = null, fieldBindings = new Map();
   var continuous = template.type === 'scroll';
   var scrollMode = continuous || init.scrollMode === true, sourcePreparing = false;
-  var scrollPositions = [], scrollPixels = [], scrollShellRenderable = false;
+  var scrollPositions = [], scrollPoints = [], scrollPixels = [], scrollShellRenderable = false;
   var stageScrollers = new WeakMap();
   var viewport = {width: 1, height: 1};
   var source = document.createDocumentFragment();
@@ -1126,7 +1126,7 @@
       if (previous && previous[1] >= pixel[0]) previous[1] = Math.max(previous[1], pixel[1]);
       else merged.push(pixel);
     });
-    return {positions: positions, contents: contents, pixels: merged, shellRenderable: shellRenderable};
+    return {positions: positions, points: points, contents: contents, pixels: merged, shellRenderable: shellRenderable};
   }
   async function paginate(stage, expected, countHint, deadline) {
     var prepared = prepareLayoutSource(), breakToken, previousPosition;
@@ -1383,6 +1383,7 @@
         var previous = committedRoot;
         pages = result.pages; pageMap = map; committedRoot = stage; candidateRoot = null;
         scrollPositions = continuousIndex ? continuousIndex.positions : [];
+        scrollPoints = continuousIndex ? continuousIndex.points : [];
         scrollPixels = continuousIndex ? continuousIndex.pixels : [];
         scrollShellRenderable = continuousIndex ? continuousIndex.shellRenderable : false;
         committedRoot.setAttribute('data-reader-runtime-stage', 'committed');
@@ -1529,7 +1530,14 @@
     }
     visualBusy = true;
     try {
-      if (method === 'setPage' || method === 'setActivationPage' || method === 'commitPage') {
+      var selectionTurnPage = -1;
+      if (method === 'extendSelection') {
+        selectionTurnInFlight = true;
+        selectionTurnPage = extendSelection(args[0], args[1]);
+        if (selectionTurnPage >= 0) {
+          await emitHook('pageChange', {page: pageAt(pageIndex), pageIndex: pageIndex, pageCount: pageCount()});
+        }
+      } else if (method === 'setPage' || method === 'setActivationPage' || method === 'commitPage') {
         if (method === 'commitPage') {
           await updateFields(args[1]);
           await waitForLayout();
@@ -1567,8 +1575,14 @@
         await twoFrames();
         if (!layoutBusy && generation === expected) break;
       }
-    } finally { visualBusy = false; }
-    if (active && !failure) postState(command.requestId, method === 'setToken');
+    } finally { visualBusy = false; selectionTurnInFlight = false; }
+    if (active && !failure) {
+      postState(command.requestId, method === 'setToken');
+      if (method === 'extendSelection') {
+        post('selectionTurn', {requestId: command.requestId, pageIndex: selectionTurnPage});
+        if (selectionTurnPage >= 0) reportSelection();
+      }
+    }
   }
   window.addEventListener('message', function (event) {
     if (!active || event.source !== parent) return;
@@ -1654,7 +1668,7 @@
     postState();
     return Promise.all(workers);
   }
-  var selectionReported = false;
+  var selectionReported = false, selectionExtension = null, selectionTurnInFlight = false;
   function releaseSelectionLayout() {
     if (selectionDeferredLayout) { selectionDeferredLayout = false; requestLayout('selection-end'); }
   }
@@ -1662,26 +1676,169 @@
     clearLater(selectionTimer);
     var selection = getSelection(), hadSelection = selectionReported || !!(selection && !selection.isCollapsed);
     selectionReported = false;
+    selectionExtension = null;
     if (selection && selection.rangeCount) selection.removeAllRanges();
     if (hadSelection) post('selection', {text: '', rects: [], viewportWidth: viewport.width, viewportHeight: viewport.height});
     releaseSelectionLayout();
     return hadSelection;
   }
+
+  function selectionBodyRanges(page) {
+    return orderedSlots(page).map(function (slot) {
+      var content = slot.querySelector('.reader-template-flow-content');
+      var range = document.createRange();
+      range.selectNodeContents(content || slot);
+      return range;
+    });
+  }
+  function selectionBodyText(range, bodyRanges) {
+    return bodyRanges.map(function (body) {
+      if (range.compareBoundaryPoints(Range.END_TO_START, body) >= 0 ||
+          range.compareBoundaryPoints(Range.START_TO_END, body) <= 0) return '';
+      var clipped = body.cloneRange();
+      if (range.compareBoundaryPoints(Range.START_TO_START, body) > 0) clipped.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, body) < 0) clipped.setEnd(range.endContainer, range.endOffset);
+      var content = clipped.cloneContents();
+      content.querySelectorAll('script,style,noscript,[hidden],[data-reader-text-ignore]').forEach(function (node) { node.remove(); });
+      content.querySelectorAll('p,div,li,dt,dd,br,h1,h2,h3,h4,h5,h6,blockquote,pre,td,tr').forEach(function (node) {
+        node.after(document.createTextNode(node.localName === 'td' ? '\t' : '\n'));
+      });
+      return content.textContent;
+    }).join('\n').trim();
+  }
+  function selectionExtensionText(selected) {
+    return Array.from(selected.keys()).sort(function (a, b) { return a - b; })
+      .map(function (index) { return selected.get(index).text; }).join('\n');
+  }
+  function selectionPageEdge(bodyRanges, direction) {
+    var fromEnd = direction < 0;
+    var ranges = fromEnd ? bodyRanges.slice().reverse() : bodyRanges;
+    for (var i = 0; i < ranges.length; i++) {
+      var root = ranges[i].commonAncestorContainer;
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (node) {
+          return ranges[i].intersectsNode(node) && node.data.trim() &&
+            !node.parentElement.closest('script,style,noscript,[hidden],[data-reader-text-ignore]') ?
+            NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        }
+      });
+      var node = root.nodeType === Node.TEXT_NODE ? root : fromEnd ? walker.lastChild() : walker.nextNode();
+      while (node) {
+        var low = node === ranges[i].startContainer ? ranges[i].startOffset : 0;
+        var high = node === ranges[i].endContainer ? ranges[i].endOffset : node.length;
+        var data = node.data.slice(low, high);
+        var first = data.search(/\S/u), last = data.trimEnd().length;
+        if (first >= 0 && !node.parentElement.closest('script,style,noscript,[hidden],[data-reader-text-ignore]')) {
+          var start = graphemeStart(data, fromEnd ? last - 1 : first);
+          var end = fromEnd ? last : start + 1;
+          while (end < data.length && !fromEnd && graphemeStart(data, end) === start) end++;
+          var edge = document.createRange();
+          edge.setStart(node, low + start); edge.setEnd(node, low + end);
+          return edge;
+        }
+        node = root === node ? null : fromEnd ? walker.previousNode() : walker.nextNode();
+      }
+    }
+    return null;
+  }
+  function extendSelection(direction, expectedPage) {
+    var next = pageIndex + direction;
+    if ((direction !== -1 && direction !== 1) ||
+        expectedPage !== pageIndex || next < 0 || next >= pageCount()) return -1;
+    var selection = getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return -1;
+    var current = selection.getRangeAt(0);
+    if (!pageAt(pageIndex).contains(current.commonAncestorContainer)) return -1;
+    var body = selectionBodyRanges(pageAt(pageIndex));
+    if (!selectionBodyText(current, body)) return -1;
+    if (continuous) {
+      var start = scrollPoints[next], end = scrollPoints[next + 1];
+      if (!start || !end) return -1;
+      var segment = document.createRange();
+      segment.setStart(start.node, start.offset); segment.setEnd(end.node, end.offset);
+      var destination = selectionPageEdge([segment], direction);
+      if (!destination) return -1;
+      var expanded = current.cloneRange();
+      if (direction < 0 && expanded.comparePoint(destination.startContainer, destination.startOffset) < 0) {
+        expanded.setStart(destination.startContainer, destination.startOffset);
+      } else if (direction > 0 && expanded.comparePoint(destination.endContainer, destination.endOffset) > 0) {
+        expanded.setEnd(destination.endContainer, destination.endOffset);
+      }
+      if (expanded.toString().length > 128 * 1024) return -1;
+      activationBoundary = '';
+      selection.removeAllRanges();
+      selection.addRange(expanded);
+      showPage(next);
+      return next;
+    }
+    var edge = selectionPageEdge(selectionBodyRanges(pageAt(next)), direction);
+    if (!edge) return -1;
+    var selected = new Map(selectionExtension ? selectionExtension.pages : []);
+    var extended = current.cloneRange();
+    var boundary = body[direction < 0 ? 0 : body.length - 1];
+    if (!selected.has(next)) {
+      if (direction < 0) extended.setStart(boundary.startContainer, boundary.startOffset);
+      else extended.setEnd(boundary.endContainer, boundary.endOffset);
+      selected.set(pageIndex, {range: extended, text: selectionBodyText(extended, body)});
+      selected.set(next, {range: edge, text: edge.toString()});
+    }
+    var text = selectionExtensionText(selected);
+    if (text.length > 128 * 1024) return -1;
+    activationBoundary = '';
+    showPage(next);
+    selection.removeAllRanges();
+    var targetRange = selected.get(next).range;
+    selection.addRange(targetRange.cloneRange());
+    selectionExtension = {pages: selected, text: text, range: selection.getRangeAt(0).cloneRange()};
+    return next;
+  }
+  function reportSelection() {
+    if (selectionTurnInFlight) return;
+    var selection = getSelection(), text = selection ? selection.toString() : '', rects = [];
+    var scrollBox = continuous && committedRoot ? scrollViewport(committedRoot) : null;
+    if (scrollBox && text && selection.rangeCount) {
+      text = selectionBodyText(selection.getRangeAt(0), selectionBodyRanges(pageAt(pageIndex)));
+    }
+    if (selectionExtension) {
+      var range = text && selection.rangeCount === 1 && selection.getRangeAt(0), previous = selectionExtension.range;
+      if (range && range.compareBoundaryPoints(Range.START_TO_START, previous) === 0 &&
+          range.compareBoundaryPoints(Range.END_TO_END, previous) === 0) {
+        text = selectionExtension.text;
+      } else if (range && pageAt(pageIndex).contains(range.commonAncestorContainer) &&
+          range.compareBoundaryPoints(Range.END_TO_START, previous) < 0 &&
+          range.compareBoundaryPoints(Range.START_TO_END, previous) > 0) {
+        var bodyText = selectionBodyText(range, selectionBodyRanges(pageAt(pageIndex)));
+        if (bodyText) {
+          var selected = selectionExtension.pages;
+          var copy = range.cloneRange();
+          selected.set(pageIndex, {range: copy, text: bodyText});
+          var fullText = selectionExtensionText(selected);
+          if (fullText.length <= 128 * 1024) {
+            text = fullText;
+            selectionExtension = {pages: selected, text: text, range: copy};
+          } else selectionExtension = null;
+        } else selectionExtension = null;
+      } else selectionExtension = null;
+    }
+    if (!text && !selectionReported) { releaseSelectionLayout(); return; }
+    if (selection && text) for (var index = 0; index < selection.rangeCount; index++) {
+      Array.prototype.forEach.call(selection.getRangeAt(index).getClientRects(), function (rect) {
+        if (rects.length >= 512 || !viewportRect(rect)) return;
+        var left = scrollBox ? Math.max(scrollBox.left, rect.left) : rect.left;
+        var top = scrollBox ? Math.max(scrollBox.top, rect.top) : rect.top;
+        var right = scrollBox ? Math.min(scrollBox.right, rect.right) : rect.right;
+        var bottom = scrollBox ? Math.min(scrollBox.bottom, rect.bottom) : rect.bottom;
+        if (right > left && bottom > top) rects.push({left: left, top: top, right: right, bottom: bottom});
+      });
+    }
+    selectionReported = !!text;
+    post('selection', {text: text, rects: rects, viewportWidth: viewport.width, viewportHeight: viewport.height});
+    if (!text) releaseSelectionLayout();
+  }
   var selectionTimer = 0;
   document.addEventListener('selectionchange', function () {
     clearLater(selectionTimer);
-    selectionTimer = later(function () {
-      var selection = getSelection(), text = selection ? selection.toString() : '', rects = [];
-      if (!text && !selectionReported) { releaseSelectionLayout(); return; }
-      if (selection && text) for (var index = 0; index < selection.rangeCount; index++) {
-        Array.prototype.forEach.call(selection.getRangeAt(index).getClientRects(), function (rect) {
-          if (rects.length < 512 && viewportRect(rect)) rects.push({left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom});
-        });
-      }
-      selectionReported = !!text;
-      post('selection', {text: text, rects: rects, viewportWidth: viewport.width, viewportHeight: viewport.height});
-      if (!text) releaseSelectionLayout();
-    }, 20);
+    selectionTimer = later(reportSelection, 20);
   });
   function imageTarget(target) {
     var element = target && target.nodeType === Node.ELEMENT_NODE ? target : target && target.parentElement;
@@ -1925,6 +2082,9 @@
       '.reader-template-flow-viewport{display:flow-root;position:relative;overflow:hidden;box-sizing:content-box;min-width:0;min-height:0;}'+
       '.reader-template-flow-content{display:flow-root;box-sizing:border-box;width:100%;min-width:0;}'+
       '.reader-template-flow-content img{max-width:100%;max-height:calc(var(--reader-flow-height) - 1em);object-fit:contain;}'+
+      '.reader-template-flow-content table{max-width:100%;width:100%;table-layout:fixed;border-collapse:collapse;}'+
+      '.reader-template-flow-content :is(th,td){overflow-wrap:anywhere;padding:.2em .35em;vertical-align:top;}'+
+      '.reader-template-flow-content ruby{ruby-position:over;}'+
       'body[data-reader-template-type="scroll"] .reader-template-page{position:relative!important;inset:auto!important;height:auto!important;min-height:100%;overflow:visible;}'+
       'body[data-reader-template-type="scroll"] [data-reader-flow]{height:auto!important;max-height:none!important;overflow:visible;column-count:auto;column-width:auto;}'+
       'body[data-reader-template-type="scroll"] .reader-template-flow-viewport{width:100%;height:auto!important;max-height:none!important;overflow:visible;column-count:auto;column-width:auto;}'+

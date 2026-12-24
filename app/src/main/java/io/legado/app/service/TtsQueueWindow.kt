@@ -33,6 +33,9 @@ internal class TtsQueueWindow(private val capacity: Int) {
     val queuedCount: Int
         get() = queuedCueIndexes.size
 
+    val firstQueuedCueIndex: Int?
+        get() = queuedCueIndexes.firstOrNull()
+
     fun reset(token: TtsQueueToken, startCueIndex: Int) {
         activeToken = token
         nextCueIndex = startCueIndex.coerceAtLeast(0)
@@ -67,6 +70,22 @@ internal class TtsQueueWindow(private val capacity: Int) {
         }
         exhausted = true
         return null
+    }
+
+    /**
+     * Android speaks this queue in order. A callback for a later queued cue means earlier
+     * cues no longer occupy the engine, even if an engine omitted their completion callbacks.
+     */
+    fun discardBefore(token: TtsQueueToken, cueIndex: Int): Int {
+        if (!isActive(token) || cueIndex !in queuedCueIndexes) return 0
+        var discarded = 0
+        val iterator = queuedCueIndexes.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next() == cueIndex) break
+            iterator.remove()
+            discarded++
+        }
+        return discarded
     }
 
     fun complete(token: TtsQueueToken, cueIndex: Int): Boolean {

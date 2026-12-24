@@ -22,8 +22,6 @@ class TranslationRulesAndroidTest {
     @Test
     fun bundledV21LoadsOnAndroidIcu() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        org.junit.Assume.assumeTrue("Optional local Rule.txt is not bundled",
-            context.assets.list("translate/vietphrase").orEmpty().contains("Rule.txt"))
         val text = context.assets.open("translate/vietphrase/Rule.txt").bufferedReader().use { it.readText() }
         val rules = TranslationRules.parse(text).requireValid()
         assertEquals(633, rules.size)

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_appearance_style">App style</string>
+    <string name="app_appearance_default">Default</string>
+    <string name="app_appearance_editorial">Editorial</string>
+    <string name="app_appearance_editorial_summary">Warm paper tones, serif headlines and quiet accents. Applies to the app and reader.</string>
+    <string name="app_appearance_neumorphism">Neumorphism</string>
+    <string name="app_appearance_neumorphism_summary">Soft sculpted controls and cool tones. Applies to the app and reader.</string>
+</resources>

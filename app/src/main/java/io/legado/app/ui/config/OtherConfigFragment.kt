@@ -181,6 +181,12 @@ class OtherConfigFragment : ComposeSettingFragment() {
                             visible = booleanSetting(PreferKey.autoRefresh, false)
                         ),
                         switch(
+                            key = PreferKey.blockBackgroundSourceNavigation,
+                            title = getString(R.string.block_background_source_navigation),
+                            summary = getString(R.string.block_background_source_navigation_summary),
+                            defaultValue = false
+                        ),
+                        switch(
                             key = PreferKey.defaultToRead,
                             title = getString(R.string.pt_default_read),
                             summary = getString(R.string.ps_default_read),

@@ -73,17 +73,17 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         result.uri?.let { uri ->
             if (importing) return@registerForActivityResult
             lifecycleScope.launch {
-                setImporting(true, "正在导入${currentAssetLabel}…")
+                setImporting(true, getString(R.string.listen_import_progress, currentAssetLabel))
                 kotlin.runCatching {
                     withContext(Dispatchers.IO) { importTrack(uri) }
                 }.onSuccess {
                     selectedIds.clear()
                     notifyAudioChanged()
                     finishImportingAndLoad()
-                    toastOnUi("导入完成")
+                    toastOnUi(getString(R.string.listen_import_done))
                 }.onFailure {
                     finishImportingAndLoad()
-                    toastOnUi(it.localizedMessage ?: "导入失败")
+                    toastOnUi(it.localizedMessage ?: getString(R.string.listen_import_failed))
                 }
             }
         }
@@ -93,7 +93,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         if (uris.isEmpty()) return@registerForActivityResult
         if (importing) return@registerForActivityResult
         lifecycleScope.launch {
-            setImporting(true, "正在批量导入${currentAssetLabel}…")
+            setImporting(true, getString(R.string.listen_batch_progress, currentAssetLabel))
             var success = 0
             kotlin.runCatching {
                 withContext(Dispatchers.IO) {
@@ -108,10 +108,10 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
                 selectedIds.clear()
                 if (success > 0) notifyAudioChanged()
                 finishImportingAndLoad()
-                toastOnUi("已导入 $success 个${currentAssetLabel}")
+                toastOnUi(getString(R.string.listen_import_item_count, success, currentAssetLabel))
             }.onFailure {
                 finishImportingAndLoad()
-                toastOnUi(it.localizedMessage ?: "批量导入失败")
+                toastOnUi(it.localizedMessage ?: getString(R.string.listen_batch_import_failed))
             }
         }
     }
@@ -127,7 +127,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         pendingExportPackageFile?.delete()
         pendingExportPackageFile = null
         result.uri?.let {
-            toastOnUi("已导出${currentAssetLabel} ZIP")
+            toastOnUi(getString(R.string.listen_export_done, currentAssetLabel))
         }
     }
 
@@ -143,14 +143,14 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     }
 
     private fun initView() = binding.run {
-        titleBar.title = "智能音频"
+        titleBar.title = getString(R.string.listen_ai_audio)
         tabBar.visibility = View.VISIBLE
         tabBar.background = UiCorner.opaqueRounded(
             themeCardColorOrDefault(),
             UiCorner.actionRadius(this@ReadAloudBgmManageActivity)
         )
-        btnDay.text = "配乐"
-        btnNight.text = "音效"
+        btnDay.text = getString(R.string.listen_bgm)
+        btnNight.text = getString(R.string.listen_sfx)
         btnDay.setOnClickListener { switchAssetType(ReadAloudBgmTrack.TYPE_BGM) }
         btnNight.setOnClickListener { switchAssetType(ReadAloudBgmTrack.TYPE_SFX) }
         btnAdd.visibility = View.GONE
@@ -164,10 +164,10 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, MENU_IMPORT, 0, "导入").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_EXPORT_PACKAGE, 1, "导出 ZIP").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_ADD_GROUP, 2, "新增分组").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-        menu.add(0, MENU_MANAGE_GROUPS, 3, "管理分组").setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_IMPORT, 0, getString(R.string.listen_import)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_EXPORT_PACKAGE, 1, getString(R.string.listen_export_zip)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_ADD_GROUP, 2, getString(R.string.listen_add_group)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        menu.add(0, MENU_MANAGE_GROUPS, 3, getString(R.string.listen_manage_groups)).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
         return super.onCompatCreateOptionsMenu(menu)
     }
 
@@ -187,9 +187,9 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             visibility = View.GONE
-            addView(batchActionButton("批量分组") { moveSelected() })
-            addView(batchActionButton("删除") { deleteSelected() })
-            addView(batchActionButton("取消选择") {
+            addView(batchActionButton(getString(R.string.listen_move_batch)) { moveSelected() })
+            addView(batchActionButton(getString(R.string.delete)) { deleteSelected() })
+            addView(batchActionButton(getString(R.string.listen_deselect)) {
                 selectedIds.clear()
                 load()
             })
@@ -229,25 +229,25 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun showImportActions() {
         if (importing) {
-            toastOnUi(importingText.ifBlank { "正在导入，请稍候" })
+            toastOnUi(importingText.ifBlank { getString(R.string.listen_import_wait) })
             return
         }
         selector(
-            "导入智能音频",
+            getString(R.string.listen_import_audio),
             listOf(
-                "批量导入${currentAssetLabel}",
-                "导入单个${currentAssetLabel}",
-                "导入配乐 ZIP",
-                "导入音效 ZIP",
-                "新增分组",
-                "管理分组"
+                getString(R.string.listen_batch_import, currentAssetLabel),
+                getString(R.string.listen_import_one, currentAssetLabel),
+                getString(R.string.listen_import_music_zip),
+                getString(R.string.listen_import_effect_zip),
+                getString(R.string.listen_add_group),
+                getString(R.string.listen_manage_groups)
             )
         ) { _, index ->
             when (index) {
                 0 -> importAudios.launch("audio/*")
                 1 -> importAudio.launch {
                     mode = HandleFileContract.FILE
-                    title = "导入${currentAssetLabel}"
+                    title = getString(R.string.listen_import_asset, currentAssetLabel)
                     allowExtensions = arrayOf("mp3", "wav", "m4a", "aac", "ogg", "flac")
                 }
                 2 -> openAudioPackageImport(ReadAloudBgmTrack.TYPE_BGM)
@@ -263,7 +263,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         pendingPackageAssetType = ReadAloudBgmTrack.normalizeAssetType(assetType)
         importAudioPackage.launch {
             mode = HandleFileContract.FILE
-            title = "导入${assetLabel(pendingPackageAssetType)} ZIP"
+            title = getString(R.string.listen_import_asset_zip, assetLabel(pendingPackageAssetType))
             allowExtensions = arrayOf("zip")
         }
     }
@@ -272,15 +272,15 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         val normalized = ReadAloudBgmTrack.normalizeAssetType(assetType)
         val label = assetLabel(normalized)
         selector(
-            "导入${label} ZIP",
+            getString(R.string.listen_import_asset_zip, label),
             listOf(
-                "清空旧${label}并导入",
-                "追加导入"
+                getString(R.string.listen_replace_assets, label),
+                getString(R.string.listen_append_import)
             )
         ) { _, index ->
             val replaceOld = index == 0
             lifecycleScope.launch {
-                setImporting(true, "正在导入${label} ZIP…")
+                setImporting(true, getString(R.string.listen_zip_importing, label))
                 kotlin.runCatching {
                     withContext(Dispatchers.IO) {
                         importAudioPackage(uri, normalized, replaceOld = replaceOld)
@@ -293,10 +293,10 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
                     updateAssetTabs()
                     notifyAudioChanged()
                     finishImportingAndLoad()
-                    toastOnUi("已导入 $count 个${label}")
+                    toastOnUi(getString(R.string.listen_import_item_count, count, label))
                 }.onFailure {
                     finishImportingAndLoad()
-                    toastOnUi(it.localizedMessage ?: "音频包导入失败")
+                    toastOnUi(it.localizedMessage ?: getString(R.string.listen_audio_import_failed))
                 }
             }
         }
@@ -304,13 +304,13 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun exportCurrentAudioPackage() {
         if (importing) {
-            toastOnUi(importingText.ifBlank { "正在处理，请稍候" })
+            toastOnUi(importingText.ifBlank { getString(R.string.listen_processing) })
             return
         }
         val assetType = currentAssetType
         val label = assetLabel(assetType)
         lifecycleScope.launch {
-            setImporting(true, "正在整理${label} ZIP…")
+            setImporting(true, getString(R.string.listen_zip_preparing, label))
             val result = kotlin.runCatching {
                 withContext(Dispatchers.IO) { buildAudioPackageZip(assetType) }
             }
@@ -320,7 +320,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
                 pendingExportPackageFile = data
                 exportAudioPackage.launch {
                     mode = HandleFileContract.EXPORT
-                    title = "导出${label} ZIP"
+                    title = getString(R.string.listen_export_asset_zip, label)
                     fileData = HandleFileContract.FileData(
                         "${label}包_${System.currentTimeMillis()}.zip",
                         data,
@@ -328,7 +328,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
                     )
                 }
             }.onFailure {
-                toastOnUi(it.localizedMessage ?: "${label} ZIP 导出失败")
+                toastOnUi(it.localizedMessage ?: getString(R.string.listen_export_zip_failed, label))
             }
         }
     }
@@ -344,15 +344,15 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             adapter.submit(buildRows())
             updateBatchActionBar()
             binding.tvSummary.text = if (importing) {
-                importingText.ifBlank { "正在导入…" }
+                importingText.ifBlank { getString(R.string.listen_importing) }
             } else if (tracks.isEmpty()) {
                 if (currentAssetType == ReadAloudBgmTrack.TYPE_SFX) {
-                    "暂无音效。导入短音频并添加标签后，AI 可以为开门、脚步、撞击等候选事件选择音效。"
+                    getString(R.string.listen_no_effects)
                 } else {
-                    "暂无配乐。导入音乐后，AI 可以按段落范围选择配乐。"
+                    getString(R.string.listen_no_music)
                 }
             } else {
-                "${tracks.size} 个${currentAssetLabel} · ${groups.size.coerceAtLeast(1)} 个分组 · 已选 ${selectedIds.size}"
+                getString(R.string.listen_group_summary, tracks.size, currentAssetLabel, groups.size.coerceAtLeast(1), selectedIds.size)
             }
         }
     }
@@ -386,7 +386,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         importing = value
         importingText = if (value) text else ""
         binding.recyclerView.alpha = if (value) 0.45f else 1f
-        binding.tvSummary.text = if (value) text.ifBlank { "正在导入…" } else binding.tvSummary.text
+        binding.tvSummary.text = if (value) text.ifBlank { getString(R.string.listen_importing) } else binding.tvSummary.text
         updateBatchActionBar()
     }
 
@@ -397,9 +397,9 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun assetLabel(assetType: String): String {
         return if (ReadAloudBgmTrack.normalizeAssetType(assetType) == ReadAloudBgmTrack.TYPE_SFX) {
-            "音效"
+            getString(R.string.listen_sfx)
         } else {
-            "配乐"
+            getString(R.string.listen_bgm)
         }
     }
 
@@ -409,16 +409,16 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun showGroupEditor(group: ReadAloudBgmGroup? = null) {
         val binding = DialogEditTextBinding.inflate(layoutInflater).apply {
-            editView.hint = "分组名称"
+            editView.hint = getString(R.string.listen_group_name)
             editView.setText(group?.name.orEmpty())
             editView.setSelection(editView.text?.length ?: 0)
         }
-        alert(if (group == null) "新增分组" else "编辑分组") {
+        alert(if (group == null) getString(R.string.listen_add_group) else getString(R.string.listen_edit_group)) {
             customView { binding.root }
             okButton {
                 val name = binding.editView.text?.toString()?.trim().orEmpty()
                 if (name.isBlank()) {
-                    toastOnUi("分组名称不能为空")
+                    toastOnUi(getString(R.string.listen_group_name_required))
                     return@okButton
                 }
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -447,12 +447,12 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     private fun showGroupManage() {
         val managedGroups = groups.filterNot { it.isDefaultGroup() }
         if (managedGroups.isEmpty()) {
-            toastOnUi("暂无分组")
+            toastOnUi(getString(R.string.listen_no_groups))
             return
         }
-        selector("管理分组", managedGroups.map { it.displayName() }) { _, index ->
+        selector(getString(R.string.listen_manage_groups), managedGroups.map { it.displayName() }) { _, index ->
             val group = managedGroups[index]
-            selector(group.displayName(), listOf("编辑分组", "删除分组")) { _, action ->
+            selector(group.displayName(), listOf(getString(R.string.listen_edit_group), getString(R.string.listen_delete_group))) { _, action ->
                 when (action) {
                     0 -> showGroupEditor(group)
                     1 -> confirmDeleteGroup(group)
@@ -463,11 +463,11 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun confirmDeleteGroup(group: ReadAloudBgmGroup) {
         if (group.isDefaultGroup()) {
-            toastOnUi("默认分组不能删除")
+            toastOnUi(getString(R.string.listen_default_group_delete))
             return
         }
-        alert("删除分组") {
-            setMessage("确定删除“${group.displayName()}”？组内${currentAssetLabel}会移回默认分组，本地文件不会删除。")
+        alert(getString(R.string.listen_delete_group)) {
+            setMessage(getString(R.string.listen_delete_group_confirm, group.displayName(), currentAssetLabel))
             okButton {
                 lifecycleScope.launch(Dispatchers.IO) {
                     appDb.readAloudBgmDao.resetTrackGroup(group.id, currentAssetType)
@@ -489,7 +489,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         val target = File(folder, "${System.currentTimeMillis()}_${displayName.toSafeFileName(extension)}")
         contentResolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("无法读取音频文件")
+        } ?: error(getString(R.string.listen_unreadable_audio))
         val checksum = target.inputStream().use { MD5Utils.md5Encode(it) }
         val duration = readDuration(target)
         val now = System.currentTimeMillis()
@@ -577,18 +577,18 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
                     entry = zip.nextEntry
                 }
             }
-        } ?: error("无法读取音频包")
-        if (imported == 0) error("音频包内没有可导入的音频")
+        } ?: error(getString(R.string.listen_unreadable_package))
+        if (imported == 0) error(getString(R.string.listen_audio_package_empty))
         return imported
     }
 
     private fun buildAudioPackageZip(assetType: String): File {
         val normalizedType = ReadAloudBgmTrack.normalizeAssetType(assetType)
         val exportTracks = appDb.readAloudBgmDao.enabledTracksByType(normalizedType)
-        if (exportTracks.isEmpty()) error("暂无可导出的${assetLabel(normalizedType)}")
+        if (exportTracks.isEmpty()) error(getString(R.string.listen_nothing_to_export, assetLabel(normalizedType)))
         val exportGroups = appDb.readAloudBgmDao.groupsByType(normalizedType).associateBy { it.id }
         val entries = buildPackageExportEntries(exportTracks, exportGroups)
-        if (entries.isEmpty()) error("没有可导出的本地音频文件")
+        if (entries.isEmpty()) error(getString(R.string.listen_no_audio_export))
         val output = File.createTempFile("read_aloud_${normalizedType}_", ".zip", cacheDir)
         runCatching {
         ZipOutputStream(output.outputStream().buffered()).use { zip ->
@@ -617,8 +617,8 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             val file = File(track.filePath)
             if (!file.exists() || file.length() <= 0L) return@mapNotNull null
             val groupName = exportGroups[track.groupId]?.name
-                ?.takeUnless { it == "默认分组" }
-                ?: "默认分组"
+                ?.takeUnless { it == DEFAULT_GROUP_NAME }
+                ?: DEFAULT_GROUP_NAME
             val extension = track.fileName.substringAfterLast('.', "mp3").lowercase(Locale.ROOT)
             val safeFileName = track.fileName
                 .ifBlank { "${track.displayName()}.$extension" }
@@ -689,7 +689,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             val read = read(buffer)
             if (read < 0) break
             total += read
-            require(total <= maxBytes) { "音频包配置文件过大" }
+            require(total <= maxBytes) { getString(R.string.listen_audio_package_size) }
             output.write(buffer, 0, read)
         }
         return output.toString(Charsets.UTF_8.name())
@@ -709,7 +709,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             val groupName = desc.substringBefore('｜')
                 .substringBefore('|')
                 .trim()
-                .ifBlank { "默认分组" }
+                .ifBlank { DEFAULT_GROUP_NAME }
             val tags = desc.replace('｜', ',')
                 .replace('|', ',')
                 .split(',', '，')
@@ -771,18 +771,18 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun ensureDefaultGroup(assetType: String = currentAssetType): Long {
         val normalized = ReadAloudBgmTrack.normalizeAssetType(assetType)
-        groups.firstOrNull { (it.id == 0L || it.name == "默认分组") && it.assetType == normalized }?.let { return it.id }
-        appDb.readAloudBgmDao.groupsByType(normalized).firstOrNull { it.name == "默认分组" }?.let { return it.id }
+        groups.firstOrNull { (it.id == 0L || it.name == DEFAULT_GROUP_NAME) && it.assetType == normalized }?.let { return it.id }
+        appDb.readAloudBgmDao.groupsByType(normalized).firstOrNull { it.name == DEFAULT_GROUP_NAME }?.let { return it.id }
         val now = System.currentTimeMillis()
         return appDb.readAloudBgmDao.insertGroup(
-            ReadAloudBgmGroup(name = "默认分组", assetType = normalized, sortOrder = 0, createdAt = now, updatedAt = now)
+            ReadAloudBgmGroup(name = DEFAULT_GROUP_NAME, assetType = normalized, sortOrder = 0, createdAt = now, updatedAt = now)
         )
     }
 
     private fun ensureGroup(name: String, assetType: String = currentAssetType): Long {
         val normalizedType = ReadAloudBgmTrack.normalizeAssetType(assetType)
-        val normalized = name.trim().ifBlank { "默认分组" }
-        if (normalized == "默认分组") return ensureDefaultGroup(normalizedType)
+        val normalized = name.trim().ifBlank { DEFAULT_GROUP_NAME }
+        if (normalized == DEFAULT_GROUP_NAME) return ensureDefaultGroup(normalizedType)
         appDb.readAloudBgmDao.groupsByType(normalizedType).firstOrNull { it.name == normalized }?.let { return it.id }
         val now = System.currentTimeMillis()
         return appDb.readAloudBgmDao.insertGroup(
@@ -797,7 +797,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     }
 
     private fun showTrackActions(track: ReadAloudBgmTrack) {
-        selector(track.displayName(), listOf("编辑标签", "默认音量", "移动分组", "删除")) { _, index ->
+        selector(track.displayName(), listOf(getString(R.string.listen_edit_tags), getString(R.string.listen_default_volume), getString(R.string.listen_move_group), getString(R.string.delete))) { _, index ->
             when (index) {
                 0 -> showTagsEditor(track)
                 1 -> showVolumeEditor(track)
@@ -809,11 +809,11 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
     private fun showTagsEditor(track: ReadAloudBgmTrack) {
         val binding = DialogEditTextBinding.inflate(layoutInflater).apply {
-            editView.hint = "标签用逗号分隔，例如 紧张,日常,战斗"
+            editView.hint = getString(R.string.listen_tag_examples)
             editView.setText(track.tags)
             editView.setSelection(editView.text?.length ?: 0)
         }
-        alert("编辑标签") {
+        alert(getString(R.string.listen_edit_tags)) {
             customView { binding.root }
             okButton {
                 val tags = binding.editView.text?.toString().orEmpty()
@@ -835,7 +835,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     private fun showVolumeEditor(track: ReadAloudBgmTrack) {
         val current = (track.defaultVolume * 100).toInt().coerceIn(0, 100)
         io.legado.app.ui.widget.number.NumberPickerDialog(this)
-            .setTitle("${track.assetTypeLabel()}默认音量")
+            .setTitle(getString(R.string.listen_asset_volume, assetLabel(track.assetType)))
             .setMinValue(0)
             .setMaxValue(100)
             .setValue(current)
@@ -856,16 +856,16 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     private fun moveSelected() {
         val ids = selectedIds.toList()
         if (ids.isEmpty()) {
-            toastOnUi("请先长按选择${currentAssetLabel}")
+            toastOnUi(getString(R.string.listen_select_assets, currentAssetLabel))
             return
         }
         moveTracks(ids)
     }
 
     private fun moveTracks(ids: List<Long>) {
-        val options = listOf(ReadAloudBgmGroup(id = 0L, name = "默认分组", assetType = currentAssetType)) +
+        val options = listOf(ReadAloudBgmGroup(id = 0L, name = DEFAULT_GROUP_NAME, assetType = currentAssetType)) +
             groups.filterNot { it.isDefaultGroup() }
-        selector("选择分组", options.map { it.displayName() }) { _, index ->
+        selector(getString(R.string.listen_choose_group), options.map { it.localizedName() }) { _, index ->
             val groupId = options[index].id
             lifecycleScope.launch(Dispatchers.IO) {
                 appDb.readAloudBgmDao.moveTracks(ids, groupId)
@@ -879,15 +879,15 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     private fun deleteSelected() {
         val ids = selectedIds.toList()
         if (ids.isEmpty()) {
-            toastOnUi("请先长按选择${currentAssetLabel}")
+            toastOnUi(getString(R.string.listen_select_assets, currentAssetLabel))
             return
         }
         confirmDelete(ids)
     }
 
     private fun confirmDelete(ids: List<Long>) {
-        alert("删除${currentAssetLabel}") {
-            setMessage("确定删除选中的 ${ids.size} 个${currentAssetLabel}？文件也会从本地移除。")
+        alert(getString(R.string.listen_delete_assets, currentAssetLabel)) {
+            setMessage(getString(R.string.listen_delete_assets_confirm, ids.size, currentAssetLabel))
             okButton {
                 lifecycleScope.launch(Dispatchers.IO) {
                     ids.mapNotNull { appDb.readAloudBgmDao.track(it) }.forEach { track ->
@@ -911,7 +911,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     private fun String.toZipPathSegment(): String {
         return replace(Regex("""[\\/:*?"<>|]"""), "_")
             .trim()
-            .ifBlank { "默认分组" }
+            .ifBlank { DEFAULT_GROUP_NAME }
     }
 
     private fun String.toYamlScalar(): String {
@@ -928,7 +928,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
         val firstSegment = entryName.split('/').firstOrNull()
             ?.trim()
             ?.takeIf { it.isNotBlank() && it != entryName.substringAfterLast('/') }
-        return firstSegment ?: "默认分组"
+        return firstSegment ?: DEFAULT_GROUP_NAME
     }
 
     private fun fallbackTrackName(fileName: String): String {
@@ -943,7 +943,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             .findAll(fileName)
             .map { it.groupValues.getOrNull(1).orEmpty().trim() }
             .filter { it.isNotBlank() }
-        return (sequenceOf(groupName.takeIf { it != "默认分组" }.orEmpty()) + bracketTags)
+        return (sequenceOf(groupName.takeIf { it != DEFAULT_GROUP_NAME }.orEmpty()) + bracketTags)
             .filter { it.isNotBlank() }
             .distinct()
             .joinToString(",")
@@ -959,17 +959,20 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     }
 
     private fun groupName(groupId: Long): String {
-        if (groupId == 0L) return "默认分组"
-        return groups.firstOrNull { it.id == groupId }?.displayName() ?: "默认分组"
+        return groups.firstOrNull { it.id == groupId }?.localizedName()
+            ?: getString(R.string.listen_default_group)
     }
 
+    private fun ReadAloudBgmGroup.localizedName(): String =
+        if (isDefaultGroup()) getString(R.string.listen_default_group) else displayName()
+
     private fun ReadAloudBgmGroup.isDefaultGroup(): Boolean {
-        return id == 0L || name == "默认分组"
+        return id == 0L || name == DEFAULT_GROUP_NAME
     }
 
     private fun buildRows(): List<AudioRow> {
         val tracksByGroup = tracks.groupBy { it.groupId }
-        val rowGroups = (listOf(ReadAloudBgmGroup(id = 0L, name = "默认分组", assetType = currentAssetType, sortOrder = Int.MIN_VALUE)) + groups)
+        val rowGroups = (listOf(ReadAloudBgmGroup(id = 0L, name = DEFAULT_GROUP_NAME, assetType = currentAssetType, sortOrder = Int.MIN_VALUE)) + groups)
             .distinctBy { it.id }
             .filter { group -> group.id != 0L || tracksByGroup.containsKey(0L) || tracks.isEmpty() }
             .sortedWith(compareBy<ReadAloudBgmGroup> { it.sortOrder }.thenBy { it.id })
@@ -1130,10 +1133,10 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
 
         fun bind(row: AudioRow.GroupHeader) {
             val arrow = if (row.expanded) "▼" else "▶"
-            title.text = "$arrow ${row.group.displayName()}"
+            title.text = "$arrow ${row.group.localizedName()}"
             sub.text = buildList {
-                add("${row.count} 个${currentAssetLabel}")
-                if (row.selectedCount > 0) add("已选 ${row.selectedCount}")
+                add(getString(R.string.listen_asset_row_count, row.count, currentAssetLabel))
+                if (row.selectedCount > 0) add(getString(R.string.listen_selection_count, row.selectedCount))
             }.joinToString(" · ")
             itemView.setOnClickListener { toggleGroup(row.group.id) }
             itemView.setOnLongClickListener {
@@ -1154,9 +1157,9 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
             title.text = if (selected) "✓ ${track.displayName()}" else track.displayName()
             sub.text = buildList {
                 add(groupName(track.groupId))
-                add(track.assetTypeLabel())
+                add(assetLabel(track.assetType))
                 if (track.tags.isNotBlank()) add(track.tags)
-                add("音量 ${(track.defaultVolume * 100).toInt().coerceIn(0, 100)}%")
+                add(getString(R.string.listen_asset_volume_value, (track.defaultVolume * 100).toInt().coerceIn(0, 100)))
                 if (track.durationMs > 0) add("${track.durationMs / 1000}s")
             }.joinToString(" · ")
             itemView.setOnClickListener {
@@ -1179,6 +1182,7 @@ class ReadAloudBgmManageActivity : BaseActivity<ActivityThemeManageBinding>() {
     }
 
     companion object {
+        private const val DEFAULT_GROUP_NAME = "默认分组"
         private const val MENU_IMPORT = 1
         private const val MENU_EXPORT_PACKAGE = 2
         private const val MENU_ADD_GROUP = 3

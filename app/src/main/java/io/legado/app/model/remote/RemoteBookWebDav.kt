@@ -56,13 +56,16 @@ class RemoteBookWebDav(
         return RemoteBook(webDavFile)
     }
 
-    override suspend fun downloadRemoteBook(remoteBook: RemoteBook): Uri {
+    override suspend fun downloadRemoteBook(remoteBook: RemoteBook): Uri =
+        downloadRemoteBook(remoteBook, protectExisting = false)
+
+    suspend fun downloadRemoteBook(remoteBook: RemoteBook, protectExisting: Boolean): Uri {
         AppConfig.defaultBookTreeUri
             ?: throw NoStackTraceException("没有设置书籍保存位置!")
         if (!NetworkUtils.isAvailable()) throw NoStackTraceException("网络不可用")
         val webdav = WebDav(remoteBook.path, authorization)
         return webdav.downloadInputStream().let { inputStream ->
-            LocalBook.saveBookFile(inputStream, remoteBook.filename)
+            LocalBook.saveBookFile(inputStream, remoteBook.filename, protectExisting)
         }
     }
 

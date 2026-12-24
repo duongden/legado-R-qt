@@ -1,0 +1,8 @@
+<resources>
+    <string name="remember_source_import_group">记住此分组，下次导入时使用</string>
+    <string name="choose_restore_location">选择本地或云端备份</string>
+    <string name="restore_from_cloud">从云端恢复</string>
+    <string name="restore_from_local">从本地文件恢复</string>
+    <string name="cloud_restore_local_fallback">无法加载云端备份。\n%1$s\n是否从本地文件恢复？</string>
+    <string name="no_cloud_backup_found">未找到云端备份</string>
+</resources>

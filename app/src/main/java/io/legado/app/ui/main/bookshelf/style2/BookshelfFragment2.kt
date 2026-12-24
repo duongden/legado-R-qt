@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.isGone
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -188,7 +189,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                         ) {
                             if (focusedBook != null) {
                                 val display = focusedBook.display
-                                Text(display.name, style = MaterialTheme.typography.headlineSmall)
+                                Text(display.name, style = MaterialTheme.typography.titleMedium, fontSize = 16.sp)
                                 if (display.author.isNotBlank()) Text(display.author)
                                 if (display.originName.isNotBlank()) Text(display.originName)
                                 display.durChapterTitle?.takeIf(String::isNotBlank)?.let { Text(it) }

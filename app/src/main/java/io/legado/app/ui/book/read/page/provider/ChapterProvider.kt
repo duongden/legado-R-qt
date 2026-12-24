@@ -215,9 +215,9 @@ object ChapterProvider {
         }
         //间距
         lineSpacingExtra = ReadBookConfig.lineSpacingExtra / 10f
-        paragraphSpacing = ReadBookConfig.paragraphSpacing
-        titleTopSpacing = ReadBookConfig.titleTopSpacing.dpToPx()
-        titleBottomSpacing = ReadBookConfig.titleBottomSpacing.dpToPx()
+        paragraphSpacing = ReadBookConfig.pageParagraphSpacing
+        titleTopSpacing = ReadBookConfig.pageTitleTopSpacing.dpToPx()
+        titleBottomSpacing = ReadBookConfig.pageTitleBottomSpacing.dpToPx()
         val bodyIndent = ReadBookConfig.paragraphIndent
         indentCharWidth = if (bodyIndent.isNotEmpty()) {
             var indentWidth = StaticLayout.getDesiredWidth(bodyIndent, contentPaint)
@@ -251,6 +251,8 @@ object ChapterProvider {
                 }
 
                 fontPath.isNotEmpty() -> Typeface.createFromFile(fontPath)
+                ReadBookConfig.editorialAppearance -> Typeface.SERIF
+                ReadBookConfig.usesAppAppearance -> Typeface.SANS_SERIF
                 else -> when (AppConfig.systemTypefaces) {
                     1 -> Typeface.SERIF
                     2 -> Typeface.MONOSPACE
@@ -286,8 +288,12 @@ object ChapterProvider {
         val tPaint = TextPaint()
         tPaint.color = ReadBookConfig.textColor
         tPaint.letterSpacing = ReadBookConfig.letterSpacing
-        tPaint.typeface = titleFont
-        tPaint.textSize = with(ReadBookConfig) { textSize + titleSize }.toFloat().spToPx()
+        tPaint.typeface = when {
+            ReadBookConfig.editorialAppearance -> Typeface.SERIF
+            ReadBookConfig.usesAppAppearance -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            else -> titleFont
+        }
+        tPaint.textSize = ReadBookConfig.pageTitleTextSize.toFloat().spToPx()
         tPaint.isAntiAlias = true
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && AppConfig.optimizeRender) {
             tPaint.isLinearText = true

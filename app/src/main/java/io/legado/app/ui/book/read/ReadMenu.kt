@@ -17,6 +17,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -28,13 +30,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -48,9 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 import io.legado.app.R
 import io.legado.app.constant.BookType
 import io.legado.app.constant.EventBus
@@ -285,7 +290,7 @@ class ReadMenu @JvmOverloads constructor(
     private var contentObserver: ContentObserver? = null
 
     private val immersiveMenu: Boolean
-        get() = AppConfig.readBarStyleFollowPage && ReadBookConfig.durConfig.curBgType() == 0
+        get() = AppConfig.readBarStyleFollowPage && !ReadBookConfig.pageHasImageBackground
 
     private val showBrightnessView: Boolean
         get() = context.getPrefBoolean(PreferKey.showBrightnessView, true)
@@ -372,11 +377,11 @@ class ReadMenu @JvmOverloads constructor(
                     animationSpec = if (AppConfig.isEInkMode) snap() else tween(150)
                 )
             ) {
-                val statusBarHeight = WindowInsets.statusBars
+                val statusBarHeight = WindowInsets.safeDrawing
                     .asPaddingValues()
                     .calculateTopPadding()
                 Column(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 ) {
                     // 状态栏占位（带背景色，衔接顶栏）
                     Spacer(
@@ -495,18 +500,11 @@ class ReadMenu @JvmOverloads constructor(
             buttonLayout
         }
         val hasButtons = layout.firstRow.isNotEmpty() || layout.secondRow.isNotEmpty()
-        val primaryIds = setOf(ReadMenuButtonConfig.Builtin.CATALOG, ReadMenuButtonConfig.Builtin.READ_STYLE)
-        val primary = (layout.firstRow + layout.secondRow).filter {
-            it.type == ReadMenuButtonConfig.TYPE_BUILTIN && it.id in primaryIds
-        }
-        val extraFirst = layout.firstRow.filterNot(primary::contains)
-        val extraSecond = layout.secondRow.filterNot(primary::contains)
-        val hasExtra = extraFirst.isNotEmpty() || extraSecond.isNotEmpty()
-        var showExtra by remember { mutableStateOf(false) }
         val showBrightness = showBrightnessView && hasButtons
-        val navigationBarBottom = WindowInsets.navigationBars
+        val navigationBarBottom = WindowInsets.safeDrawing
             .asPaddingValues()
             .calculateBottomPadding()
+        val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
 
         Surface(
             modifier = Modifier
@@ -528,12 +526,15 @@ class ReadMenu @JvmOverloads constructor(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     .padding(
                         start = 14.dp,
                         top = 10.dp,
                         end = 14.dp,
                         bottom = 10.dp + navigationBarBottom
-                    ),
+                    )
+                    .heightIn(max = panelHeight)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // SeekBar 区域
@@ -601,32 +602,16 @@ class ReadMenu @JvmOverloads constructor(
                     )
                 }
 
-                if (primary.isNotEmpty() || hasExtra) {
-                    ReadMenuPrimaryButtonRow(
-                        buttons = primary,
-                        showMore = hasExtra,
-                        expanded = showExtra,
-                        customButtonMetadata = customButtonMetadata,
-                        autoPageActive = autoPageActive,
-                        isNightTheme = AppConfig.isNightTheme,
-                        style = style,
-                        onClick = ::handleMenuButtonClick,
-                        onLongClick = ::handleMenuButtonLongClick,
-                        onToggleMore = { showExtra = !showExtra }
-                    )
-                }
-                if (showExtra && hasExtra) {
-                    ReadMenuButtonGrid(
-                        firstRow = extraFirst,
-                        secondRow = extraSecond,
-                        customButtonMetadata = customButtonMetadata,
-                        autoPageActive = autoPageActive,
-                        isNightTheme = AppConfig.isNightTheme,
-                        style = style,
-                        onClick = { ref -> handleMenuButtonClick(ref) },
-                        onLongClick = { ref -> handleMenuButtonLongClick(ref) }
-                    )
-                }
+                ReadMenuButtonGrid(
+                    firstRow = layout.firstRow,
+                    secondRow = layout.secondRow,
+                    customButtonMetadata = customButtonMetadata,
+                    autoPageActive = autoPageActive,
+                    isNightTheme = AppConfig.isNightTheme,
+                    style = style,
+                    onClick = ::handleMenuButtonClick,
+                    onLongClick = ::handleMenuButtonLongClick
+                )
             }
         }
     }
@@ -634,9 +619,7 @@ class ReadMenu @JvmOverloads constructor(
     @Composable
     private fun rememberReadMenuStyle(): AppDialogStyle {
         val bgColor = if (immersiveMenu && !ReadBook.usesPageTemplate()) {
-            runCatching {
-                ReadBookConfig.durConfig.curBgStr().toColorInt()
-            }.getOrDefault(context.bottomBackground)
+            ReadBookConfig.solidPageBackgroundColor() ?: context.bottomBackground
         } else {
             context.bottomBackground
         }

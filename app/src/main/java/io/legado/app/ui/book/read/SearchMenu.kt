@@ -149,11 +149,11 @@ class SearchMenu @JvmOverloads constructor(
         binding.llBottomMenu.startAnimation(menuBottomOut)
     }
 
-    @SuppressLint("SetTextI18n")
     fun updateSearchInfo() {
         ReadBook.curTextChapter?.let {
-            binding.tvCurrentSearchInfo.text =
-                """${context.getString(R.string.search_content_size)}: ${searchResultList.size} / 当前章节: ${it.title}"""
+            binding.tvCurrentSearchInfo.text = context.getString(
+                R.string.search_content_result_and_chapter, searchResultList.size, it.title
+            )
         }
     }
 

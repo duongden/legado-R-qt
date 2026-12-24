@@ -22,6 +22,7 @@ import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefInt
 import io.legado.app.utils.getPrefString
 import java.io.File
+import io.legado.app.lib.theme.appearance.AppAppearance
 
 data class ThemeUiPalette(
     @param:ColorInt val cardColor: Int,
@@ -88,6 +89,7 @@ private val themeUiTypographyKeys = listOf(
 private val themeUiDependencyKeySet = (
     themeUiColorKeys + themeUiShapeKeys + themeUiTypographyKeys + listOf(
         PreferKey.themeMode,
+        PreferKey.appAppearanceStyle,
         PreferKey.cPrimary,
         PreferKey.cAccent,
         PreferKey.cBackground,
@@ -179,7 +181,7 @@ fun Context.themeUiSignature(): String {
         "shelf=${themeShelfColorOrDefault()}",
         "divider=${themeDividerColorOrDefault()}"
     ).joinToString("|")
-    return "mode=$themeMode|night=${AppConfig.isNightTheme}|eInk=${AppConfig.isEInkMode}|themeStore=${ThemeStore.valuesChanged(this)}|$rawPrefs|$shapePrefs|$computedColors"
+    return "mode=$themeMode|appearance=${AppAppearance.current(this).key}|night=${AppConfig.isNightTheme}|eInk=${AppConfig.isEInkMode}|themeStore=${ThemeStore.valuesChanged(this)}|$rawPrefs|$shapePrefs|$computedColors"
 }
 
 private fun Context.themePanelImageSignature(): String {
@@ -227,6 +229,7 @@ fun Context.themeShelfColorOrDefault(): Int {
 
 @ColorInt
 fun Context.themeDividerColorOrDefault(): Int {
+    if (AppAppearance.isEnabled(this)) return AppAppearance.palette(this).rule
     if (!hasCustomThemeSurfaceColors()) {
         return ContextCompat.getColor(this, R.color.bg_divider_line)
     }
@@ -247,6 +250,16 @@ fun Context.themeColorOrDefault(key: String, @ColorRes defaultColor: Int): Int {
 
 @ColorInt
 fun Context.themeColorOrNull(key: String): Int? {
+    if (AppAppearance.isEnabled(this)) {
+        val palette = AppAppearance.palette(this)
+        return when (key) {
+            PreferKey.themeCardColor -> palette.paper
+            PreferKey.themeMutedColor, PreferKey.themeTabBackgroundColor -> palette.panel
+            PreferKey.themeSearchFieldBackgroundColor -> palette.field
+            PreferKey.themeShelfColor -> palette.canvas
+            else -> null
+        }
+    }
     return getPrefString(ThemeRuntimeKeys.activeColorKey(key)).toThemeColorIntOrNull()
 }
 

@@ -44,7 +44,8 @@ object BookContent {
         body: String?,
         nextChapterUrl: String?,
         needSave: Boolean = true,
-        discoveryPreview: Boolean = false
+        discoveryPreview: Boolean = false,
+        dynamicCacheKey: String? = null
     ): String {
         body ?: throw NoStackTraceException(
             appCtx.getString(R.string.error_get_web_content, baseUrl)
@@ -200,7 +201,7 @@ object BookContent {
         if (!bookChapter.isVolume && contentStr.isBlank()) {
             throw ContentEmptyException("内容为空")
         }
-        if (needSave) {
+        if (needSave && (dynamicCacheKey == null || dynamicCacheKey == bookChapter.contentCacheFileName(book = book))) {
             BookHelp.saveContent(bookSource, book, bookChapter, contentStr)
         }
         return contentStr

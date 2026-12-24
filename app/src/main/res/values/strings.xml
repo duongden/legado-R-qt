@@ -1649,6 +1649,9 @@ function login() {
     <string name="allow_drop_down_refresh">Allow drop-down refresh</string>
     <string name="only_update_read">仅更新已读完</string>
     <string name="ps_only_update_read">自动刷新时，只更新已读完的书籍</string>
+    <string name="block_background_source_navigation">Block popups from background book sources</string>
+    <string name="block_background_source_navigation_summary">Keep shelf refresh and chapter prefetch from opening browsers or verification dialogs</string>
+    <string name="background_source_navigation_blocked">This book source needs interactive verification. Open the book to continue.</string>
     <string name="text_underline">Text underline</string>
     <string name="underline_stroke_width">Underline thickness</string>
     <string name="underline_dash_length">Dash length</string>
@@ -2589,4 +2592,9 @@ Selected text or question:
     <string name="bookshelf_import_result">Imported: %1$d; failed: %2$d; skipped: %3$d</string>
     <string name="source_option_selection">Select options</string>
     <string name="source_option_numbers">Enter option numbers</string>
+    <string name="bookshelf_search_current_group">Find in this group</string>
+    <string name="search_content_result_and_chapter">%1$d results · Current chapter: %2$s</string>
+    <string name="search_content_empty_cached">No matches in cached chapters. Download more chapters to search them.</string>
+    <string name="bookshelf_group_search_empty">No matching books</string>
+    <string name="tts_engine_unresponsive">The TTS engine stopped responding. Tap Play to try again.</string>
 </resources>

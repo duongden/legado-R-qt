@@ -4,6 +4,7 @@ import android.text.Layout
 import android.text.TextPaint
 import android.graphics.Color
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplate
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 
 data class EpubCoreLayoutConfig(
     val pageWidthPx: Int,
@@ -42,7 +43,8 @@ data class EpubCoreLayoutConfig(
     val readerBackgroundImage: Boolean = false,
     val readerChrome: EpubReaderChromeConfig = EpubReaderChromeConfig.DISABLED,
     val readerTemplate: EpubReaderTemplate? = null,
-    val readerTemplateNightMode: Boolean = false
+    val readerTemplateNightMode: Boolean = false,
+    val chapterHeader: ReaderChapterHeader? = null
 ) {
     val horizontalPaddingPx: Int
         get() = paddingLeftPx + paddingRightPx

@@ -46,6 +46,22 @@ class EpubPublicationTemplateDocumentTest {
         assertEquals("image", Jsoup.parse(source.html).selectFirst("figure")!!.attr("data-reader-kind"))
     }
 
+    @Test fun keepsTableSpansAndPronunciationMarkupInTheTemplateSource() {
+        val source = EpubPublicationTemplateDocument.source(
+            "<table><caption>Bảng</caption><tbody><tr><th rowspan='2'>Tên</th>" +
+                "<td><ruby>字<rt>zì</rt></ruby></td></tr><tr><td id='row-two'>Mục&thinsp;hai\u200D</td></tr></tbody></table>",
+            "https://epub.test/a.xhtml", null, null
+        )
+        val rendered = Jsoup.parse(source.html)
+        assertEquals("Bảng", rendered.selectFirst("table > caption")!!.text())
+        assertEquals("2", rendered.selectFirst("th")!!.attr("rowspan"))
+        assertEquals(2, rendered.select("table tr").size)
+        assertEquals("zì", rendered.selectFirst("td ruby rt")!!.text())
+        assertEquals("Mục\u2009hai\u200D", rendered.selectFirst("#row-two")!!.wholeText())
+        assertEquals("BảngTên字zìMục\u2009hai\u200D\n", source.plainText)
+        assertEquals("__legado_text_10", source.anchors["row-two"])
+    }
+
     @Test fun resourceBaseAndSrcsetSurviveReplacingPublisherHead() {
         val source = EpubPublicationTemplateDocument.source(
             "<head><base href='https://epub.test/Images/'><style>p{color:red}</style></head>" +
