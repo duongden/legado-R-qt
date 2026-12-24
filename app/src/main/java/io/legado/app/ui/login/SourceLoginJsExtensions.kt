@@ -26,7 +26,8 @@ class SourceLoginJsExtensions(
     activity: AppCompatActivity?,
     source: BaseSource?,
     bookType: Int = 0,
-    callback: Callback? = null
+    callback: Callback? = null,
+    private val translateBrowserContent: Boolean = false
 ) : RssJsExtensions(activity, source, bookType) {
     private val callbackRef: WeakReference<Callback> = WeakReference(callback)
     interface Callback {
@@ -124,7 +125,8 @@ class SourceLoginJsExtensions(
                         url,
                         html,
                         preloadJs,
-                        config
+                        config,
+                        translateContent = translateBrowserContent
                     )
                 )
             }

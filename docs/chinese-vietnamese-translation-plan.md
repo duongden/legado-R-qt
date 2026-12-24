@@ -1,6 +1,3 @@
-> Ghi chú bản public: tài liệu dưới đây ghi lại quá trình triển khai trước đây.
-> Bản repo này không kèm từ điển hoặc Rule.txt; xem [phạm vi phát hành](PUBLICATION.md).
-
 # Thêm dịch Trung → Việt vào legado-R
 
 ## 1. Mục tiêu và phạm vi

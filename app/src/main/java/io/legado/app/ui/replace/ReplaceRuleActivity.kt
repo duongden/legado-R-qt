@@ -28,6 +28,7 @@ import io.legado.app.ui.association.showShibbolethDialog
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.qrcode.QrCodeResult
 import io.legado.app.ui.replace.edit.ReplaceEditActivity
+import io.legado.app.ui.replace.edit.ReplaceRuleChange
 import io.legado.app.ui.widget.SelectActionBar
 import io.legado.app.ui.widget.compose.AppManagementAction
 import io.legado.app.ui.widget.compose.AppManagementMenuAction
@@ -80,6 +81,7 @@ class ReplaceRuleActivity : VMBaseActivity<ActivityReplaceRuleBinding, ReplaceRu
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) {
                 setResult(RESULT_OK)
+                ReplaceRuleChange.offerUndo(binding.root, lifecycleScope, it.data) { setResult(RESULT_OK) }
             }
         }
     private val importDoc = registerForActivityResult(HandleFileContract()) {
@@ -146,7 +148,7 @@ class ReplaceRuleActivity : VMBaseActivity<ActivityReplaceRuleBinding, ReplaceRu
                             iconRes = R.drawable.ic_add,
                             onClick = {
                                 editActivity.launch(
-                                    ReplaceEditActivity.startIntent(this@ReplaceRuleActivity)
+                                    ReplaceEditActivity.startIntent(this@ReplaceRuleActivity, bookUrl = intent.getStringExtra("bookUrl"))
                                 )
                             }
                         ),
@@ -316,7 +318,7 @@ class ReplaceRuleActivity : VMBaseActivity<ActivityReplaceRuleBinding, ReplaceRu
     override fun onCompatOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.menu_add_replace_rule ->
-                editActivity.launch(ReplaceEditActivity.startIntent(this))
+                editActivity.launch(ReplaceEditActivity.startIntent(this, bookUrl = intent.getStringExtra("bookUrl")))
 
             R.id.menu_group_manage -> showDialogFragment<GroupManageDialog>()
             R.id.menu_enabled_group -> {
@@ -474,7 +476,7 @@ class ReplaceRuleActivity : VMBaseActivity<ActivityReplaceRuleBinding, ReplaceRu
 
     private fun edit(rule: ReplaceRule) {
         setResult(RESULT_OK)
-        editActivity.launch(ReplaceEditActivity.startIntent(this, rule.id))
+        editActivity.launch(ReplaceEditActivity.startIntent(this, rule.id, bookUrl = intent.getStringExtra("bookUrl")))
     }
 
     private fun ruleMenuActions(rule: ReplaceRule): List<AppManagementMenuAction> {

@@ -41,4 +41,41 @@ class ChapterCacheMigrationAndroidTest {
             assertEquals("second", BookHelp.getContent(book, two))
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun sourceSwitchWithSameBookUrlKeepsBothPayloadsIsolated() {
+        val original = Book(bookUrl = "https://fixture.invalid/" + UUID.randomUUID(), name = "Same URL", origin = "first")
+        val second = original.copy(origin = "second")
+        val chapter = BookChapter(bookUrl = original.bookUrl, url = "https://fixture.invalid/chapter/1", title = "One")
+        val originalDir = BookHelp.getCacheDir(original)
+        val replacementDir = BookHelp.getCacheDir(second)
+        try {
+            assertNotEquals(originalDir, replacementDir)
+            originalDir.mkdirs()
+            File(originalDir, chapter.getFileName()).writeText("legacy from first")
+            original.migrateTo(second, emptyList())
+            assertNull(BookHelp.getContent(second, chapter))
+            BookHelp.saveText(second, chapter, "downloaded from second")
+            assertEquals("legacy from first", BookHelp.getContent(original.copy(), chapter))
+            assertEquals("downloaded from second", BookHelp.getContent(second.copy(), chapter))
+        } finally {
+            originalDir.deleteRecursively()
+            replacementDir.deleteRecursively()
+        }
+    }
+
+    @Test fun dynamicUrlDoesNotReuseTextAfterBookOrChapterVariablesChange() {
+        val book = Book(bookUrl = "https://fixture.invalid/" + UUID.randomUUID(), name = "Dynamic URL", origin = "fixture")
+        val chapter = BookChapter(bookUrl = book.bookUrl, url = "https://fixture.invalid/{{chapter.get('id')}}", title = "One")
+        val dir = BookHelp.getCacheDir(book)
+        try {
+            chapter.putVariable("id", "before")
+            BookHelp.saveText(book, chapter, "before")
+            assertEquals("before", BookHelp.getContent(book, chapter))
+            assertNull(BookHelp.getContent(book.copy(variable = """{"variant":"another"}"""), chapter))
+            chapter.putVariable("id", "after")
+            assertNull(BookHelp.getContent(book, chapter))
+            BookHelp.saveText(book, chapter, "after")
+            assertEquals("after", BookHelp.getContent(book, chapter.copy()))
+        } finally { dir.deleteRecursively() }
+    }
 }

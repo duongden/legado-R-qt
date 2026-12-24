@@ -18,9 +18,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
+import io.legado.app.data.appDb
 import io.legado.app.data.entities.ReplaceRule
 import io.legado.app.databinding.ActivityReplaceEditBinding
 import io.legado.app.lib.dialogs.SelectItem
+import io.legado.app.help.book.BookHelp
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.widget.keyboard.KeyboardToolPop
 import io.legado.app.utils.GSON
@@ -31,6 +33,7 @@ import io.legado.app.utils.showHelp
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.regex.Pattern
@@ -49,13 +52,15 @@ class ReplaceEditActivity :
             id: Long = -1,
             pattern: String? = null,
             isRegex: Boolean = false,
-            scope: String? = null
+            scope: String? = null,
+            bookUrl: String? = null
         ): Intent {
             val intent = Intent(context, ReplaceEditActivity::class.java)
             intent.putExtra("id", id)
             intent.putExtra("pattern", pattern)
             intent.putExtra("isRegex", isRegex)
             intent.putExtra("scope", scope)
+            intent.putExtra("bookUrl", bookUrl)
             return intent
         }
 
@@ -78,6 +83,8 @@ class ReplaceEditActivity :
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.replace_edit, menu)
+        menu.findItem(R.id.menu_preview_chapters)?.isVisible = intent.hasExtra("bookUrl") &&
+            intent.getStringExtra("bookUrl") != null
         return super.onCompatCreateOptionsMenu(menu)
     }
 
@@ -117,9 +124,10 @@ class ReplaceEditActivity :
         when (item.itemId) {
             R.id.menu_fullscreen_edit -> onFullEditClicked()
             R.id.menu_preview_replace -> previewReplacement()
+            R.id.menu_preview_chapters -> previewChapters()
             R.id.menu_revert_replace -> viewModel.originalDraft()?.let(::upReplaceView)
-            R.id.menu_save -> viewModel.save(getReplaceRule()) {
-                setResult(RESULT_OK)
+            R.id.menu_save -> viewModel.save(getReplaceRule()) { change ->
+                setResult(RESULT_OK, change.result())
                 finish()
             }
 
@@ -129,6 +137,61 @@ class ReplaceEditActivity :
             }
         }
         return true
+    }
+
+    private fun previewChapters() {
+        val bookUrl = intent.getStringExtra("bookUrl") ?: return
+        val draft = getReplaceRule()
+        if (draft.pattern.isEmpty() || draft.pattern.length > 256 || draft.replacement.length > 256) {
+            toastOnUi(R.string.reader_rule_test_limits)
+            return
+        }
+        if (draft.isRegex && draft.replacement.startsWith("@js:")) {
+            toastOnUi(R.string.reader_rule_test_js)
+            return
+        }
+        lifecycleScope.launch {
+            val excerpts = withContext(Dispatchers.IO) {
+                val book = appDb.bookDao.getBook(bookUrl) ?: return@withContext emptyList()
+                val chapters = appDb.bookChapterDao.getChapterList(
+                    bookUrl, (book.durChapterIndex - 2).coerceAtLeast(0), book.durChapterIndex + 2
+                )
+                chapters.filterNot { it.isVolume }.mapNotNull { chapter ->
+                    ensureActive()
+                    val input = if (draft.scopeContent) BookHelp.getContent(book, chapter)?.take(4000)
+                    else chapter.title.takeIf { draft.scopeTitle }
+                    input?.let { Triple(chapter.title, it, runCatching { applyDraft(draft, it) }.getOrNull()) }
+                }
+            }
+            val message = if (excerpts.isEmpty()) getString(R.string.reader_rule_preview_no_chapters)
+            else excerpts.joinToString("\n\n") { (title, input, output) ->
+                if (output == null) "$title\n${getString(R.string.reader_rule_test_timeout)}"
+                else if (input == output) "$title\n${getString(R.string.reader_rule_preview_unchanged)}"
+                else {
+                    val firstChange = input.commonPrefixWith(output).length
+                    val start = (firstChange - 24).coerceAtLeast(0)
+                    "$title\n− ${input.drop(start).take(160)}\n+ ${output.drop(start).take(160)}"
+                }
+            }
+            AlertDialog.Builder(this@ReplaceEditActivity)
+                .setTitle(R.string.reader_rule_preview_chapters)
+                .setMessage(message)
+                .setPositiveButton(R.string.close, null)
+                .show()
+        }
+    }
+
+    private fun applyDraft(draft: ReplaceRule, input: String): String {
+        if (!draft.isRegex) return input.replace(draft.pattern, draft.replacement)
+        val deadline = System.nanoTime() + 350_000_000L
+        val matcher = Pattern.compile(draft.pattern).matcher(PreviewInput(input, deadline))
+        val result = StringBuffer()
+        while (matcher.find()) {
+            matcher.appendReplacement(result, draft.replacement)
+            if (result.length > 32_000) return result.take(32_001).toString()
+        }
+        matcher.appendTail(result)
+        return result.toString()
     }
 
     private fun previewReplacement() {
@@ -165,22 +228,11 @@ class ReplaceEditActivity :
                 return@setOnClickListener
             }
             val input = sample.text.toString()
+            val draft = ReplaceRule(pattern = pattern, replacement = replacement, isRegex = regex)
             button.isEnabled = false
             lifecycleScope.launch {
                 val result = withContext(Dispatchers.Default) {
-                    runCatching {
-                        if (!regex) input.replace(pattern, replacement) else {
-                            val deadline = System.nanoTime() + 350_000_000L
-                            val matcher = Pattern.compile(pattern).matcher(PreviewInput(input, deadline))
-                            val result = StringBuffer()
-                            while (matcher.find()) {
-                                matcher.appendReplacement(result, replacement)
-                                if (result.length > 32_000) return@runCatching result.take(32_001).toString()
-                            }
-                            matcher.appendTail(result)
-                            result.toString()
-                        }
-                    }
+                    runCatching { applyDraft(draft, input) }
                 }
                 if (!dialog.isShowing) return@launch
                 after.text = result.fold(
@@ -252,7 +304,7 @@ class ReplaceEditActivity :
         replaceRule.scopeContent = cbScopeContent.isChecked
         replaceRule.scope = etScope.text.toString()
         replaceRule.excludeScope = etExcludeScope.text.toString()
-        replaceRule.timeoutMillisecond = etTimeout.text.toString().ifEmpty { "3000" }.toLong()
+        replaceRule.timeoutMillisecond = etTimeout.text.toString().toLongOrNull() ?: 3000L
         return replaceRule
     }
 

@@ -15,6 +15,8 @@ import io.legado.app.data.appDb
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.getFolderNameNoCache
+import io.legado.app.help.book.BookCacheNamespace
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isImage
 import io.legado.app.help.book.simulatedTotalChapterNum
@@ -166,7 +168,7 @@ data class Book(
 
     @Ignore
     @IgnoredOnParcel
-    private var folderName: String? = null
+    private var cachedFolderName: Pair<Triple<String, String, String>, String>? = null
 
     @get:Ignore
     @IgnoredOnParcel
@@ -356,12 +358,12 @@ data class Book(
     }
 
     fun getFolderName(): String {
-        folderName?.let {
-            return it
-        }
-        //防止书名过长,只取9位
-        folderName = getFolderNameNoCache()
-        return folderName!!
+        val identity = Triple(name, bookUrl, origin)
+        cachedFolderName?.takeIf { it.first == identity }?.let { return it.second }
+        val legacyFolder = getFolderNameNoCache()
+        val folder = if (isLocal) legacyFolder else BookCacheNamespace.resolve(this, legacyFolder)
+        cachedFolderName = identity to folder
+        return folder
     }
 
     fun toSearchBook() = SearchBook(
@@ -404,6 +406,10 @@ data class Book(
      * 迁移旧的书籍的一些信息到新的书籍中
      */
     fun migrateTo(newBook: Book, toc: List<BookChapter>): Book {
+        if (bookUrl == newBook.bookUrl && origin != newBook.origin) {
+            // Claim existing cache under its current source before replacing the database row.
+            getFolderName()
+        }
         if (toc.isNotEmpty()) {
             newBook.durChapterIndex = BookHelp
                 .getDurChapter(durChapterIndex, durChapterTitle, toc, totalChapterNum)

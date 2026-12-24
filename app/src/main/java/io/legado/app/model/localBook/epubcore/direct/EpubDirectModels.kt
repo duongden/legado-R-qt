@@ -372,6 +372,7 @@ class EpubDirectSession internal constructor(
         config.readerChromeGeometryKey.takeIf { it.isNotEmpty() }?.let {
             append('|').append(it)
         }
+        config.chapterHeader?.let { append("|chapterHeader:").append(it.hashCode()) }
         config.readerTemplateKey.takeIf { it.isNotEmpty() }?.let {
             append("|template:").append(it)
         }

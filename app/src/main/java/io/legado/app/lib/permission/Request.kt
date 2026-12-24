@@ -7,6 +7,7 @@ import android.os.Environment
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.legado.app.base.AppContextWrapper
 import io.legado.app.utils.startActivity
 import splitties.init.appCtx
 import splitties.systemservices.powerManager
@@ -45,7 +46,7 @@ internal class Request : OnRequestPermissionsResultCallback {
     }
 
     fun setRationale(@StringRes resId: Int) {
-        rationale = appCtx.getString(resId)
+        rationale = AppContextWrapper.wrap(appCtx).getString(resId)
     }
 
     fun setRationale(rationale: CharSequence) {

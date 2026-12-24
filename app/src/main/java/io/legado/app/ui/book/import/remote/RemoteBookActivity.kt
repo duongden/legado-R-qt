@@ -151,11 +151,17 @@ class RemoteBookActivity : BaseImportBookActivity<RemoteBookViewModel>(),
 
     @SuppressLint("NotifyDataSetChanged")
     override fun onClickSelectBarMainAction() {
-        binding.refreshProgressBar.isAutoLoading = true
-        viewModel.addToBookshelf(adapter.selected) {
-            adapter.selected.clear()
-            adapter.notifyDataSetChanged()
-            binding.refreshProgressBar.isAutoLoading = false
+        if (binding.refreshProgressBar.isAutoLoading) return
+        val selected = adapter.selected.toList().sortedBy { it.filename }
+        confirmImportBatch(selected.map { it.filename }) {
+            binding.refreshProgressBar.isAutoLoading = true
+            viewModel.addToBookshelf(selected, protectExisting = true) { completed ->
+                adapter.selected.clear()
+                adapter.selected.addAll(selected.filter { it.path !in completed })
+                adapter.notifyDataSetChanged()
+                upCountView()
+                binding.refreshProgressBar.isAutoLoading = false
+            }
         }
     }
 
@@ -216,8 +222,8 @@ class RemoteBookActivity : BaseImportBookActivity<RemoteBookViewModel>(),
             R.string.archive_not_found
         ) {
             okButton {
-                viewModel.addToBookshelf(hashSetOf(remoteBook)) {
-                    onDownloadFinish?.invoke()
+                viewModel.addToBookshelf(hashSetOf(remoteBook)) { completed ->
+                    if (remoteBook.path in completed) onDownloadFinish?.invoke()
                 }
             }
             noButton()

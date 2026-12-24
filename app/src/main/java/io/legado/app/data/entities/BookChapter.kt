@@ -8,6 +8,8 @@ import androidx.room.Ignore
 import androidx.room.Index
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
+import io.legado.app.constant.BookType
+import io.legado.app.help.book.ChapterHeading
 import io.legado.app.data.appDb
 import io.legado.app.exception.RegexTimeoutException
 import io.legado.app.help.RuleBigDataHelp
@@ -129,8 +131,25 @@ data class BookChapter(
         return "title|" + title.trim()
     }
 
-    fun contentCacheFileName(suffix: String = "nb"): String {
-        return "c-${MD5Utils.md5Encode16(contentCacheIdentity())}.$suffix"
+    fun contentCacheFileName(suffix: String = "nb", book: Book? = null): String {
+        val identity = contentCacheIdentity()
+        val dynamicIdentity = book?.takeIf { suffix == "nb" && hasDynamicContentUrl() }?.let {
+            // Include only a digest in the filename. Chapter variables can contain private data.
+            val context = GSON.toJson(listOf(identity, it.variable, variable))
+            MD5Utils.md5Encode(context)
+        }
+        return if (dynamicIdentity == null) "c-${MD5Utils.md5Encode16(identity)}.$suffix"
+        else "d-$dynamicIdentity.$suffix"
+    }
+
+    internal fun hasDynamicContentUrl(): Boolean =
+        !isVolume && ("{{" in url && "}}" in url || AppPattern.JS_PATTERN.matcher(url).find())
+
+    internal fun presentationTitle(book: ReplaceBook?): String {
+        val generatedTxt = book != null && book.tocUrl.isBlank() && book.originName.endsWith(".txt", true) &&
+            (book.type and BookType.local != 0 || book.origin == BookType.localTag ||
+                book.origin.startsWith(BookType.webDavTag)) && start != null && end != null
+        return ChapterHeading.autoTxtTitle(title, index, generatedTxt)
     }
 
     fun getDisplayTitle(
@@ -139,7 +158,7 @@ data class BookChapter(
         chineseConvert: Boolean = true,
         replaceBook: ReplaceBook? = null
     ): String {
-        var displayTitle = title.replace(AppPattern.rnRegex, "")
+        var displayTitle = presentationTitle(replaceBook).replace(AppPattern.rnRegex, "")
         if (chineseConvert) {
             when (AppConfig.chineseConverterType) {
                 1 -> displayTitle = ChineseUtils.t2s(displayTitle)

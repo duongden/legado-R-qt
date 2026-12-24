@@ -542,6 +542,22 @@ abstract class BaseReadAloudService : BaseService(),
             }
             readAloudByPage = (getPrefBoolean(PreferKey.readAloudByPage) && ReadBook.book?.usesParagraphReader != true)
             val baseCues = textChapter.buildReadAloudCues(readAloudByPage)
+            if (baseCues.isEmpty()) {
+                launch(Main) {
+                    if (!isActiveSession(sessionId, bookUrl, textChapter) ||
+                        !isStillCurrentChapter(bookUrl, textChapter)
+                    ) return@launch
+                    if (play && ReadBook.durChapterIndex < ReadBook.simulatedChapterSize - 1) {
+                        nextChapter()
+                    } else {
+                        playStop()
+                        releasePlaybackLocks()
+                        abandonFocus()
+                        markReadAloudStartUnavailable(pageIndex, startPos, getString(R.string.content_empty))
+                    }
+                }
+                return@execute
+            }
             postReadAloudPlaybackPhase(
                 if (play) ReadAloudPlaybackState.PHASE_PREPARING else ReadAloudPlaybackState.PHASE_PAUSED,
                 message = if (play) "准备朗读" else ""
@@ -789,12 +805,16 @@ abstract class BaseReadAloudService : BaseService(),
 
     abstract fun playStop()
 
-    @CallSuper
-    open fun pauseReadAloud(abandonFocus: Boolean = true) {
+    private fun releasePlaybackLocks() {
         if (useWakeLock) {
             if (wakeLock.isHeld) wakeLock.release()
             wifiLock?.let { if (it.isHeld) it.release() }
         }
+    }
+
+    @CallSuper
+    open fun pauseReadAloud(abandonFocus: Boolean = true) {
+        releasePlaybackLocks()
         pause = true
         if (abandonFocus) {
             abandonFocus()
@@ -831,6 +851,18 @@ abstract class BaseReadAloudService : BaseService(),
     }
 
     abstract fun upSpeechRate(reset: Boolean = false)
+
+    protected fun speechPosition(cueOffset: Int): Int {
+        val lastOffset = (contentList.getOrNull(nowSpeak)?.lastIndex ?: 0).coerceAtLeast(0)
+        return readAloudNumber + cueOffset.coerceIn(0, lastOffset)
+    }
+
+    protected fun updateSpeechPage(position: Int): Boolean {
+        val target = textChapter?.getPageIndexByCharIndex(position) ?: return false
+        if (target < 0 || target == pageIndex) return false
+        pageIndex = target
+        return true
+    }
 
     fun upTtsProgress(progress: Int) {
         val cue = readAloudCues.getOrNull(nowSpeak)

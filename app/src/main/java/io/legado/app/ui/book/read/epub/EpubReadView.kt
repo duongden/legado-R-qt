@@ -120,6 +120,9 @@ class EpubReadView @JvmOverloads constructor(
     val hasDirectContent: Boolean
         get() = directMode && initializedDirectLayer()?.hasVisibleDocument == true
 
+    internal val isFixedSelectionChapterCommit: Boolean
+        get() = initializedDirectLayer()?.isFixedSelectionChapterCommit == true
+
     init {
         isFocusable = true
         isClickable = true
@@ -315,6 +318,23 @@ class EpubReadView @JvmOverloads constructor(
     }
 
     fun getSelectedText(): String = selectedText
+
+    fun canExtendSelection(direction: Int): Boolean =
+        directMode && initializedDirectLayer()?.canExtendSelection(direction) == true
+
+    fun extendSelection(direction: Int, onResult: (Boolean) -> Unit) {
+        val layer = initializedDirectLayer()
+        if (!directMode || layer == null) {
+            onResult(false)
+            return
+        }
+        selectionMenuPresented = false
+        selectionMenuPending = true
+        layer.extendSelection(direction) { moved ->
+            if (!moved) notifySelectionMenuIfReady()
+            onResult(moved)
+        }
+    }
 
     fun clearSelection(notify: Boolean = true) {
         removeCallbacks(selectionMenuNotifyRunnable)

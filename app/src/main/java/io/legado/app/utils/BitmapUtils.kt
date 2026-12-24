@@ -58,21 +58,15 @@ object BitmapUtils {
      * @param height 想要显示的图片的高度
      * @return
      */
-    private fun calculateInSampleSize(
+    internal fun calculateInSampleSize(
         options: BitmapFactory.Options,
         width: Int? = null,
         height: Int? = null
     ): Int {
         //获取比例大小
-        val wRatio = width?.let { options.outWidth / it } ?: -1
-        val hRatio = height?.let { options.outHeight / it } ?: -1
-        //如果超出指定大小，则缩小相应的比例
-        return when {
-            wRatio > 1 && hRatio > 1 -> max(wRatio, hRatio)
-            wRatio > 1 -> wRatio
-            hRatio > 1 -> hRatio
-            else -> 1
-        }
+        val wRatio = width?.takeIf { it > 0 }?.let { options.outWidth / it } ?: 0
+        val hRatio = height?.takeIf { it > 0 }?.let { options.outHeight / it } ?: 0
+        return maxOf(1, wRatio, hRatio)
     }
 
     /** 从path中获取Bitmap图片

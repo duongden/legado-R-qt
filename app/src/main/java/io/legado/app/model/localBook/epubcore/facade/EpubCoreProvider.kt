@@ -64,6 +64,18 @@ object EpubCoreProvider {
         }
     }
 
+    internal suspend fun <T> withDirectSearchText(
+        book: Book,
+        search: suspend ((BookChapter) -> String) -> T
+    ): T {
+        val holder = synchronized(this) { acquire(book) }
+        return try {
+            search(holder.facade::directSearchText)
+        } finally {
+            synchronized(this) { release(holder) }
+        }
+    }
+
     fun openDirectSession(book: Book): EpubDirectSession {
         val holder = synchronized(this) { acquire(book) }
         val bookUrl = book.bookUrl

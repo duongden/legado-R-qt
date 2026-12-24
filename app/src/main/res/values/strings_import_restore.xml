@@ -1,0 +1,8 @@
+<resources>
+    <string name="remember_source_import_group">Remember this group for the next import</string>
+    <string name="choose_restore_location">Choose a local or cloud backup</string>
+    <string name="restore_from_cloud">Restore from cloud storage</string>
+    <string name="restore_from_local">Restore from a local file</string>
+    <string name="cloud_restore_local_fallback">Could not load cloud backups.\n%1$s\nRestore from a local file?</string>
+    <string name="no_cloud_backup_found">No cloud backup found</string>
+</resources>

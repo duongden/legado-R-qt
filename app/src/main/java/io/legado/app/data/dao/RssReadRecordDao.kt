@@ -18,6 +18,9 @@ interface RssReadRecordDao {
     @Query("select * from rssReadRecords where record = :record and origin = :origin")
     fun getRecord( record: String, origin: String): RssReadRecord?
 
+    @Query("select record from rssReadRecords where read = 1 and record in (:links)")
+    fun getReadLinks(links: List<String>): List<String>
+
     @Update
     fun update(vararg rssRecord: RssReadRecord)
 

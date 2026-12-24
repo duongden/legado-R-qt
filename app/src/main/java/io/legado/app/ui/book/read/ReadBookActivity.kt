@@ -111,6 +111,7 @@ import io.legado.app.help.book.update
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BubblePackageManager
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import io.legado.app.help.config.ReadTipConfig
 import io.legado.app.help.config.ShareNoteTemplateManager
 import io.legado.app.help.config.ThemeConfig
@@ -185,6 +186,7 @@ import io.legado.app.ui.book.read.config.ParagraphRuleQuickDialog
 import io.legado.app.ui.book.read.config.ReadMenuCustomButtonEditActivity
 import io.legado.app.ui.book.read.config.ReadMenuButtonManageActivity
 import io.legado.app.ui.book.read.config.ReadAloudDialog
+import io.legado.app.ui.book.read.config.ReaderSheetStyle
 import io.legado.app.ui.book.read.config.ReadStyleDialog
 import io.legado.app.ui.book.read.config.ReaderTemplateDialog
 import io.legado.app.ui.book.read.config.TipConfigDialog.Companion.TIP_COLOR
@@ -193,6 +195,7 @@ import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.ReadView
 import io.legado.app.ui.book.read.page.LottieImageBitmapCache
 import io.legado.app.ui.book.read.page.delegate.ScrollPageDelegate
+import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.ui.book.read.page.entities.PageDirection
 import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
@@ -232,6 +235,7 @@ import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.replace.ReplaceRuleActivity
 import io.legado.app.ui.replace.edit.ReplaceEditActivity
+import io.legado.app.ui.replace.edit.ReplaceRuleChange
 import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.PopupAction
 import io.legado.app.ui.widget.dialog.PhotoDialog
@@ -364,6 +368,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) {
                 viewModel.replaceRuleChanged()
+                ReplaceRuleChange.offerUndo(binding.root, lifecycleScope, it.data, viewModel::replaceRuleChanged)
             }
         }
     private val searchContentActivity =
@@ -550,6 +555,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private var libraryCloudSession: LibraryCloudSession? = null
     private var libraryCloudState: LibraryCloudState = LibraryCloudState.DISABLED
     private var lastReaderNightMode = AppConfig.isNightTheme
+    private var lastReaderAppearance = ReadBookConfig.readerAppearance
     private var epubLoadingWindow: EpubLoadingWindowOverlay? = null
 
     @SuppressLint("ClickableViewAccessibility")
@@ -629,24 +635,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         pendingParagraphViewport = restoredParagraphViewport
         binding.paragraphReadView.apply {
             onMenu = { showActionMenu() }
-            onPreviousChapter = { ReadBook.moveToPrevChapter(upContent = true, toLast = false) }
-            onNextChapter = { ReadBook.moveToNextChapter(upContent = true) }
             onTopItemChanged = { saveParagraphTop(it) }
             onUserScroll = { ReadBook.markReadAloudUserNavigation() }
-            onPlayPause = {
-                if (BaseReadAloudService.isPlay()) ReadAloud.pause(this@ReadBookActivity)
-                else if (BaseReadAloudService.isRun && BaseReadAloudService.pause && !ReadBook.isReadAloudUserNavigationActive()) {
-                    ReadAloud.resume(this@ReadBookActivity)
-                } else {
-                    val chapter = ReadBook.curTextChapter
-                    val position = topItem?.chapterPosition ?: ReadBook.durChapterPos
-                    if (chapter != null) {
-                        ReadBook.durChapterPos = position
-                        ReadBook.readAloud(startPos = position - chapter.getReadLength(chapter.getPageIndexByCharIndex(position)))
-                    }
-                }
-                updateControls()
-            }
         }
         volumeControlStream = AudioManager.STREAM_MUSIC
         binding.cursorLeft.setColorFilter(accentColor)
@@ -720,6 +710,15 @@ class ReadBookActivity : BaseReadBookActivity(),
                     EpubDirectAutoPager.Position(position.chapterIndex, position.pageIndex)
                 )
                 val expectedChapterIndex = epubCoreLoadingChapterIndex
+                if (isEpubCoreMode() && !epubCoreLoading &&
+                    binding.epubReadView.isFixedSelectionChapterCommit
+                ) {
+                    ReadBook.markReadAloudUserNavigation()
+                    pendingDirectReadAloudProgress = null
+                    directReadAloudTargetChapterIndex = null
+                    commitEpubCoreDisplayedChapter(position.chapterIndex, position.pageIndex)
+                    return
+                }
                 if (isEpubCoreMode() &&
                     epubDirectCallbackRequestSeq == 0L &&
                     !epubCoreLoading &&
@@ -979,6 +978,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (consumeGlobalReadAloudPanelOpen()) {
             return
         }
+        ReadBook.invalidateProgressSync()
+        syncDialog?.dismiss()
+        syncDialog = null
         viewModel.initData(intent) {
             if (openReadAloudPanel) {
                 openPendingReadAloudPanel()
@@ -1048,6 +1050,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         readerTemplateActiveClock.resume()
         binding.epubReadView.onDirectHostResume()
         ReadBook.readStartTime = System.currentTimeMillis()
+        val readerAppearance = ReadBookConfig.readerAppearance
+        val appearanceChanged = lastReaderAppearance != readerAppearance
+        lastReaderAppearance = readerAppearance
         if (bookChanged) {
             bookChanged = false
             ReadBook.callBack = this
@@ -1056,6 +1061,10 @@ class ReadBookActivity : BaseReadBookActivity(),
         } else {
             //web端阅读时，app处于阅读界面，本地记录会覆盖web保存的进度，在此处恢复
             ReadBook.applyWebBookProgress()
+            if (appearanceChanged && isInitFinish) {
+                binding.readMenu.reset()
+                handleReadConfigUpdate(listOf(1, 8))
+            }
         }
         upSystemUiVisibility()
         registerReceiver(timeBatteryReceiver, timeBatteryReceiver.filter)
@@ -1106,7 +1115,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         upSystemUiVisibility()
         if (ReadBook.inBookshelf) {
             if (AppConfig.syncBookProgressPlus) {
-                ReadBook.syncProgress()
+                ReadBook.syncProgress(saveOnExit = true)
             } else {
                 ReadBook.uploadProgress()
             }
@@ -1711,6 +1720,14 @@ class ReadBookActivity : BaseReadBookActivity(),
      */
     override fun onMenuItemSelected(itemId: Int): Boolean {
         when (itemId) {
+            R.id.reader_extend_selection_previous, R.id.reader_extend_selection_next -> {
+                val direction = if (itemId == R.id.reader_extend_selection_previous) -1 else 1
+                textActionMenu.dismiss()
+                binding.epubReadView.extendSelection(direction) { moved ->
+                    if (!moved) toastOnUi(R.string.reader_extend_selection_unavailable)
+                }
+                return true
+            }
             R.id.reader_selected_paragraph_comment -> {
                 selectedParagraphComment()?.let { action -> evalParagraphRuleClick(action.click, action.src) }
                 return true
@@ -1753,7 +1770,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                     ReplaceEditActivity.startIntent(
                         this,
                         pattern = text,
-                        scope = scopes.joinToString(";")
+                        scope = scopes.joinToString(";"),
+                        bookUrl = ReadBook.book?.bookUrl
                     )
                 )
                 return true
@@ -2183,6 +2201,9 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun hasSelectedParagraphComment(): Boolean = selectedParagraphComment() != null
+
+    override fun canExtendSelection(direction: Int): Boolean =
+        epubCoreActive && binding.epubReadView.canExtendSelection(direction)
 
     private fun selectedParagraphComment(): io.legado.app.ui.book.read.page.entities.column.ImageColumn? {
         if (epubCoreActive) return null
@@ -3012,6 +3033,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     private fun selectedReaderTemplate(): EpubReaderTemplate? {
+        if (ReadBookConfig.usesAppAppearance) return null
         ReadBook.book?.takeIf { it.isEpub }?.let { book ->
             val id = book.readConfig?.epubReaderTemplateId?.takeIf { it.isNotBlank() } ?: return null
             return EpubReaderTemplateStore.resolve(id)
@@ -3444,9 +3466,22 @@ class ReadBookActivity : BaseReadBookActivity(),
         val view = binding.epubReadView
         val template = selectedReaderTemplate()
         val scrollMode = ReadBook.pageAnim() == PageAnim.scrollPageAnim
-        val displayCutout = if (template != null || AppConfig.paddingDisplayCutouts) {
-            ViewCompat.getRootWindowInsets(view)
-                ?.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val displayCutout = if (template != null || AppConfig.paddingDisplayCutouts || ReadBookConfig.usesAppAppearance) {
+            ViewCompat.getRootWindowInsets(view)?.let { insets ->
+                if (ReadBookConfig.usesAppAppearance && template == null) {
+                    val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                    val gestures = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures())
+                    val origin = IntArray(2)
+                    view.getLocationInWindow(origin)
+                    val resolved = EpubTemplateSafeAreaPolicy.resolve(
+                        window.decorView.width.coerceAtLeast(origin[0] + view.width),
+                        window.decorView.height.coerceAtLeast(origin[1] + view.height),
+                        origin[0], origin[1], view.width, view.height,
+                        EpubTemplateSafeAreaPolicy.Insets(safe.left, safe.top, safe.right, maxOf(safe.bottom, gestures.bottom))
+                    )
+                    androidx.core.graphics.Insets.of(resolved.left, resolved.top, resolved.right, resolved.bottom)
+                } else insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            }
         } else {
             null
         }
@@ -3503,7 +3538,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             readerSafeInsetTopPx = displayCutout?.top ?: 0,
             readerSafeInsetRightPx = displayCutout?.right ?: 0,
             readerSafeInsetBottomPx = displayCutout?.bottom ?: 0,
-            paragraphSpacingPx = textHeightPx * ReadBookConfig.paragraphSpacing / 10f,
+            paragraphSpacingPx = textHeightPx * ReadBookConfig.pageParagraphSpacing / 10f,
             paragraphIndentPx = paragraphIndentPx,
             textPaint = textPaint,
             textFontWeight = ReadBookConfig.textWeight,
@@ -3516,7 +3551,10 @@ class ReadBookActivity : BaseReadBookActivity(),
             backgroundColor = backgroundColor,
             selectionColor = ContextCompat.getColor(this, R.color.btn_bg_press_2),
             readerBackgroundImage = epubReaderUsesImageBackground(),
-            readerChrome = buildEpubReaderChromeConfig()
+            readerChrome = buildEpubReaderChromeConfig(),
+            chapterHeader = ReadBook.book?.takeIf { ReadBookConfig.usesAppAppearance }?.let {
+                ReaderChapterHeader.create(this, it.name)
+            }
         )
     }
 
@@ -3543,7 +3581,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         val footerEnabled = footerMode == ReadTipConfig.FOOTER_MODE_SHOW
         if (!headerEnabled && !footerEnabled) return EpubReaderChromeConfig.DISABLED
 
-        val textSizePx = 12f.spToPx()
+        val textSizePx = (if (ReadBookConfig.usesAppAppearance) 10f else 12f).spToPx()
         val tipPaint = TextPaint().apply {
             isAntiAlias = true
             textSize = textSizePx
@@ -3570,7 +3608,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
         val footerHeightPx = if (footerEnabled) {
             lineHeightPx + footerPaddingTopPx + footerPaddingBottomPx +
-                dividerHeightPx.takeIf { ReadBookConfig.showFooterLine }.orZero()
+                dividerHeightPx.takeIf { ReadBookConfig.showFooterLine && !ReadBookConfig.usesAppAppearance }.orZero()
         } else {
             0
         }
@@ -3602,7 +3640,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             textColor = textColor,
             dividerColor = dividerColor,
             headerDividerEnabled = ReadBookConfig.showHeaderLine,
-            footerDividerEnabled = ReadBookConfig.showFooterLine,
+            footerDividerEnabled = ReadBookConfig.showFooterLine && !ReadBookConfig.usesAppAppearance,
             backgroundColor = Color.TRANSPARENT,
             backgroundAlpha = 0f,
             headerLeft = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderLeft),
@@ -3665,24 +3703,21 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     private fun epubReaderUsesImageBackground(): Boolean {
         if (selectedReaderTemplate() != null) return false
-        return ReadBookConfig.durConfig.curBgType() != 0
+        return ReadBookConfig.pageHasImageBackground
     }
 
     private fun epubReaderBackgroundColor(): Int {
         if (selectedReaderTemplate() != null) return android.graphics.Color.WHITE
-        val config = ReadBookConfig.durConfig
-        return runCatching {
-            if (config.curBgType() == 0) {
-                android.graphics.Color.parseColor(config.curBgStr())
-            } else {
-                ReadBookConfig.bgMeanColor.takeIf { android.graphics.Color.alpha(it) > 0 }
-                    ?: android.graphics.Color.rgb(250, 248, 241)
+        return ReadBookConfig.solidPageBackgroundColor()
+            ?: ReadBookConfig.bgMeanColor.takeIf {
+                ReadBookConfig.pageHasImageBackground && android.graphics.Color.alpha(it) > 0
             }
-        }.getOrDefault(android.graphics.Color.rgb(250, 248, 241))
+            ?: android.graphics.Color.rgb(250, 248, 241)
     }
 
     private fun epubCoreReaderFontName(): String? {
         return if (ReadBookConfig.textFont.isBlank()) {
+            if (ReadBookConfig.usesAppAppearance) return if (ReadBookConfig.editorialAppearance) "serif" else "sans-serif"
             when (AppConfig.systemTypefaces) {
                 1 -> "serif"
                 2 -> "monospace"
@@ -4188,6 +4223,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun notifyBookChanged() {
+        syncDialog?.dismiss()
+        syncDialog = null
         bookChanged = true
         if (!ReadBook.inBookshelf) {
             viewModel.removeFromBookshelf { super.finish() }
@@ -4373,7 +4410,7 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun openReplaceRule() {
         if (!supportsReplaceRules()) return
-        replaceActivity.launch(Intent(this, ReplaceRuleActivity::class.java))
+        replaceActivity.launch(Intent(this, ReplaceRuleActivity::class.java).putExtra("bookUrl", ReadBook.book?.bookUrl))
     }
 
     /**
@@ -4389,18 +4426,23 @@ class ReadBookActivity : BaseReadBookActivity(),
      * 打开搜索界面
      */
     override fun openSearchActivity(searchWord: String?) {
-        if (isEpubCoreMode()) {
+        val book = ReadBook.book ?: return
+        val directEpub = isEpubCoreMode() && book.isEpub
+        if (isEpubCoreMode() && !directEpub) {
             toastOnUi(R.string.native_reader_feature_only)
             return
         }
-        val book = ReadBook.book ?: return
+        val query = searchWord ?: viewModel.searchContentQuery
         searchContentActivity.launch {
             putExtra("bookUrl", book.bookUrl)
-            putExtra("searchWord", searchWord ?: viewModel.searchContentQuery)
+            putExtra("searchWord", query)
+            putExtra("directEpub", directEpub)
+            putExtra("chapterIndex", ReadBook.durChapterIndex)
             putExtra("searchResultIndex", viewModel.searchResultIndex)
-            viewModel.searchResultList?.first()?.let {
-                if (it.query == viewModel.searchContentQuery) {
-                    IntentData.put("searchResultList", viewModel.searchResultList)
+            viewModel.searchResultList?.let { results ->
+                val first = results.firstOrNull()
+                if (first != null && first.query == query && (first.directFragment != null) == directEpub) {
+                    putExtra("previousResults", IntentData.put(results))
                 }
             }
         }
@@ -5080,6 +5122,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private fun applyReadAloudPlayerSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding.navigationBar.visibility = View.GONE
+        val light = ReaderSheetStyle.appearancePalette(this) != null && !AppConfig.isNightTheme
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowCompat.getInsetsController(window, binding.root)?.run {
                 if (ReadBookConfig.hideNavigationBar) {
@@ -5092,8 +5135,6 @@ class ReadBookActivity : BaseReadBookActivity(),
                 } else {
                     show(WindowInsetsCompat.Type.statusBars())
                 }
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
             }
         }
         var flag = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -5109,7 +5150,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         window.decorView.systemUiVisibility = flag
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        setLightStatusBar(false)
+        setLightStatusBar(light)
+        WindowCompat.getInsetsController(window, binding.root).isAppearanceLightNavigationBars = light
     }
 
     override fun onNightThemeChanged() = binding.run {
@@ -5277,7 +5319,9 @@ class ReadBookActivity : BaseReadBookActivity(),
                     // delayed click to ReadBook's newly selected chapter.
                     if (!ownsSource() || ReadBook.durChapterIndex != chapter.index) return@withContext
                     BookHelp.ensureLegacyContentAlias(book, chapter)
-                    val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
+                    val java = SourceLoginJsExtensions(
+                        this@ReadBookActivity, source, BookType.text, translateBrowserContent = true
+                    )
                     runScriptWithContext {
                         source.evalJS(request.action.click) {
                             put("java", java)
@@ -5363,6 +5407,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                             preloadJs,
                             config,
                             getCommentWebViewSession(),
+                            translateContent = true,
                             onDismiss = {
                                 commentBrowserShowing = false
                                 commentBrowserOpening = false
@@ -5387,7 +5432,9 @@ class ReadBookActivity : BaseReadBookActivity(),
             if (!click.isNullOrBlank()) {
                 Coroutine.async(lifecycleScope,IO) {
                     val source = ReadBook.bookSource ?: return@async
-                    val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
+                    val java = SourceLoginJsExtensions(
+                        this@ReadBookActivity, source, BookType.text, translateBrowserContent = true
+                    )
                     val book = ReadBook.book ?: return@async
                     val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex) ?: throw Exception("no find chapter")
                     ensureCurrentChapterCacheForClick(book, chapter)
@@ -5428,7 +5475,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         if (evalParagraphRuleClick(click, src)) return
         Coroutine.async(lifecycleScope,IO) {
             val source = ReadBook.bookSource ?: return@async
-            val java = SourceLoginJsExtensions(this@ReadBookActivity, source, BookType.text)
+            val java = SourceLoginJsExtensions(
+                this@ReadBookActivity, source, BookType.text, translateBrowserContent = true
+            )
             val book = ReadBook.book ?: return@async
             val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, ReadBook.durChapterIndex) ?: throw Exception("no find chapter")
             ensureCurrentChapterCacheForClick(book, chapter)
@@ -5762,13 +5811,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     private fun sureSyncProgress(progress: BookProgress) {
-        alert(R.string.get_book_progress) {
-            setMessage(R.string.current_progress_exceeds_cloud)
-            okButton {
-                ReadBook.setProgress(progress)
-            }
-            noButton()
-        }
+        showProgressConfirmation(progress, R.string.current_progress_exceeds_cloud)
     }
 
     override fun openDirectTextChapter(index: Int, characterPosition: Int, success: (() -> Unit)?) {
@@ -5825,10 +5868,6 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     /* 全文搜索跳转 */
     override fun navigateToSearch(searchResult: SearchResult, index: Int) {
-        if (isEpubCoreMode()) {
-            skipToChapter(searchResult.chapterIndex)
-            return
-        }
         viewModel.searchResultIndex = index
         skipToSearch(searchResult)
     }
@@ -5970,6 +6009,18 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     /* 全文搜索跳转 */
     private fun skipToSearch(searchResult: SearchResult) {
+        if (isEpubCoreMode()) {
+            val fragment = searchResult.directFragment ?: return
+            binding.searchMenu.updateSearchInfo()
+            binding.epubReadView.clearSelection()
+            requestEpubCoreChapter(
+                index = searchResult.chapterIndex,
+                resetPageOffset = true,
+                navigationMode = EpubCoreNavigationMode.ExplicitReplace,
+                targetFragmentId = fragment
+            )
+            return
+        }
         if (searchResult.chapterIndex != ReadBook.durChapterIndex) {
             viewModel.openChapter(searchResult.chapterIndex) {
                 jumpToPosition(searchResult)
@@ -6252,11 +6303,18 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun sureNewProgress(progress: BookProgress) {
+        showProgressConfirmation(progress, R.string.cloud_progress_exceeds_current)
+    }
+
+    private fun showProgressConfirmation(progress: BookProgress, message: Int) {
+        val book = ReadBook.book ?: return
+        if (ReadBook.callBack !== this || isFinishing || isDestroyed) return
+        val isCurrentSession = ReadBook.progressSyncGuard(book)
         syncDialog?.dismiss()
         syncDialog = alert(R.string.get_book_progress) {
-            setMessage(R.string.cloud_progress_exceeds_current)
+            setMessage(message)
             okButton {
-                ReadBook.setProgress(progress)
+                if (isCurrentSession()) ReadBook.setProgress(progress)
             }
             noButton()
         }
@@ -6299,6 +6357,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun onDestroy() {
+        syncDialog?.dismiss()
+        syncDialog = null
         cancelPendingReaderChapterRequest()
         binding.epubReadView.setListener(null)
         epubLoadingWindow?.dismiss()
@@ -6364,6 +6424,15 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
+    private var highlightedReadAloudChapter: TextChapter? = null
+
+    private fun clearNativeReadAloudHighlight() {
+        if (highlightedReadAloudChapter?.updateReadAloudHighlight(null) == true) {
+            binding.readView.invalidateTextPage()
+        }
+        highlightedReadAloudChapter = null
+    }
+
     private fun isCurrentReadAloudProgress(progress: ReadAloudProgressState): Boolean {
         val book = ReadBook.book ?: return false
         if (progress.bookUrl.isNotBlank() && progress.bookUrl != book.bookUrl) return false
@@ -6416,7 +6485,6 @@ class ReadBookActivity : BaseReadBookActivity(),
             )
         }
         observeEvent<Int>(EventBus.ALOUD_STATE) {
-            binding.paragraphReadView.updateControls()
             if (it == Status.STOP) binding.paragraphReadView.updateReadAloudHighlight(null)
             val shouldOpenPendingPanel = pendingReadAloudPlayerOpen && it == Status.PLAY
             readAloudPlayerPanel.onAloudState(it, autoExpand = !shouldOpenPendingPanel)
@@ -6427,6 +6495,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 pendingReadAloudPlayerOpen = false
             }
             if (it == Status.STOP || it == Status.PAUSE) {
+                clearNativeReadAloudHighlight()
                 if (isEpubCoreMode()) {
                     if (it == Status.STOP) {
                         persistDirectVisualProgress()
@@ -6435,14 +6504,6 @@ class ReadBookActivity : BaseReadBookActivity(),
                     } else {
                         // While paused, durChapterPos remains the speech character offset.
                         ReadBook.saveRead(true)
-                    }
-                    return@observeEvent
-                }
-                ReadBook.curTextChapter?.let { textChapter ->
-                    val page = textChapter.getPageByReadPos(ReadBook.durChapterPos)
-                    if (page != null) {
-                        page.removePageAloudSpan()
-                        readView.upContent(resetPageOffset = false)
                     }
                 }
             }
@@ -6477,20 +6538,21 @@ class ReadBookActivity : BaseReadBookActivity(),
                 applyDirectReadAloudProgress(progress)
                 return@observeEvent
             }
-            if (BaseReadAloudService.isPlay() &&
-                !ReadBook.isReadAloudUserNavigationActive() &&
-                isCurrentReadAloudProgress(progress)
-            ) {
+            if (BaseReadAloudService.isPlay() && !ReadBook.isReadAloudUserNavigationActive()) {
                 ReadBook.curTextChapter?.let { textChapter ->
+                    if (highlightedReadAloudChapter !== textChapter) {
+                        clearNativeReadAloudHighlight()
+                        highlightedReadAloudChapter = textChapter
+                    }
+                    val byPage = getPrefBoolean(PreferKey.readAloudByPage)
+                    val highlightChanged = textChapter.updateReadAloudHighlight(chapterStart, byPage)
                     val previousPageIndex = ReadBook.durPageIndex
                     ReadBook.durChapterPos = chapterStart
-                    val pageIndex = ReadBook.durPageIndex
-                    val aloudSpanStart = chapterStart - textChapter.getReadLength(pageIndex)
-                    textChapter.getPage(pageIndex)?.upPageAloudSpan(aloudSpanStart)
-                    if (pageIndex != previousPageIndex) {
+                    if (ReadBook.durPageIndex != previousPageIndex) {
                         upContent()
-                    } else {
-                        readView.curPage.invalidateContentView()
+                        ReadBook.saveRead(true)
+                    } else if (highlightChanged) {
+                        readView.invalidateTextPage()
                     }
                 }
             }

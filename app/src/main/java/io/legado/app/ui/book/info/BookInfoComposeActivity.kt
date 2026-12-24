@@ -48,6 +48,7 @@ import io.legado.app.help.book.removeType
 import io.legado.app.help.config.BookInfoComponentConfig
 import io.legado.app.help.config.BookInfoPageStyle
 import io.legado.app.ui.book.info.compose.BookInfoFlatRoute
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.lib.dialogs.alert
@@ -209,7 +210,7 @@ class BookInfoComposeActivity :
         )
         composeView.setContent {
             val actions = remember { composeActions() }
-            if (BookInfoComponentConfig.loadStyle() == BookInfoPageStyle.FLAT) {
+            if (AppAppearance.isEnabled(this) || BookInfoComponentConfig.loadStyle() == BookInfoPageStyle.FLAT) {
                 BookInfoFlatRoute(state = uiState, actions = actions)
             } else {
                 BookInfoComposeRoute(state = uiState, actions = actions)

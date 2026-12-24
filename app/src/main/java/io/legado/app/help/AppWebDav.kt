@@ -1,7 +1,6 @@
 package io.legado.app.help
 
 import android.net.Uri
-import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
@@ -23,13 +22,10 @@ import io.legado.app.utils.AlphanumComparator
 import io.legado.app.utils.GSON
 import io.legado.app.utils.NetworkUtils
 import io.legado.app.utils.UrlUtil
-import io.legado.app.help.storage.BackupArchiveExtractor
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.isJson
 import io.legado.app.utils.normalizeFileName
-import io.legado.app.utils.removePref
-import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -85,8 +81,7 @@ object AppWebDav {
             val password = appCtx.getPrefString(PreferKey.webDavPassword)
             if (!account.isNullOrEmpty() && !password.isNullOrEmpty()) {
                 val mAuthorization = Authorization(account, password)
-                checkAuthorization(mAuthorization)
-                WebDav(rootWebDavUrl, mAuthorization).makeAsDir()
+                WebDav(rootWebDavUrl, mAuthorization).verifyBackupDirectory(createIfMissing = true)
                 WebDav(bookProgressUrl, mAuthorization).makeAsDir()
                 WebDav(exportsWebDavUrl, mAuthorization).makeAsDir()
                 WebDav(bgWebDavUrl, mAuthorization).makeAsDir()
@@ -98,15 +93,9 @@ object AppWebDav {
                 defaultBookWebDav = RemoteBookWebDav(rootBooksUrl, mAuthorization)
                 authorization = mAuthorization
             }
-        }
-    }
-
-    @Throws(WebDavException::class)
-    private suspend fun checkAuthorization(authorization: Authorization) {
-        if (!WebDav(rootWebDavUrl, authorization).check()) {
-            appCtx.removePref(PreferKey.webDavPassword)
-            appCtx.toastOnUi(R.string.webdav_application_authorization_error)
-            throw WebDavException(appCtx.getString(R.string.webdav_application_authorization_error))
+        }.onFailure {
+            currentCoroutineContext().ensureActive()
+            AppLog.put("WebDAV backup directory unavailable")
         }
     }
 
@@ -132,9 +121,7 @@ object AppWebDav {
     suspend fun restoreWebDav(name: String) {
         authorization?.let {
             val webDav = WebDav(rootWebDavUrl + name, it)
-            webDav.downloadTo(Backup.zipFilePath, true)
-            BackupArchiveExtractor.extract(File(Backup.zipFilePath), File(Backup.backupPath))
-            Restore.restoreLocked(Backup.backupPath)
+            Restore.restoreDownload { archive -> webDav.downloadTo(archive.absolutePath, true) }
         }
     }
 

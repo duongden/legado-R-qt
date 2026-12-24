@@ -133,7 +133,7 @@ android {
                     from(layout.buildDirectory.dir("outputs/apk/${variant.flavorName}/${variant.buildType.name}")) {
                         include("*.apk")
                     }
-                    into(rootProject.projectDir.parentFile)
+                    into(rootProject.layout.buildDirectory.dir("apks"))
                 }
             }
         }
@@ -279,6 +279,7 @@ dependencies {
     implementation(libs.json.path)
     implementation(libs.jsoupxpath)
     implementation(project(path: ':modules:book'))
+    implementation(project(path: ':modules:charset'))
     implementation(project(path: ':modules:rhino'))
 
     //JS rhino

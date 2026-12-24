@@ -1,6 +1,5 @@
 <resources>
     <string name="reader_paragraph_comment">Bình luận đoạn</string>
-    <string name="reader_less_actions">Thu gọn thao tác</string>
     <string name="reader_source_all">Tất cả (%1$d)</string>
     <string name="reader_source_new">Nguồn mới</string>
     <string name="reader_source_update">Bản cập nhật</string>

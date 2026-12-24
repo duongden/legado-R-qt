@@ -23,6 +23,7 @@ import io.legado.app.help.book.isUpError
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.sync
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.source.BackgroundSourceNavigation
 import io.legado.app.model.ReadBook
 import io.legado.app.model.webBook.WebBook
 import io.legado.app.utils.onEachParallel
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -151,7 +153,7 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     private fun startUpTocJob() {
         upPool()
         postUpBooksLiveData()
-        upTocJob = viewModelScope.launch(upTocPool) {
+        upTocJob = viewModelScope.launch(upTocPool + BackgroundSourceNavigation) {
             flow {
                 while (true) {
                     emit(waitUpTocBooks.poll() ?: break)
@@ -193,7 +195,9 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
             // 使用 putIfAbsent 确保只添加一次
             if (eventListenerSource.putIfAbsent(source, true) == null) {
                 // 通知监听事件的书源，书架刷新开始
-                SourceCallBack.callBackSource(viewModelScope, SourceCallBack.START_SHELF_REFRESH, source)
+                SourceCallBack.callBackSource(
+                    viewModelScope + BackgroundSourceNavigation, SourceCallBack.START_SHELF_REFRESH, source
+                )
             }
         }
         kotlin.runCatching {
@@ -204,16 +208,23 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
                 WebBook.runPreUpdateJs(source, book)
             }
             val toc = WebBook.getChapterListAwait(source, book).getOrThrow()
+            val previousToc = appDb.bookChapterDao.getChapterList(bookUrl)
             book.sync(oldBook)
             book.removeType(BookType.updateError)
-            if (book.bookUrl == bookUrl) {
-                appDb.bookDao.update(book)
-            } else {
-                appDb.bookDao.replace(oldBook, book)
-                BookHelp.updateCacheFolder(oldBook, book)
+            currentCoroutineContext().ensureActive()
+            appDb.runInTransaction {
+                if (book.bookUrl == bookUrl) {
+                    appDb.bookDao.update(book)
+                } else {
+                    appDb.bookDao.replace(oldBook, book)
+                }
+                appDb.bookChapterDao.delByBook(bookUrl)
+                appDb.bookChapterDao.insert(*toc.toTypedArray())
             }
-            appDb.bookChapterDao.delByBook(bookUrl)
-            appDb.bookChapterDao.insert(*toc.toTypedArray())
+            if (oldBook.origin == book.origin) {
+                BookHelp.remapContentCache(oldBook, previousToc, toc)
+            }
+            if (book.bookUrl != bookUrl) BookHelp.updateCacheFolder(oldBook, book)
             ReadBook.onChapterListUpdated(book, loadContent = false)
         }.onFailure {
             currentCoroutineContext().ensureActive()
@@ -244,7 +255,9 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     private fun finishShelfRefresh() {
         if (waitUpTocBooks.isNotEmpty() || onUpTocBooks.isNotEmpty()) return
         eventListenerSource.toList().forEach {
-            SourceCallBack.callBackSource(viewModelScope, SourceCallBack.END_SHELF_REFRESH, it.first)
+            SourceCallBack.callBackSource(
+                viewModelScope + BackgroundSourceNavigation, SourceCallBack.END_SHELF_REFRESH, it.first
+            )
         }
         eventListenerSource.clear()
     }

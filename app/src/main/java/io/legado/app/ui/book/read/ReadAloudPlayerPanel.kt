@@ -3,6 +3,9 @@ package io.legado.app.ui.book.read
 import io.legado.app.help.book.usesParagraphReader
 
 import io.legado.app.ui.widget.compose.fixedUiText
+import io.legado.app.ui.widget.compose.translatedText
+import io.legado.app.ui.widget.compose.translatedUiText
+import io.legado.app.utils.TranslateUtils.Kind.TITLE
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
@@ -47,11 +50,13 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -74,6 +79,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -108,13 +114,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import io.legado.app.utils.UiTranslation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -158,10 +168,14 @@ import io.legado.app.service.BaseReadAloudService
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composeActionShape
 import io.legado.app.lib.theme.composePanelShape
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.book.read.config.ReadAloudConfigDialog
 import io.legado.app.ui.book.read.config.ReaderSheetStyle
 import io.legado.app.ui.book.read.config.SpeechVoiceRoutePickerDialog
+import io.legado.app.ui.book.read.config.displaySubtitle
+import io.legado.app.ui.book.read.config.displayTitle
 import io.legado.app.ui.book.read.config.routeMatchesGroup
+import io.legado.app.ui.widget.compose.softReliefBackground
 import io.legado.app.ui.book.read.page.entities.ReadAloudCue
 import io.legado.app.ui.book.read.page.entities.ReadAloudTextCleaner
 import io.legado.app.ui.book.read.page.entities.TextParagraph
@@ -628,7 +642,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
         chapterModelCache = null
         roleDetailCollapsed = true
         roleDetailClosed = false
-        roleStatusText = "当前章节重新分配角色中"
+        roleStatusText = context.getString(R.string.listen_reassigning)
         roleStatusRunning = true
         roleStatusError = false
         roleStatusUntil = Long.MAX_VALUE
@@ -646,9 +660,9 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
     ) {
         Coroutine.async {
             val book = ReadBook.book
-                ?: return@async AiReadAloudRoleService.ManualSegmentAssignmentResult(false, "书籍不存在")
+                ?: return@async AiReadAloudRoleService.ManualSegmentAssignmentResult(false, context.getString(R.string.listen_book_missing))
             val chapter = ReadBook.curTextChapter
-                ?: return@async AiReadAloudRoleService.ManualSegmentAssignmentResult(false, "章节不存在")
+                ?: return@async AiReadAloudRoleService.ManualSegmentAssignmentResult(false, context.getString(R.string.listen_chapter_missing))
             val baseCues = chapter.buildReadAloudCues((context.getPrefBoolean(PreferKey.readAloudByPage) && ReadBook.book?.usesParagraphReader != true))
             AiReadAloudRoleService.updateCachedSegmentAssignment(
                 book = book,
@@ -741,7 +755,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
         val chapterCount = ReadBook.chapterSize.coerceAtLeast(chapterIndex + 1)
         val title = runCatching {
             ReadBook.book?.let { appDb.bookChapterDao.getChapter(it.bookUrl, chapterIndex)?.title }
-        }.getOrNull().orEmpty().ifBlank { "第 ${chapterIndex + 1} 章" }
+        }.getOrNull().orEmpty().ifBlank { context.getString(R.string.listen_chapter_number, chapterIndex + 1) }
         uiState = uiState.copy(
             chapterTitle = title,
             chapterIndexText = "${chapterIndex + 1}/$chapterCount",
@@ -750,7 +764,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             chapterPreview = buildChapterPreview(bookUrl, chapterIndex, chapterCount),
             progress = 0f,
             progressText = "0/0",
-            paragraphText = "章节加载中",
+            paragraphText = context.getString(R.string.listen_chapter_loading),
             paragraphIndex = 0,
             paragraphCount = 0,
             nearbyParagraphs = emptyList(),
@@ -763,7 +777,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             focusText = FocusTextUi(
                 key = "$bookUrl:$chapterIndex:loading",
                 sequence = chapterIndex * 100_000,
-                text = "章节加载中"
+                text = context.getString(R.string.listen_chapter_loading)
             ),
             roleBlockingCurrentContent = false,
             roleBlockingText = ""
@@ -771,20 +785,20 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
     }
 
     private fun buildRoleStatusText(state: AiReadAloudRoleState): String {
-        val prefix = if (state.stage == AiReadAloudRoleState.STAGE_NEXT) "下一章节" else "当前章节"
+        val prefix = if (state.stage == AiReadAloudRoleState.STAGE_NEXT) context.getString(R.string.listen_next_chapter) else context.getString(R.string.listen_current_chapter)
         val detail = when {
             state.error.isNotBlank() && state.status == AiReadAloudRoleState.STATUS_FAILED -> state.error
-            state.createdCharacterCount > 0 -> "新增 ${state.createdCharacterCount} 个角色"
-            state.segmentCount > 0 -> "${state.segmentCount} 个片段"
+            state.createdCharacterCount > 0 -> context.getString(R.string.listen_roles_created, state.createdCharacterCount)
+            state.segmentCount > 0 -> context.getString(R.string.listen_segment_count, state.segmentCount)
             else -> ""
         }
-        val message = state.message.ifBlank {
+        val message = UiTranslation.builtinLabel(state.message).ifBlank {
             when (state.status) {
-                AiReadAloudRoleState.STATUS_RUNNING -> "${prefix}分配角色中"
-                AiReadAloudRoleState.STATUS_SUCCESS -> "${prefix}角色分配完成"
-                AiReadAloudRoleState.STATUS_FALLBACK -> "已使用默认分角色"
-                AiReadAloudRoleState.STATUS_FAILED -> "${prefix}角色分配失败"
-                else -> "${prefix}角色已分配"
+                AiReadAloudRoleState.STATUS_RUNNING -> context.getString(R.string.listen_cast_running, prefix)
+                AiReadAloudRoleState.STATUS_SUCCESS -> context.getString(R.string.listen_cast_done, prefix)
+                AiReadAloudRoleState.STATUS_FALLBACK -> context.getString(R.string.listen_fallback_cast)
+                AiReadAloudRoleState.STATUS_FAILED -> context.getString(R.string.listen_cast_failed, prefix)
+                else -> context.getString(R.string.listen_cast_done, prefix)
             }
         }
         return listOf(message, detail).filter { it.isNotBlank() }.joinToString(" · ")
@@ -1172,7 +1186,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             sourceOrigin = coverDisplay.sourceOrigin,
             coverForcePath = coverDisplay.forcePath,
             coverAllowNameOverlay = coverDisplay.allowNameOverlay,
-            chapterTitle = chapter.chapter.title.ifBlank { "当前章节" },
+            chapterTitle = chapter.chapter.title.ifBlank { context.getString(R.string.listen_current_chapter) },
             chapterIndexText = "${chapterSequence + 1}/${chapter.chaptersSize.coerceAtLeast(chapterSequence + 1)}",
             chapterSequence = chapterSequence,
             chapterKey = chapterKey,
@@ -1266,7 +1280,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
         val focusText = FocusTextUi(
             key = "$paragraphKey:${sentence.first}:${sentence.second.hashCode()}",
             sequence = paragraphSequence * 1_000 + sentence.first.coerceAtLeast(0),
-            text = sentence.second.ifBlank { paragraphText.ifBlank { "暂无当前段落" } }
+            text = sentence.second.ifBlank { paragraphText.ifBlank { context.getString(R.string.listen_no_paragraph) } }
         )
         val nearby = emptyList<ParagraphUi>()
         val textCues = model?.textCues.orEmpty()
@@ -1362,9 +1376,10 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             roleDetailVisible = roleEventVisible && !roleDetailCollapsed,
             roleBlockingCurrentContent = roleBlockingCurrentContent,
             roleBlockingText = currentRoleState?.message
+                ?.let(UiTranslation::builtinLabel)
                 ?.ifBlank { roleStatusText }
-                ?.ifBlank { "当前章节角色分配中" }
-                ?: "当前章节角色分配中",
+                ?.ifBlank { context.getString(R.string.listen_casting_current) }
+                ?: context.getString(R.string.listen_casting_current),
             roleState = roleState.takeIf { multiRoleEnabled },
             multiRoleEnabled = multiRoleEnabled,
             speakerLoudnessEnabled = AppConfig.readAloudSpeakerLoudnessEnabled,
@@ -1474,9 +1489,9 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             appDb.bookChapterDao.getChapterList(bookUrl, start, end).map { chapter ->
                 ChapterPreviewUi(
                     index = chapter.index,
-                    title = chapter.title.ifBlank { "未命名章节" },
+                    title = chapter.title.ifBlank { context.getString(R.string.listen_untitled_chapter) },
                     indexText = if (chapter.isVolume) {
-                        "卷"
+                        context.getString(R.string.listen_volume)
                     } else {
                         "${chapter.index + 1}/$chapterCount"
                     },
@@ -1499,8 +1514,8 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             .allGroups(context, httpTtsList)
             .map { group ->
             TtsEngineUi(
-                    title = group.title,
-                    subtitle = group.subtitle,
+                    title = group.displayTitle(context),
+                    subtitle = group.displaySubtitle(context),
                     value = group.engineValue,
                     selected = routeMatchesGroup(currentRoute, group),
                     key = group.key,
@@ -1643,7 +1658,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
             .filter { it.isNotBlank() }
             .joinToString(" · ")
             .take(80)
-            .ifBlank { "暂无角色摘要" }
+            .ifBlank { context.getString(R.string.listen_no_character_summary) }
     }
 
     private fun String.focusSentenceAt(offset: Int): Pair<Int, String> {
@@ -1681,7 +1696,7 @@ class ReadAloudPlayerPanel @JvmOverloads constructor(
 
     private fun String.cleanReadAloudText(): String {
         return ReadAloudTextCleaner.cleanInlineText(this)
-            .ifBlank { "暂无当前段落" }
+            .ifBlank { context.getString(R.string.listen_no_paragraph) }
     }
 }
 
@@ -1713,7 +1728,7 @@ private fun ReadAloudPlayerContent(
     onRetryRoleAssignment: () -> Unit,
     onRoleSegmentAssign: (AiReadAloudRolePreviewSegment, String, Long, String) -> Unit
 ) {
-    val palette = ReaderSheetStyle.resolve(LocalContext.current)
+    val palette = ReaderSheetStyle.resolveReadAloud(LocalContext.current)
     val colors = rememberPlayerColors(palette)
     val density = LocalDensity.current
     var activeSheet by remember { mutableStateOf(PlayerSheet.None) }
@@ -1722,6 +1737,7 @@ private fun ReadAloudPlayerContent(
     val animatePanelChanges = !AppConfig.isEInkMode && state.foregroundActive
     var sceneFullscreen by remember { mutableStateOf(false) }
     var sceneFullscreenTopBarHeight by remember { mutableStateOf(0.dp) }
+    var dockHeight by remember { mutableStateOf(142.dp) }
     var editingRoleSegment by remember { mutableStateOf<AiReadAloudRolePreviewSegment?>(null) }
     val sceneFullscreenActive = sceneFullscreen &&
             state.mode == ReadAloudPlayerPanel.DisplayMode.Scene &&
@@ -1777,11 +1793,11 @@ private fun ReadAloudPlayerContent(
                     fadeOut(tween(180, easing = FastOutSlowInEasing))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                CoverAtmosphereBackdrop(
-                    state = state,
-                    colors = colors,
-                    animateFluid = !sceneFullscreenActive
-                )
+                if (colors.appearance == AppAppearance.Style.DEFAULT) {
+                    CoverAtmosphereBackdrop(state, colors, animateFluid = !sceneFullscreenActive)
+                } else {
+                    Box(Modifier.fillMaxSize().background(colors.background))
+                }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val landscape = maxWidth > maxHeight
             val short = maxHeight < 660.dp
@@ -1886,7 +1902,7 @@ private fun ReadAloudPlayerContent(
                             onPlayPause = onPlayPause,
                             onPreviousChapter = onPreviousChapter,
                             onNextChapter = onNextChapter,
-                            onOpenChapterList = onOpenChapterList
+                            modifier = Modifier.onSizeChanged { dockHeight = with(density) { it.height.toDp() } }
                         )
                     }
                 }
@@ -1909,7 +1925,7 @@ private fun ReadAloudPlayerContent(
                     .padding(
                         start = sidePadding,
                         end = sidePadding,
-                        bottom = bottomPadding + 138.dp
+                        bottom = bottomPadding + dockHeight + 12.dp
                     ),
                 contentAlignment = Alignment.BottomCenter
             ) {
@@ -1938,7 +1954,7 @@ private fun ReadAloudPlayerContent(
                 exit = fadeOut(tween(130, easing = FastOutSlowInEasing))
             ) {
                 SceneFullscreenTopBar(
-                    title = state.chapterTitle,
+                    title = translatedText(state.chapterTitle, TITLE),
                     colors = colors,
                     onExit = { sceneFullscreen = false },
                     modifier = Modifier
@@ -1993,6 +2009,7 @@ private data class LyricsTarget(
 )
 
 internal data class PlayerColors(
+    val appearance: AppAppearance.Style,
     val night: Boolean,
     val background: Color,
     val panel: Color,
@@ -2054,8 +2071,28 @@ private data class PlayerChapterModel(
 
 @Composable
 internal fun rememberPlayerColors(palette: ReaderSheetStyle.Palette): PlayerColors {
+    val context = LocalContext.current
+    val appearance = AppAppearance.current(context)
     val accent = Color(palette.accentColor)
     val night = AppConfig.isNightTheme || !ColorUtils.isColorLight(palette.surface)
+    ReaderSheetStyle.appearancePalette(context)?.let { app ->
+        return PlayerColors(
+            appearance = appearance,
+            night = night,
+            background = Color(app.canvas),
+            panel = Color(app.paper),
+            panelStrong = Color(app.panel),
+            panelBorder = Color(app.rule),
+            primaryText = Color(app.ink),
+            secondaryText = Color(app.mutedInk),
+            subtleText = Color(app.mutedInk).copy(alpha = .82f),
+            accent = Color(app.accent),
+            accentText = Color(app.onAccent),
+            fluidA = accent,
+            fluidB = accent,
+            fluidC = accent
+        )
+    }
     val panel = if (night) {
         Color(ColorUtils.blendColors(palette.panel, android.graphics.Color.BLACK, 0.50f))
     } else {
@@ -2067,6 +2104,7 @@ internal fun rememberPlayerColors(palette: ReaderSheetStyle.Palette): PlayerColo
         Color(ColorUtils.blendColors(palette.panelStrong, android.graphics.Color.WHITE, 0.88f))
     }
     return PlayerColors(
+        appearance = appearance,
         night = night,
         background = if (night) {
             Color(ColorUtils.blendColors(palette.surface, android.graphics.Color.BLACK, 0.68f))
@@ -2353,6 +2391,7 @@ internal fun ReadAloudCapsuleSurface(
                 preferThumb = true,
                 forcePath = state.coverForcePath,
                 allowNameOverlay = state.coverAllowNameOverlay,
+                translatedOverlayTitle = if (state.coverAllowNameOverlay == true) translatedText(state.bookName) else null,
                 fillBounds = true
             )
         }
@@ -2500,37 +2539,28 @@ private fun MinimalHeader(
     onModeChange: (ReadAloudPlayerPanel.DisplayMode) -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(46.dp),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        HeaderIconButton(
+            icon = R.drawable.ic_expand_more,
+            contentDescription = fixedUiText("收起"),
+            colors = colors,
+            onClick = onClose
+        )
         Box(
             modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart
+            contentAlignment = Alignment.Center
         ) {
-            HeaderIconButton(
-                icon = R.drawable.ic_expand_more,
-                contentDescription = fixedUiText("收起"),
-                colors = colors,
-                onClick = onClose
-            )
-        }
-        Box(contentAlignment = Alignment.Center) {
             ModeSwitch(mode, multiRoleEnabled, colors, onModeChange)
         }
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HeaderIconButton(
-                icon = R.drawable.ic_settings,
-                contentDescription = fixedUiText("设置"),
-                colors = colors,
-                onClick = onOpenSettings
-            )
-        }
+        HeaderIconButton(
+            icon = R.drawable.ic_settings,
+            contentDescription = fixedUiText("设置"),
+            colors = colors,
+            onClick = onOpenSettings
+        )
     }
 }
 
@@ -2544,7 +2574,7 @@ private fun SceneFullscreenTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .heightIn(min = ReadAloudControlSpacing.minHeight),
         verticalAlignment = Alignment.CenterVertically
     ) {
         HeaderIconButton(
@@ -2560,7 +2590,7 @@ private fun SceneFullscreenTopBar(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = title.ifBlank { "当前章节" },
+                text = title.ifBlank { stringResource(R.string.listen_current_chapter) },
                 color = colors.primaryText.copy(alpha = 0.92f),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2569,7 +2599,7 @@ private fun SceneFullscreenTopBar(
                 textAlign = TextAlign.Center
             )
         }
-        Spacer(modifier = Modifier.size(42.dp))
+        Spacer(modifier = Modifier.width(ReadAloudControlSpacing.minHeight))
     }
 }
 
@@ -2677,13 +2707,13 @@ private fun RoleAssignmentProgressDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
                             Text(
-                                text = "多角色分配明细",
+                                text = stringResource(R.string.listen_assignment_details),
                                 color = colors.primaryText,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = roleState.chapterTitle.ifBlank { state.chapterTitle },
+                                text = translatedText(roleState.chapterTitle.ifBlank { state.chapterTitle }, TITLE),
                                 color = colors.subtleText,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -2695,9 +2725,9 @@ private fun RoleAssignmentProgressDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RoleDialogAction("重新分配", colors, onRetry)
-                            RoleDialogAction("隐藏", colors, onHide)
-                            if (!state.roleStatusRunning) RoleDialogAction("关闭", colors, onDismiss)
+                            RoleDialogAction(stringResource(R.string.listen_reassign), colors, onRetry)
+                            RoleDialogAction(stringResource(R.string.listen_hide), colors, onHide)
+                            if (!state.roleStatusRunning) RoleDialogAction(fixedUiText("关闭"), colors, onDismiss)
                         }
                     }
                     RoleAssignmentSummary(state, roleState, colors)
@@ -2723,17 +2753,14 @@ private fun RoleDialogAction(
 ) {
     Surface(
         onClick = onClick,
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight),
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         color = colors.panel.copy(alpha = 0.7f),
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
-        Text(
-            text = text,
-            color = colors.primaryText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Box(Modifier.padding(ReadAloudControlSpacing.padding), contentAlignment = Alignment.Center) {
+            Text(text, color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -2745,7 +2772,7 @@ private fun AudioAssignmentSummary(
     if (!audioInfo.enabled) return
     Column(modifier = Modifier.padding(top = 10.dp)) {
         Text(
-            text = "智能音频",
+            text = stringResource(R.string.listen_ai_audio),
             color = colors.subtleText,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
@@ -2757,38 +2784,38 @@ private fun AudioAssignmentSummary(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             RoleSummaryChip(
-                if (audioInfo.cacheKey.isBlank()) "未分析" else audioStatusLabel(audioInfo.status),
+                if (audioInfo.cacheKey.isBlank()) stringResource(R.string.listen_not_analyzed) else audioStatusLabel(LocalContext.current, audioInfo.status),
                 colors
             )
-            RoleSummaryChip("配乐 ${audioInfo.bgmCount}", colors)
-            RoleSummaryChip("音效 ${audioInfo.soundEffectCount}", colors)
+            RoleSummaryChip(stringResource(R.string.listen_music_count, audioInfo.bgmCount), colors)
+            RoleSummaryChip(stringResource(R.string.listen_effect_count, audioInfo.soundEffectCount), colors)
             if (audioInfo.elapsedMillis > 0L) {
-                RoleSummaryChip("耗时 ${formatRoleElapsed(audioInfo.elapsedMillis)}", colors)
+                RoleSummaryChip(stringResource(R.string.listen_elapsed, formatRoleElapsed(audioInfo.elapsedMillis)), colors)
             }
             if (audioInfo.requestCount > 0) {
-                RoleSummaryChip("${audioInfo.requestCount} 次请求", colors)
+                RoleSummaryChip(stringResource(R.string.listen_request_count, audioInfo.requestCount), colors)
             }
             if (audioInfo.totalTokens > 0) {
                 RoleSummaryChip("Token ${audioInfo.totalTokens}", colors)
             }
             if (audioInfo.inputTokens > 0) {
                 val uncached = (audioInfo.inputTokens - audioInfo.cachedInputTokens).coerceAtLeast(0)
-                RoleSummaryChip("输入 ${audioInfo.inputTokens}", colors)
-                if (uncached > 0) RoleSummaryChip("未命中 $uncached", colors)
+                RoleSummaryChip(stringResource(R.string.listen_token_in, audioInfo.inputTokens), colors)
+                if (uncached > 0) RoleSummaryChip(stringResource(R.string.listen_token_uncached, uncached), colors)
             }
             if (audioInfo.cachedInputTokens > 0) {
-                RoleSummaryChip("缓存命中 ${audioInfo.cachedInputTokens}", colors)
+                RoleSummaryChip(stringResource(R.string.listen_token_cached, audioInfo.cachedInputTokens), colors)
             }
             if (audioInfo.outputTokens > 0) {
-                RoleSummaryChip("输出 ${audioInfo.outputTokens}", colors)
+                RoleSummaryChip(stringResource(R.string.listen_token_out, audioInfo.outputTokens), colors)
             }
         }
         val names = buildList {
             if (audioInfo.bgmNames.isNotEmpty()) {
-                add("配乐：" + audioInfo.bgmNames.joinToString("、"))
+                add(stringResource(R.string.listen_music_names, audioInfo.bgmNames.joinToString(", ")))
             }
             if (audioInfo.soundEffectNames.isNotEmpty()) {
-                add("音效：" + audioInfo.soundEffectNames.joinToString("、"))
+                add(stringResource(R.string.listen_effect_names, audioInfo.soundEffectNames.joinToString(", ")))
             }
         }.joinToString("  ")
         if (names.isNotBlank()) {
@@ -2816,12 +2843,12 @@ private fun AudioAssignmentSummary(
     }
 }
 
-private fun audioStatusLabel(status: String): String {
+private fun audioStatusLabel(context: Context, status: String): String {
     return when (status) {
-        "running" -> "分析中"
-        "success" -> "已完成"
-        "failed" -> "失败"
-        else -> "已缓存"
+        "running" -> context.getString(R.string.listen_analyzing)
+        "success" -> context.getString(R.string.listen_finished)
+        "failed" -> context.getString(R.string.listen_failed)
+        else -> context.getString(R.string.listen_cached)
     }
 }
 
@@ -2831,12 +2858,13 @@ private fun RoleAssignmentSummary(
     roleState: AiReadAloudRoleState,
     colors: PlayerColors
 ) {
+    val context = LocalContext.current
     val preview = roleState.previewSegments
     val unmatchedCount = preview.count {
         roleSegmentNeedsVoice(it) && !it.matchedCharacter
     }
     val unboundVoiceCount = preview.count {
-        roleSegmentNeedsVoice(it) && it.matchedCharacter && roleSegmentVoiceLabel(it).isBlank()
+        roleSegmentNeedsVoice(it) && it.matchedCharacter && roleSegmentVoiceLabel(context, it).isBlank()
     }
     Row(
         modifier = Modifier
@@ -2845,49 +2873,49 @@ private fun RoleAssignmentSummary(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        RoleSummaryChip(roleStatusLabel(roleState), colors)
-        RoleSummaryChip(roleSourceLabel(roleState.previewSource), colors)
-        RoleSummaryChip("${preview.size} 片段", colors)
+        RoleSummaryChip(roleStatusLabel(LocalContext.current, roleState), colors)
+        RoleSummaryChip(roleSourceLabel(LocalContext.current, roleState.previewSource), colors)
+        RoleSummaryChip(stringResource(R.string.listen_segment_count, preview.size), colors)
         if (roleState.elapsedMillis > 0L) {
-            RoleSummaryChip("耗时 ${formatRoleElapsed(roleState.elapsedMillis)}", colors)
+            RoleSummaryChip(stringResource(R.string.listen_elapsed, formatRoleElapsed(roleState.elapsedMillis)), colors)
         }
         if (roleState.requestCount > 0) {
-            RoleSummaryChip("${roleState.requestCount} 次请求", colors)
+            RoleSummaryChip(stringResource(R.string.listen_request_count, roleState.requestCount), colors)
         }
         if (roleState.totalTokens > 0) {
             RoleSummaryChip("Token ${roleState.totalTokens}", colors)
         } else if (roleState.requestCount > 0 && !roleState.running) {
-            RoleSummaryChip("Token 未返回", colors)
+            RoleSummaryChip(stringResource(R.string.listen_token_missing), colors)
         }
         if (roleState.inputTokens > 0) {
             val uncached = (roleState.inputTokens - roleState.cachedInputTokens).coerceAtLeast(0)
-            RoleSummaryChip("输入 ${roleState.inputTokens}", colors)
+            RoleSummaryChip(stringResource(R.string.listen_token_in, roleState.inputTokens), colors)
             if (uncached > 0) {
-                RoleSummaryChip("未命中 $uncached", colors)
+                RoleSummaryChip(stringResource(R.string.listen_token_uncached, uncached), colors)
             }
         }
         if (roleState.outputTokens > 0) {
-            RoleSummaryChip("输出 ${roleState.outputTokens}", colors)
+            RoleSummaryChip(stringResource(R.string.listen_token_out, roleState.outputTokens), colors)
         }
         if (roleState.cachedInputTokens > 0) {
-            RoleSummaryChip("缓存命中 ${roleState.cachedInputTokens}", colors)
+            RoleSummaryChip(stringResource(R.string.listen_token_cached, roleState.cachedInputTokens), colors)
         }
         if (roleState.createdCharacterCount > 0) {
-            RoleSummaryChip("新增 ${roleState.createdCharacterCount} 角色", colors)
+            RoleSummaryChip(stringResource(R.string.listen_roles_created, roleState.createdCharacterCount), colors)
         }
         if (playerState.speakerLoudnessEnabled) {
-            RoleSummaryChip("响度 ${playerState.speakerLoudnessGainPercent}%", colors)
+            RoleSummaryChip(stringResource(R.string.listen_loudness_value, playerState.speakerLoudnessGainPercent), colors)
             if (playerState.speakerLoudnessLearnedCount > 0) {
-                RoleSummaryChip("已学习 ${playerState.speakerLoudnessLearnedCount} 发言人", colors)
+                RoleSummaryChip(stringResource(R.string.listen_loudness_count, playerState.speakerLoudnessLearnedCount), colors)
             } else if (!playerState.speakerLoudnessLearned) {
-                RoleSummaryChip("响度学习中", colors)
+                RoleSummaryChip(stringResource(R.string.listen_learning_loudness), colors)
             }
         }
         if (unmatchedCount > 0) {
-            RoleSummaryChip("$unmatchedCount 未匹配", colors, danger = true)
+            RoleSummaryChip(stringResource(R.string.listen_unmatched_count, unmatchedCount), colors, danger = true)
         }
         if (unboundVoiceCount > 0) {
-            RoleSummaryChip("$unboundVoiceCount 未绑定发言人", colors, danger = true)
+            RoleSummaryChip(stringResource(R.string.listen_unbound_count, unboundVoiceCount), colors, danger = true)
         }
     }
     Text(
@@ -2966,9 +2994,9 @@ private fun RolePreviewList(
                 }
                 Text(
                     text = when {
-                        state.roleStatusRunning -> "等待 AI 返回具体片段分配"
-                        roleState.error.isNotBlank() -> "没有可展示的分配片段"
-                        else -> "暂无分配明细"
+                        state.roleStatusRunning -> stringResource(R.string.listen_await_ai_segments)
+                        roleState.error.isNotBlank() -> stringResource(R.string.listen_no_assignment_segments)
+                        else -> stringResource(R.string.listen_no_assignment_details)
                     },
                     color = colors.secondaryText,
                     fontSize = 13.sp,
@@ -3044,7 +3072,7 @@ private fun RolePreviewSegmentRow(
     val danger = roleSegmentNeedsVoice(segment) && !segment.matchedCharacter
     val unboundVoice = roleSegmentNeedsVoice(segment) &&
             segment.matchedCharacter &&
-            roleSegmentVoiceLabel(segment).isBlank()
+            roleSegmentVoiceLabel(LocalContext.current, segment).isBlank()
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -3056,7 +3084,7 @@ private fun RolePreviewSegmentRow(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RoleTypeChip(segment.roleType, colors, danger)
                 Text(
-                    text = roleSpeakerLine(segment),
+                    text = roleSpeakerLine(LocalContext.current, segment),
                     color = when {
                         danger -> Color(0xFFFFB3BB)
                         unboundVoice -> Color(0xFFFFC46B)
@@ -3075,7 +3103,7 @@ private fun RolePreviewSegmentRow(
                 )
             }
             Text(
-                text = segment.text.ifBlank { "空片段" },
+                text = segment.text.ifBlank { stringResource(R.string.listen_empty_segment) },
                 color = colors.primaryText,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -3170,7 +3198,7 @@ private fun RoleSegmentEditDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("narrator", "character", "thought").forEach { type ->
                         RoleEditChoice(
-                            text = roleTypeLabel(type),
+                            text = roleTypeLabel(LocalContext.current, type),
                             selected = roleType == type,
                             colors = colors,
                             onClick = {
@@ -3260,17 +3288,19 @@ private fun RoleEditChoice(
 ) {
     Surface(
         onClick = onClick,
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight),
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         color = if (selected) colors.accent.copy(alpha = 0.18f) else colors.panel.copy(alpha = 0.58f),
         border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.35f) else colors.panelBorder)
     ) {
-        Text(
-            text = text,
-            color = if (selected) colors.accent else colors.secondaryText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Box(Modifier.padding(ReadAloudControlSpacing.padding), contentAlignment = Alignment.Center) {
+            Text(
+                text = text,
+                color = if (selected) colors.accent else colors.secondaryText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -3285,7 +3315,7 @@ private fun RoleCharacterChoiceRow(
     val voice = route.speakerName
         .ifBlank { route.toneID }
         .ifBlank { route.groupName }
-        .ifBlank { if (route.isConfigured) "已绑定发言人" else "未绑定发言人" }
+        .ifBlank { stringResource(if (route.isConfigured) R.string.listen_voice_bound else R.string.listen_voice_unbound) }
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -3347,7 +3377,7 @@ private fun RoleTypeChip(
         border = BorderStroke(1.dp, Color.Transparent)
     ) {
         Text(
-            text = roleTypeLabel(roleType),
+            text = roleTypeLabel(LocalContext.current, roleType),
             color = color,
             fontSize = 11.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -3355,47 +3385,47 @@ private fun RoleTypeChip(
     }
 }
 
-private fun roleTypeLabel(roleType: String): String {
+private fun roleTypeLabel(context: Context, roleType: String): String {
     return when (roleType) {
-        "narrator" -> "旁白"
-        "character" -> "角色"
-        "thought" -> "心理"
-        else -> "其他"
+        "narrator" -> context.getString(R.string.listen_narrator)
+        "character" -> context.getString(R.string.listen_characters)
+        "thought" -> context.getString(R.string.listen_thought)
+        else -> context.getString(R.string.listen_other)
     }
 }
 
-private fun roleStatusLabel(state: AiReadAloudRoleState): String {
+private fun roleStatusLabel(context: Context, state: AiReadAloudRoleState): String {
     return when (state.status) {
-        AiReadAloudRoleState.STATUS_RUNNING -> "分配中"
-        AiReadAloudRoleState.STATUS_SUCCESS -> "已完成"
-        AiReadAloudRoleState.STATUS_FALLBACK -> "Fallback"
-        AiReadAloudRoleState.STATUS_FAILED -> "失败"
-        AiReadAloudRoleState.STATUS_SKIPPED -> "已缓存"
-        else -> "待处理"
+        AiReadAloudRoleState.STATUS_RUNNING -> context.getString(R.string.listen_assigning)
+        AiReadAloudRoleState.STATUS_SUCCESS -> context.getString(R.string.listen_finished)
+        AiReadAloudRoleState.STATUS_FALLBACK -> context.getString(R.string.listen_fallback)
+        AiReadAloudRoleState.STATUS_FAILED -> context.getString(R.string.listen_failed)
+        AiReadAloudRoleState.STATUS_SKIPPED -> context.getString(R.string.listen_cached)
+        else -> context.getString(R.string.listen_pending)
     }
 }
 
-private fun roleSourceLabel(source: String): String {
+private fun roleSourceLabel(context: Context, source: String): String {
     return when (source) {
-        AiReadAloudRoleState.SOURCE_AI -> "AI 原始结果"
-        AiReadAloudRoleState.SOURCE_RULE -> "本地预处理"
-        AiReadAloudRoleState.SOURCE_AI_CONFIRM -> "AI 确认"
-        AiReadAloudRoleState.SOURCE_RESOLVED -> "已匹配角色"
-        AiReadAloudRoleState.SOURCE_CACHE -> "缓存"
-        AiReadAloudRoleState.SOURCE_FALLBACK -> "默认切分"
-        else -> "等待结果"
+        AiReadAloudRoleState.SOURCE_AI -> context.getString(R.string.listen_ai_raw)
+        AiReadAloudRoleState.SOURCE_RULE -> context.getString(R.string.listen_local_preprocessing)
+        AiReadAloudRoleState.SOURCE_AI_CONFIRM -> context.getString(R.string.listen_ai_verified)
+        AiReadAloudRoleState.SOURCE_RESOLVED -> context.getString(R.string.listen_matched_character)
+        AiReadAloudRoleState.SOURCE_CACHE -> context.getString(R.string.listen_cache)
+        AiReadAloudRoleState.SOURCE_FALLBACK -> context.getString(R.string.listen_default_split)
+        else -> context.getString(R.string.listen_waiting_result)
     }
 }
 
-private fun roleSpeakerLine(segment: AiReadAloudRolePreviewSegment): String {
+private fun roleSpeakerLine(context: Context, segment: AiReadAloudRolePreviewSegment): String {
     val roleName = when {
-        segment.roleType == "narrator" -> "旁白"
-        segment.characterName.isBlank() -> "未识别角色"
+        segment.roleType == "narrator" -> context.getString(R.string.listen_narrator)
+        segment.characterName.isBlank() -> context.getString(R.string.listen_unknown_character)
         segment.matchedCharacter -> segment.characterName
-        else -> "${segment.characterName}（未匹配）"
+        else -> context.getString(R.string.listen_unmatched_character, segment.characterName)
     }
-    val voice = roleSegmentVoiceLabel(segment).takeIf { it.isNotBlank() }
-        ?: if (roleSegmentNeedsVoice(segment) && segment.matchedCharacter) "未绑定发言人" else null
+    val voice = roleSegmentVoiceLabel(context, segment).takeIf { it.isNotBlank() }
+        ?: if (roleSegmentNeedsVoice(segment) && segment.matchedCharacter) context.getString(R.string.listen_voice_unbound) else null
     val emotion = segment.emotionName.takeIf { it.isNotBlank() }
     return buildList {
         add(roleName)
@@ -3408,13 +3438,13 @@ private fun roleSegmentNeedsVoice(segment: AiReadAloudRolePreviewSegment): Boole
     return segment.roleType == "character" || segment.roleType == "thought"
 }
 
-private fun roleSegmentVoiceLabel(segment: AiReadAloudRolePreviewSegment): String {
+private fun roleSegmentVoiceLabel(context: Context, segment: AiReadAloudRolePreviewSegment): String {
     return segment.speakerName
         .ifBlank { segment.toneID }
         .ifBlank { segment.groupName }
         .ifBlank {
             when (segment.engineType) {
-                SpeechRoute.ENGINE_SYSTEM -> "系统语音"
+                SpeechRoute.ENGINE_SYSTEM -> context.getString(R.string.listen_system_voice)
                 SpeechRoute.ENGINE_HTTP -> "HTTP TTS"
                 else -> ""
             }
@@ -3428,20 +3458,19 @@ private fun HeaderIconButton(
     colors: PlayerColors,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(42.dp),
-        shape = CircleShape,
-        color = Color.White.copy(alpha = 0.12f),
+    PlayerControl(
+        colors = colors,
+        fill = if (colors.appearance == AppAppearance.Style.DEFAULT) Color.White.copy(alpha = .12f)
+        else colors.panel,
+        modifier = Modifier.size(48.dp),
+        onClick = onClick
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = contentDescription,
-                tint = colors.primaryText,
-                modifier = Modifier.size(21.dp)
-            )
-        }
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = contentDescription,
+            tint = colors.primaryText,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
@@ -3452,22 +3481,18 @@ private fun ModeSwitch(
     colors: PlayerColors,
     onModeChange: (ReadAloudPlayerPanel.DisplayMode) -> Unit
 ) {
-    val actionShape = LocalContext.current.composeActionShape()
     val modes = remember(multiRoleEnabled) {
         buildList {
-            add(ReadAloudPlayerPanel.DisplayMode.Immersive to "沉浸")
-            if (multiRoleEnabled) add(ReadAloudPlayerPanel.DisplayMode.Scene to "情景")
-            add(ReadAloudPlayerPanel.DisplayMode.Text to "原文")
+            add(ReadAloudPlayerPanel.DisplayMode.Immersive to R.string.listen_mode_focus)
+            if (multiRoleEnabled) add(ReadAloudPlayerPanel.DisplayMode.Scene to R.string.listen_mode_scene)
+            add(ReadAloudPlayerPanel.DisplayMode.Text to R.string.listen_mode_text)
         }
     }
     Row(
         modifier = Modifier
-            .width(if (multiRoleEnabled) 188.dp else 132.dp)
-            .height(32.dp)
-            .clip(actionShape)
-            .background(Color.White.copy(alpha = 0.13f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .widthIn(max = if (multiRoleEnabled) 276.dp else 224.dp)
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         modes.forEach { (displayMode, text) ->
             ModeChip(
@@ -3476,7 +3501,6 @@ private fun ModeSwitch(
                 fullscreenHint = mode == ReadAloudPlayerPanel.DisplayMode.Scene &&
                         displayMode == ReadAloudPlayerPanel.DisplayMode.Scene,
                 colors = colors,
-                shape = actionShape,
                 modifier = Modifier.weight(1f)
             ) {
                 onModeChange(displayMode)
@@ -3487,40 +3511,44 @@ private fun ModeSwitch(
 
 @Composable
 private fun ModeChip(
-    text: String,
+    @androidx.annotation.StringRes text: Int,
     selected: Boolean,
     fullscreenHint: Boolean,
     colors: PlayerColors,
-    shape: Shape,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(shape)
-            .background(if (selected) colors.accent else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    val selectedInk = if (colors.appearance == AppAppearance.Style.NEUMORPHISM) colors.accent
+    else colors.accentText
+    PlayerControl(
+        colors = colors,
+        fill = if (selected) colors.accent else colors.panel,
+        modifier = modifier.fillMaxHeight().heightIn(min = 52.dp),
+        onClick = onClick,
+        selected = selected,
+        contentPadding = ReadAloudControlSpacing.reliefLabelPadding
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = text,
-                color = if (selected) colors.accentText else colors.secondaryText,
+                text = stringResource(text),
+                color = if (selected) selectedInk else colors.secondaryText,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             if (fullscreenHint) {
                 Text(
                     text = fixedUiText("全屏"),
-                    color = colors.accentText.copy(alpha = 0.78f),
+                    color = selectedInk.copy(alpha = 0.78f),
                     fontSize = 8.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 3.dp)
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -3682,14 +3710,14 @@ private fun RoleAssigningBody(
                 trackColor = Color.Transparent
             )
             Text(
-                text = state.roleBlockingText.ifBlank { "当前章节角色分配中" },
+                text = state.roleBlockingText.ifBlank { stringResource(R.string.listen_casting_current) },
                 color = colors.primaryText,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "分配完成后再显示本章内容",
+                text = stringResource(R.string.listen_wait_for_cast),
                 color = colors.secondaryText,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
@@ -3890,6 +3918,7 @@ private fun ScenePlayerStage(
                     items(state.sceneSegments, key = { it.key }) { segment ->
                         SceneSegmentRow(
                             segment = segment,
+                            chapterTitle = state.chapterTitle,
                             current = segment.index == currentIndex,
                             colors = colors,
                             compact = compact,
@@ -3908,6 +3937,7 @@ private fun ScenePlayerStage(
 @Composable
 private fun SceneSegmentRow(
     segment: ReadAloudPlayerPanel.SceneSegmentUi,
+    chapterTitle: String,
     current: Boolean,
     colors: PlayerColors,
     compact: Boolean,
@@ -3928,7 +3958,7 @@ private fun SceneSegmentRow(
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
-                text = segment.text,
+                text = readAloudCueDisplayText(segment.text, chapterTitle),
                 color = textColor,
                 fontSize = when {
                     compact -> 12.sp
@@ -4232,6 +4262,7 @@ private fun CoverArt(
         preferThumb = false,
         forcePath = state.coverForcePath,
         allowNameOverlay = state.coverAllowNameOverlay,
+        translatedOverlayTitle = if (state.coverAllowNameOverlay == true) translatedText(state.bookName) else null,
         fillBounds = true
     )
 }
@@ -4248,7 +4279,7 @@ private fun BookIdentity(
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
     ) {
         Text(
-            text = state.bookName.ifBlank { "当前书籍" },
+            text = translatedText(state.bookName).ifBlank { stringResource(R.string.listen_current_book) },
             color = colors.primaryText,
             fontSize = if (compact) 15.sp else 17.sp,
             fontWeight = FontWeight.SemiBold,
@@ -4258,8 +4289,9 @@ private fun BookIdentity(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = state.chapterTitle.ifBlank { "当前章节" },
+            text = translatedText(state.chapterTitle, TITLE).ifBlank { stringResource(R.string.listen_current_chapter) },
             color = colors.secondaryText,
+            fontFamily = if (colors.appearance == AppAppearance.Style.EDITORIAL) FontFamily.Serif else null,
             fontSize = if (compact) 11.sp else 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -4284,8 +4316,11 @@ private fun FocusSentenceBody(
         ?: ReadAloudPlayerPanel.FocusTextUi(
             key = state.paragraphKey,
             sequence = state.paragraphSequence,
-            text = state.paragraphText.ifBlank { "暂无当前段落" }
+            text = state.paragraphText.ifBlank { stringResource(R.string.listen_no_paragraph) }
         )
+    val chapterHeading = remember(state.chapterTitle) {
+        ReadAloudTextCleaner.cleanInlineText(state.chapterTitle)
+    }
     AnimatedContent(
         targetState = focus,
         transitionSpec = {
@@ -4306,12 +4341,14 @@ private fun FocusSentenceBody(
         modifier = modifier,
         label = "readAloudFocusText"
     ) { target ->
+        // The chapter title is already displayed above the focus sentence.
+        if (target.text == chapterHeading) return@AnimatedContent
         Text(
             text = target.text,
             color = colors.primaryText,
-            fontSize = if (compact) 24.sp else 28.sp,
-            lineHeight = if (compact) 33.sp else 38.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = if (compact) 17.sp else 19.sp,
+            lineHeight = if (compact) 25.sp else 28.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = if (compact) 3 else 4,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,
@@ -4336,7 +4373,7 @@ private fun LyricCueBody(
         listOf(
             ReadAloudPlayerPanel.TextCueUi(
                 index = state.paragraphIndex.coerceAtLeast(1),
-                text = state.paragraphText.ifBlank { "暂无当前段落" },
+                text = state.paragraphText.ifBlank { stringResource(R.string.listen_no_paragraph) },
                 current = true,
                 key = state.paragraphKey.ifBlank { state.paragraphIndex.toString() },
                 sequence = state.paragraphSequence,
@@ -4427,6 +4464,7 @@ private fun LyricCueBody(
             itemsIndexed(cues, key = { _, cue -> cue.key }) { _, cue ->
                 LyricCueLine(
                     cue = cue,
+                    chapterTitle = state.chapterTitle,
                     current = cue.index - 1 == currentIndex,
                     colors = colors,
                     compact = compact,
@@ -4446,6 +4484,7 @@ private fun LyricCueBody(
 @Composable
 private fun LyricCueLine(
     cue: ReadAloudPlayerPanel.TextCueUi,
+    chapterTitle: String,
     current: Boolean,
     colors: PlayerColors,
     compact: Boolean,
@@ -4459,10 +4498,10 @@ private fun LyricCueLine(
         animationSpec = tween(if (animate) 220 else 1),
         label = "readAloudCueEmphasis"
     )
-    val fontSize = if (compact) 20.sp else 23.sp
-    val lineHeight = if (compact) 28.sp else 32.sp
+    val fontSize = if (compact) 16.sp else 18.sp
+    val lineHeight = if (compact) 23.sp else 26.sp
     Text(
-        text = cue.text,
+        text = readAloudCueDisplayText(cue.text, chapterTitle),
         color = colors.primaryText.copy(alpha = 0.36f + emphasis * 0.58f),
         fontSize = fontSize,
         lineHeight = lineHeight,
@@ -4474,6 +4513,12 @@ private fun LyricCueLine(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     )
+}
+
+@Composable
+internal fun readAloudCueDisplayText(text: String, chapterTitle: String): String {
+    val heading = remember(chapterTitle) { ReadAloudTextCleaner.cleanInlineText(chapterTitle) }
+    return if (text.isNotBlank() && text == heading) translatedText(chapterTitle, TITLE) else text
 }
 
 @Composable
@@ -4491,12 +4536,12 @@ private fun LyricParagraphLine(
         label = "readAloudLyricEmphasis"
     )
     val fontSize = when {
-        compact -> 14f + emphasis * 6f
-        else -> 15f + emphasis * 8f
+        compact -> 14f + emphasis * 2f
+        else -> 15f + emphasis * 3f
     }
     val lineHeight = when {
-        compact -> 21f + emphasis * 7f
-        else -> 23f + emphasis * 9f
+        compact -> 21f + emphasis * 2f
+        else -> 23f + emphasis * 3f
     }
     Text(
         text = paragraph.text,
@@ -4560,7 +4605,7 @@ private fun MinimalProgress(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = state.chapterIndexText.ifBlank { "章节" },
+                text = state.chapterIndexText.ifBlank { stringResource(R.string.listen_chapter) },
                 color = colors.subtleText,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -4587,13 +4632,11 @@ private fun PlayerControlDock(
     onPlayPause: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
-    onOpenChapterList: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(126.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -4606,40 +4649,41 @@ private fun PlayerControlDock(
         ) {
             RoundTransportButton(
                 icon = R.drawable.ic_skip_previous,
-                contentDescription = fixedUiText("上一章"),
+                contentDescription = stringResource(R.string.previous_chapter),
                 colors = colors,
                 size = 50.dp,
                 iconSize = 25.dp,
                 onClick = onPreviousChapter
             )
-            Surface(
-                onClick = onPlayPause,
+            val useDefault = colors.appearance == AppAppearance.Style.DEFAULT
+            val playInk = if (useDefault) Color.Black else if (
+                colors.appearance == AppAppearance.Style.NEUMORPHISM
+            ) colors.accent else colors.accentText
+            PlayerControl(
+                colors = colors,
                 modifier = Modifier.size(68.dp),
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.92f),
-                shadowElevation = 16.dp
+                fill = if (useDefault) Color.White.copy(alpha = .92f) else colors.accent,
+                onClick = onPlayPause
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (state.playbackBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            strokeWidth = 3.dp,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            trackColor = Color.Black.copy(alpha = 0.12f)
-                        )
-                    } else {
-                        Icon(
-                            painter = painterResource(if (state.playing) R.drawable.ic_pause_24dp else R.drawable.ic_play_24dp),
-                            contentDescription = if (state.playing) context.getString(R.string.pause) else context.getString(R.string.audio_play),
-                            tint = Color.Black.copy(alpha = 0.88f),
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
+                if (state.playbackBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 3.dp,
+                        color = playInk,
+                        trackColor = playInk.copy(alpha = .15f)
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(if (state.playing) R.drawable.ic_pause_24dp else R.drawable.ic_play_24dp),
+                        contentDescription = if (state.playing) context.getString(R.string.pause) else context.getString(R.string.audio_play),
+                        tint = playInk,
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
             }
             RoundTransportButton(
                 icon = R.drawable.ic_skip_next,
-                contentDescription = fixedUiText("下一章"),
+                contentDescription = stringResource(R.string.next_chapter),
                 colors = colors,
                 size = 50.dp,
                 iconSize = 25.dp,
@@ -4649,12 +4693,12 @@ private fun PlayerControlDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FeaturePill(
                 icon = R.drawable.ic_toc,
-                text = context.getString(R.string.chapter_list),
+                text = context.getString(R.string.book_info_toc_label),
                 selected = activeSheet == PlayerSheet.Chapter,
                 colors = colors,
                 modifier = Modifier.weight(1f)
@@ -4673,7 +4717,7 @@ private fun PlayerControlDock(
             }
             FeaturePill(
                 icon = R.drawable.ic_settings,
-                text = "\u5f15\u64ce",
+                text = fixedUiText("朗读引擎"),
                 selected = activeSheet == PlayerSheet.Engine,
                 colors = colors,
                 modifier = Modifier.weight(1f)
@@ -4683,7 +4727,7 @@ private fun PlayerControlDock(
             FeaturePill(
                 icon = R.drawable.ic_bottom_person_e,
                 selectedIcon = R.drawable.ic_bottom_person_s,
-                text = "\u89d2\u8272",
+                text = stringResource(R.string.listen_characters),
                 selected = activeSheet == PlayerSheet.Characters,
                 colors = colors,
                 modifier = Modifier.weight(1f)
@@ -4703,22 +4747,56 @@ private fun RoundTransportButton(
     iconSize: Dp,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.size(size),
-        shape = CircleShape,
-        color = colors.panel,
-        border = BorderStroke(1.dp, colors.panelBorder)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = contentDescription,
-                tint = colors.primaryText,
-                modifier = Modifier.size(iconSize)
-            )
-        }
+    PlayerControl(colors, colors.panel, Modifier.size(size), onClick) {
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = contentDescription,
+            tint = colors.primaryText,
+            modifier = Modifier.size(iconSize)
+        )
     }
+}
+
+@Composable
+private fun PlayerControl(
+    colors: PlayerColors,
+    fill: Color,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    selected: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable () -> Unit
+) {
+    val context = LocalContext.current
+    val radius = context.composeActionRadius().coerceAtMost(9.dp)
+    val soft = colors.appearance == AppAppearance.Style.NEUMORPHISM
+    val shape = if (colors.appearance == AppAppearance.Style.DEFAULT) CircleShape else RoundedCornerShape(radius)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val background = if (soft) {
+        val radiusPx = with(LocalDensity.current) { radius.toPx() }
+        Modifier.softReliefBackground(
+            color = (if (selected || pressed) colors.panelStrong else colors.panel).toArgb(),
+            radiusPx = radiusPx,
+            recessed = selected || pressed,
+            keepRaisedGutter = true
+        )
+    } else {
+        Modifier.clip(shape).background(fill)
+    }
+    Box(
+        modifier = modifier
+            .then(background)
+            .clickable(
+                interactionSource = interaction,
+                indication = if (soft) null else androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick
+            )
+            // The relief draws its face inside the shadow. Leave that space outside the label padding.
+            .padding(if (soft) 6.dp * AppAppearance.reliefStyle.gutter else 0.dp)
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 @Composable
@@ -4731,34 +4809,36 @@ private fun FeaturePill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val actionShape = LocalContext.current.composeActionShape()
-    Surface(
-        modifier = modifier
-            .fillMaxHeight()
-            .clickable(onClick = onClick),
-        shape = actionShape,
-        color = if (selected) colors.accent else colors.panel,
-        border = BorderStroke(1.dp, colors.panelBorder),
-        shadowElevation = if (selected) 8.dp else 0.dp
+    val ink = when {
+        !selected -> colors.primaryText
+        colors.appearance == AppAppearance.Style.NEUMORPHISM -> colors.accent
+        else -> colors.accentText
+    }
+    PlayerControl(
+        colors = colors,
+        fill = if (selected) colors.accent else colors.panel,
+        modifier = modifier.fillMaxHeight().heightIn(min = 56.dp),
+        onClick = onClick,
+        selected = selected,
+        contentPadding = ReadAloudControlSpacing.reliefLabelPadding
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.labelGap)
         ) {
             Icon(
                 painter = painterResource(if (selected) selectedIcon else icon),
-                contentDescription = text,
-                tint = if (selected) colors.accentText else colors.primaryText,
-                modifier = Modifier.size(17.dp)
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(16.dp)
             )
-            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = text,
-                color = if (selected) colors.accentText else colors.primaryText,
+                color = ink,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -4858,7 +4938,7 @@ private fun ChapterSheet(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = state.chapterTitle.ifBlank { state.chapterIndexText },
+                    text = translatedText(state.chapterTitle, TITLE).ifBlank { state.chapterIndexText },
                     color = colors.secondaryText,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -4876,7 +4956,8 @@ private fun ChapterSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 96.dp, max = 188.dp),
+                .weight(1f, fill = false)
+                .heightIn(min = 96.dp, max = 208.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(
@@ -4894,7 +4975,7 @@ private fun ChapterSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SheetActionButton(
@@ -4905,7 +4986,7 @@ private fun ChapterSheet(
                 onClick = onPreviousChapter
             )
             SheetActionButton(
-                text = context.getString(R.string.chapter_list),
+                text = context.getString(R.string.book_info_toc_label),
                 colors = colors,
                 shape = actionShape,
                 modifier = Modifier.weight(1f),
@@ -4923,7 +5004,7 @@ private fun ChapterSheet(
 }
 
 @Composable
-private fun ChapterPreviewRow(
+internal fun ChapterPreviewRow(
     chapter: ReadAloudPlayerPanel.ChapterPreviewUi,
     colors: PlayerColors,
     shape: Shape,
@@ -4932,7 +5013,7 @@ private fun ChapterPreviewRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = ReadAloudControlSpacing.minHeight)
             .clickable(enabled = !chapter.volume, onClick = onClick),
         shape = shape,
         color = when {
@@ -4943,7 +5024,7 @@ private fun ChapterPreviewRow(
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(ReadAloudControlSpacing.padding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -4951,16 +5032,17 @@ private fun ChapterPreviewRow(
                 color = if (chapter.current) colors.accentText else colors.subtleText,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.width(56.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = chapter.title,
+                text = translatedText(chapter.title, TITLE),
                 color = if (chapter.current) colors.accentText else colors.primaryText,
                 fontSize = if (chapter.volume) 12.sp else 13.sp,
                 fontWeight = if (chapter.current || chapter.volume) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -4979,18 +5061,23 @@ private fun SheetActionButton(
     Surface(
         modifier = modifier
             .fillMaxHeight()
+            .heightIn(min = ReadAloudControlSpacing.minHeight)
             .clickable(onClick = onClick),
         shape = shape,
         color = colors.panel,
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(ReadAloudControlSpacing.compactPadding)
+        ) {
             Text(
                 text = text,
                 color = colors.primaryText,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -5007,7 +5094,7 @@ private fun TimerSheet(
     val actionShape = context.composeActionShape()
     val times = listOf(0, 5, 10, 15, 30, 60, 90, 180)
     Column(
-        modifier = Modifier.padding(16.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
@@ -5016,9 +5103,10 @@ private fun TimerSheet(
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold
         )
-        times.chunked(4).forEach { row ->
+        val columns = if (LocalDensity.current.fontScale > 1.25f) 3 else 4
+        times.chunked(columns).forEach { row ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 row.forEach { minute ->
@@ -5026,21 +5114,30 @@ private fun TimerSheet(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .fillMaxHeight()
+                            .heightIn(min = ReadAloudControlSpacing.minHeight)
                             .clickable { onTimerChange(minute) },
                         shape = actionShape,
                         color = if (selected) colors.accent else colors.panel
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(ReadAloudControlSpacing.compactPadding)
+                        ) {
                             Text(
                                 text = context.getString(R.string.timer_m, minute),
                                 color = if (selected) colors.accentText else colors.primaryText,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                }
+                repeat(columns - row.size) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -5068,7 +5165,7 @@ private fun EngineSheet(
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 92.dp, max = 202.dp),
+                .heightIn(min = 96.dp, max = 224.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(state.ttsEngines, key = { it.key }) { engine ->
@@ -5106,39 +5203,49 @@ private fun EngineRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .heightIn(min = ReadAloudControlSpacing.minHeight)
             .clickable(onClick = onClick),
         shape = shape,
         color = if (engine.selected) colors.accent else colors.panel,
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(ReadAloudControlSpacing.padding),
+            horizontalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.side),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.labelGap)
+            ) {
                 Text(
-                    text = engine.title,
+                    text = translatedUiText(engine.title),
                     color = if (engine.selected) colors.accentText else colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = if (engine.selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = engine.subtitle,
-                    color = if (engine.selected) colors.accentText.copy(alpha = 0.72f) else colors.subtleText,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (engine.subtitle.isNotBlank()) {
+                    Text(
+                        text = engine.subtitle,
+                        color = if (engine.selected) colors.accentText.copy(alpha = 0.72f) else colors.subtleText,
+                        fontSize = 10.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (engine.selected) {
                 Text(
                     text = fixedUiText("\u5f53\u524d"),
                     color = colors.accentText,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.widthIn(max = 80.dp),
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -5162,7 +5269,7 @@ private fun CharactersSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "\u89d2\u8272",
+                text = stringResource(R.string.listen_characters),
                 color = colors.primaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -5178,11 +5285,12 @@ private fun CharactersSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .height(72.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "\u6682\u65e0\u89d2\u8272",
+                    text = stringResource(R.string.listen_no_characters),
                     color = colors.secondaryText,
                     fontSize = 13.sp
                 )
@@ -5191,6 +5299,7 @@ private fun CharactersSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(min = 92.dp, max = 188.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -5202,10 +5311,10 @@ private fun CharactersSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(IntrinsicSize.Min)
         ) {
             SheetActionButton(
-                text = "\u5b8c\u6574\u89d2\u8272\u9875",
+                text = stringResource(R.string.listen_all_characters),
                 colors = colors,
                 shape = actionShape,
                 modifier = Modifier.weight(1f),
@@ -5224,13 +5333,13 @@ private fun CharacterPreviewRow(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .heightIn(min = ReadAloudControlSpacing.minHeight),
         shape = shape,
         color = colors.panel,
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(ReadAloudControlSpacing.padding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -5242,20 +5351,23 @@ private fun CharacterPreviewRow(
                 modifier = Modifier.width(66.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.labelGap)
+            ) {
                 Text(
                     text = character.name,
                     color = colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = character.summary,
                     color = colors.subtleText,
                     fontSize = 10.sp,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

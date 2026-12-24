@@ -4,6 +4,17 @@ import io.legado.app.data.entities.BookChapter
 
 /** Never assign an ambiguous old payload to multiple chapters after a TOC refresh. */
 internal object ChapterCacheRemapPolicy {
+    fun countNewChapters(old: List<BookChapter>, fresh: List<BookChapter>): Int {
+        val previous = old.filterNot { it.isVolume }
+        val incoming = fresh.filterNot { it.isVolume }
+        if (previous.isEmpty()) return incoming.size
+        val identities = previous.mapTo(HashSet(previous.size)) { it.contentCacheIdentity() }
+        val remapped = matches(previous, incoming).mapTo(HashSet()) { (_, chapter) -> chapter }
+        return incoming.count {
+            it !in remapped && it.contentCacheIdentity() !in identities
+        }
+    }
+
     fun matches(old: List<BookChapter>, fresh: List<BookChapter>): List<Pair<BookChapter, BookChapter>> {
         val oldContent = old.filterNot { it.isVolume }
         val newContent = fresh.filterNot { it.isVolume }

@@ -196,12 +196,12 @@ abstract class BaseReadBookActivity :
                 val darkSky = template.css == EpubReaderTemplateStore.defaultTemplate.css
                 setLightStatusBar(!darkSky && ReadBookConfig.durConfig.curStatusIconDark())
             } else {
-                setLightStatusBar(ReadBookConfig.durConfig.curStatusIconDark())
+                setLightStatusBar(ReadBookConfig.pageStatusIconDark)
             }
         } else {
             val statusBarColor =
                 if (AppConfig.readBarStyleFollowPage
-                    && ReadBookConfig.durConfig.curBgType() == 0
+                    && !ReadBookConfig.pageHasImageBackground
                     || useBgMeanColor
                 ) {
                     ReadBookConfig.bgMeanColor

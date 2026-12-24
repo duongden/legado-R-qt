@@ -2004,6 +2004,9 @@ bookUrl：%7$s
     <string name="page_touch_click_dialog_title">&#36793;&#32536;&#28857;&#20987;&#38408;&#20540;</string>
     <string name="only_update_read">&#20165;&#26356;&#26032;&#24050;&#35835;&#23436;</string>
     <string name="ps_only_update_read">&#33258;&#21160;&#21047;&#26032;&#26102;&#65292;&#21482;&#26356;&#26032;&#24050;&#35835;&#23436;&#30340;&#20070;&#31821;</string>
+    <string name="block_background_source_navigation">禁止后台书源弹窗</string>
+    <string name="block_background_source_navigation_summary">书架刷新和章节预下载时，不允许书源打开浏览器或验证窗口</string>
+    <string name="background_source_navigation_blocked">此书源需要手动验证，请打开书籍后继续。</string>
     <string name="beta_releaseS_version">&#27491;&#24335;&#29256;</string>
     <string name="play_mode">&#25773;&#25918;&#27169;&#24335;</string>
     <string name="speed_control">&#35821;&#36895;&#25511;&#21046;</string>
@@ -2396,4 +2399,9 @@ bookUrl：%7$s
     <string name="auto_task_debug_duration">耗时：%1$d 毫秒</string>
     <string name="auto_task_debug_result">结果：%1$s</string>
     <string name="bookshelf_import_result">导入：%1$d；失败：%2$d；跳过：%3$d</string>
+    <string name="bookshelf_search_current_group">在此分组中查找</string>
+    <string name="search_content_result_and_chapter">%1$d 个结果 · 当前章节：%2$s</string>
+    <string name="search_content_empty_cached">已缓存章节中没有匹配结果。下载更多章节后即可搜索。</string>
+    <string name="bookshelf_group_search_empty">没有匹配的书籍</string>
+    <string name="tts_engine_unresponsive">朗读引擎未响应，请点击播放重试。</string>
 </resources>

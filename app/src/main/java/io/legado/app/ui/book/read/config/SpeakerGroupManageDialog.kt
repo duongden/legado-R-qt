@@ -1046,10 +1046,11 @@ private data class SpeakerManageColors(
 private fun rememberSpeakerManageColors(): SpeakerManageColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
+    val appearance = ReaderSheetStyle.appearancePalette(context)
     val accent = context.accentColor
     return SpeakerManageColors(
-        page = Color(if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
-        card = Color(if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
+        page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
+        card = Color(appearance?.paper ?: if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
         text = Color(context.primaryTextColor),
         subText = Color(context.secondaryTextColor),
         stroke = Color.Transparent,

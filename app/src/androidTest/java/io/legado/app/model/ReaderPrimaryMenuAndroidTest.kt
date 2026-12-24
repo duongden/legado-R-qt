@@ -1,11 +1,14 @@
 package io.legado.app.model
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Bundle
+import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.content.edit
 import androidx.test.core.app.ActivityScenario
@@ -30,10 +33,16 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ReaderPrimaryMenuAndroidTest {
-    @Test fun menuKeepsPrimaryButtonsAndMoreTogether() {
+    @Test fun readerActionsStayVisibleAndOverflowCanBeDismissedThroughAccessibility() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val ui = instrumentation.uiAutomation
+        val withTalkBack = Build.VERSION.SDK_INT >= 24 &&
+            InstrumentationRegistry.getArguments().getString("checkTalkBack") == "true"
+        val ui = if (withTalkBack) {
+            instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        } else {
+            instrumentation.uiAutomation
+        }
         val file = File(context.cacheDir, "reader-action-fixture-${SystemClock.uptimeMillis()}.txt")
         file.writeText("Fixture reader\n" + "Fixture text for the reader.\n".repeat(480))
         val book = LocalBook.importFile(Uri.fromFile(file))
@@ -41,20 +50,22 @@ class ReaderPrimaryMenuAndroidTest {
         val helpKeys = listOf("readHelpVersion", "readMenuHelpVersion")
         val savedHelp = helpKeys.associateWith { name -> LocalConfig.all[name] as? Int }
         val savedEngine = AppConfig.textReadEngine
-        val expectInline = InstrumentationRegistry.getArguments().getString("expectInline")?.toBooleanStrictOrNull() ?: true
         val catalog = "Fixture contents"
         val appearance = "Fixture appearance"
         val extra = "Fixture search"
-        fun node(label: String): AccessibilityNodeInfo? {
+        fun nodeMatching(matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
             fun find(candidate: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
                 candidate ?: return null
-                if (candidate.isVisibleToUser && candidate.text?.toString() == label) return candidate
+                if (candidate.isVisibleToUser && matches(candidate)) return candidate
                 for (index in 0 until candidate.childCount) {
                     find(candidate.getChild(index))?.let { return it }
                 }
                 return null
             }
             return find(ui.rootInActiveWindow)
+        }
+        fun node(label: String) = nodeMatching {
+            it.text?.toString() == label || it.contentDescription?.toString() == label
         }
         fun awaitNode(label: String): AccessibilityNodeInfo {
             val deadline = SystemClock.uptimeMillis() + 8000
@@ -90,11 +101,11 @@ class ReaderPrimaryMenuAndroidTest {
             ActivityScenario.launch<ReadBookActivity>(Intent(context, ReadBookActivity::class.java)
                 .putExtra("bookUrl", book.bookUrl).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
                 var more = ""
-                var less = ""
+                var back = ""
                 scenario.onActivity {
                     it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     more = it.getString(R.string.more_menu)
-                    less = it.getString(R.string.reader_less_actions)
+                    back = it.getString(R.string.back)
                 }
                 val deadline = SystemClock.uptimeMillis() + 20_000
                 while ((ReadBook.book?.bookUrl != book.bookUrl || ReadBook.curTextChapter?.isCompleted != true) &&
@@ -112,22 +123,37 @@ class ReaderPrimaryMenuAndroidTest {
                 }
                 val a = bounds(catalog)
                 val b = bounds(appearance)
-                val c = bounds(more)
-                val inline = maxOf(a.centerY(), b.centerY(), c.centerY()) - minOf(a.centerY(), b.centerY(), c.centerY()) <= 2
-                instrumentation.sendStatus(0, Bundle().apply {
-                    putString("readerMenuRow", "inline=$inline centersY=${a.centerY()},${b.centerY()},${c.centerY()}")
-                })
-                assertEquals(expectInline, inline)
-                assertNull(node(extra))
+                assertTrue(kotlin.math.abs(a.centerY() - b.centerY()) <= 2)
+                assertTrue("The second configured row is visible", bounds(extra).top >= a.bottom)
+                awaitNode(back)
+                if (withTalkBack) {
+                    val accessibility = context.getSystemService(AccessibilityManager::class.java)
+                    assertTrue("TalkBack is active during the test", accessibility
+                        .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                        .any { it.resolveInfo.serviceInfo.packageName == "com.google.android.marvin.talkback" })
+                    for (label in listOf(catalog, appearance, extra)) {
+                        val button = awaitNode(label)
+                        assertTrue("Accessibility focus can move to $label", button.isAccessibilityFocused ||
+                            button.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
+                        val focusDeadline = SystemClock.uptimeMillis() + 2_000
+                        while (node(label)?.isAccessibilityFocused != true &&
+                            SystemClock.uptimeMillis() < focusDeadline
+                        ) SystemClock.sleep(80)
+                        assertTrue("$label is focused", node(label)?.isAccessibilityFocused == true)
+                    }
+                    assertFalse("Focus left the first action", awaitNode(catalog).isAccessibilityFocused)
+                }
                 click(more)
-                val extraY = bounds(extra).centerY()
-                val expandedY = bounds(less).centerY()
-                assertTrue("Extra action belongs below the primary row", extraY > expandedY)
-                if (expectInline) assertTrue(kotlin.math.abs(bounds(catalog).centerY() - expandedY) <= 2)
-                click(less)
+                val dismiss = AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS
+                fun popup() = nodeMatching { dismiss in it.actionList }
+                val popupDeadline = SystemClock.uptimeMillis() + 5_000
+                while (popup() == null && SystemClock.uptimeMillis() < popupDeadline) SystemClock.sleep(80)
+                assertTrue("Overflow can be dismissed through accessibility", popup()?.performAction(dismiss.id) == true)
+                val dismissDeadline = SystemClock.uptimeMillis() + 5_000
+                while (popup() != null && SystemClock.uptimeMillis() < dismissDeadline) SystemClock.sleep(80)
+                assertNull(popup())
                 awaitNode(more)
-                assertNull(node(extra))
-                instrumentation.sendStatus(0, Bundle().apply { putString("readerMenuToggle", "expand=true collapse=true") })
+                awaitNode(extra)
             }
         } finally {
             context.putPrefString(PreferKey.readMenuButtonLayout, savedLayout)

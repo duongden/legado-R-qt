@@ -12,7 +12,9 @@ class EpubCurrencyPerformanceProbeTest {
 
     @Test
     fun measureCurrencyWarStages() {
-        val file = File(System.getenv("LEGADO_TEST_EPUB") ?: "test-fixtures/sample.epub")
+        val file = File("C:/Users/Admin/Pictures").listFiles()
+            ?.firstOrNull { it.name.endsWith(".epub", ignoreCase = true) && it.name.contains("战争") }
+            ?: File("C:/Users/Admin/Pictures/currency-war.epub")
         assumeTrue(file.isFile)
         val cache = File("build/tmp/epub-currency-performance").apply { mkdirs() }
         repeat(2) { pass ->

@@ -8,6 +8,8 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.help.config.BookInfoComponentConfig
 import io.legado.app.help.config.BookInfoPageStyle
+import io.legado.app.lib.theme.appearance.AppAppearance
+import splitties.init.appCtx
 
 object BookInfoNavigator {
 
@@ -58,7 +60,7 @@ object BookInfoNavigator {
     }
 
     fun targetClass(): Class<*> {
-        return if (BookInfoComponentConfig.loadStyle() != BookInfoPageStyle.CLASSIC) {
+        return if (AppAppearance.isEnabled(appCtx) || BookInfoComponentConfig.loadStyle() != BookInfoPageStyle.CLASSIC) {
             BookInfoComposeActivity::class.java
         } else {
             BookInfoActivity::class.java

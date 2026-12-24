@@ -45,12 +45,14 @@ import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.MD5Utils
 import io.legado.app.utils.externalFiles
+import io.legado.app.utils.find
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getFile
 import io.legado.app.utils.inputStream
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isDataUrl
+import io.legado.app.utils.openInputStream
 import io.legado.app.utils.printOnDebug
 import kotlinx.coroutines.runBlocking
 import org.apache.commons.text.StringEscapeUtils
@@ -61,6 +63,9 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.regex.Pattern
 import androidx.core.net.toUri
 import kotlinx.coroutines.currentCoroutineContext
@@ -353,34 +358,77 @@ object LocalBook {
     fun importArchiveFile(
         archiveFileUri: Uri,
         saveFileName: String? = null,
+        protectExisting: Boolean = false,
         filter: ((String) -> Boolean)? = null
     ): List<Book> {
         val archiveFileDoc = FileDoc.fromUri(archiveFileUri, false)
-        val files = ArchiveUtils.deCompress(archiveFileDoc, filter = filter)
-        if (files.isEmpty()) {
-            throw NoStackTraceException(appCtx.getString(R.string.unsupport_archivefile_entry))
-        }
-        return files.map {
-            saveBookFile(FileInputStream(it), saveFileName ?: it.name).let { uri ->
-                importFile(uri).apply {
-                    //附加压缩包名称 以便解压文件被删后再解压
-                    origin = "${BookType.localTag}::${archiveFileDoc.name}"
+        val workDir = if (protectExisting) File(appCtx.cacheDir, "archive-${UUID.randomUUID()}").apply {
+            check(mkdir())
+        } else null
+        try {
+            val names = hashSetOf<String>()
+            val files = ArchiveUtils.deCompress(archiveFileDoc, path = workDir?.path ?: ArchiveUtils.TEMP_PATH) { path ->
+                if (filter?.invoke(path) == false) return@deCompress false
+                val name = saveFileName ?: File(path).name
+                if (protectExisting && !names.add(name.lowercase(java.util.Locale.ROOT))) {
+                    throw importNameConflict(name)
+                }
+                true
+            }
+            if (files.isEmpty()) {
+                throw NoStackTraceException(appCtx.getString(R.string.unsupport_archivefile_entry))
+            }
+            val archiveOrigin = "${BookType.localTag}::${archiveFileDoc.name}"
+            return files.map { file ->
+                val name = saveFileName ?: file.name
+                if (protectExisting) {
+                    val storage = AppConfig.defaultBookTreeUri?.toUri() ?: throw NoBooksDirException()
+                    val existing = FileDoc.fromUri(storage, true).find(name)
+                    if (existing != null) {
+                        val book = appDb.bookDao.getBook(existing.toString())
+                        if (book?.origin != archiveOrigin || !sameImportBytes(file, existing)) {
+                            throw importNameConflict(name)
+                        }
+                        return@map book
+                    }
+                }
+                importFile(saveBookFile(file.inputStream(), name, protectExisting)).apply {
+                    origin = archiveOrigin
                     addType(BookType.archive)
                     save()
                 }
             }
+        } finally {
+            workDir?.deleteRecursively()
         }
     }
 
+    private fun importNameConflict(name: String) =
+        IOException(appCtx.getString(R.string.import_batch_existing_file, name))
+
+    private fun sameImportBytes(file: File, document: FileDoc): Boolean {
+        fun InputStream.digest(): ByteArray = use { input ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val bytesRead = input.read(buffer)
+                if (bytesRead < 0) break
+                digest.update(buffer, 0, bytesRead)
+            }
+            digest.digest()
+        }
+        return file.inputStream().digest().contentEquals(document.openInputStream().getOrThrow().digest())
+    }
+
     /* 批量导入 支持自动导入压缩包的支持书籍 */
-    fun importFiles(uri: Uri, onStage: ((String) -> Unit)? = null): List<Book> {
+    fun importFiles(uri: Uri, protectExisting: Boolean = false, onStage: ((String) -> Unit)? = null): List<Book> {
         val books = mutableListOf<Book>()
         onStage?.invoke("读取文件信息")
         val fileDoc = FileDoc.fromUri(uri, false)
         if (ArchiveUtils.isArchive(fileDoc.name)) {
             onStage?.invoke("解压压缩包")
             books.addAll(
-                importArchiveFile(uri) {
+                importArchiveFile(uri, protectExisting = protectExisting) {
                     it.matches(AppPattern.bookFileRegex)
                 }
             )
@@ -519,7 +567,8 @@ object LocalBook {
     @Throws(SecurityException::class)
     fun saveBookFile(
         inputStream: InputStream,
-        fileName: String
+        fileName: String,
+        protectExisting: Boolean = false
     ): Uri {
         inputStream.use {
             val defaultBookTreeUri = AppConfig.defaultBookTreeUri
@@ -527,21 +576,28 @@ object LocalBook {
             val treeUri = defaultBookTreeUri.toUri()
             return if (treeUri.isContentScheme()) {
                 val treeDoc = DocumentFile.fromTreeUri(appCtx, treeUri)
-                var doc = treeDoc!!.findFile(fileName)
-                if (doc == null) {
-                    doc = treeDoc.createFile(FileUtils.getMimeType(fileName), fileName)
-                        ?: throw SecurityException("请重新设置书籍保存位置\nPermission Denial")
-                }
-                appCtx.contentResolver.openOutputStream(doc.uri)!!.use { oStream ->
-                    it.copyTo(oStream)
+                val previous = treeDoc!!.findFile(fileName)
+                if (protectExisting && previous != null) throw importNameConflict(fileName)
+                val doc = previous ?: treeDoc.createFile(FileUtils.getMimeType(fileName), fileName)
+                    ?: throw SecurityException("请重新设置书籍保存位置\nPermission Denial")
+                try {
+                    appCtx.contentResolver.openOutputStream(doc.uri)?.use(it::copyTo)
+                        ?: throw IOException("Unable to write the selected book file")
+                } catch (error: Exception) {
+                    if (protectExisting && previous == null) runCatching { doc.delete() }
+                    throw error
                 }
                 doc.uri
             } else {
                 try {
                     val treeFile = File(treeUri.path!!)
                     val file = treeFile.getFile(fileName)
-                    FileOutputStream(file).use { oStream ->
-                        it.copyTo(oStream)
+                    if (protectExisting && !file.createNewFile()) throw importNameConflict(fileName)
+                    try {
+                        FileOutputStream(file).use { oStream -> it.copyTo(oStream) }
+                    } catch (error: Exception) {
+                        if (protectExisting) file.delete()
+                        throw error
                     }
                     Uri.fromFile(file)
                 } catch (e: FileNotFoundException) {

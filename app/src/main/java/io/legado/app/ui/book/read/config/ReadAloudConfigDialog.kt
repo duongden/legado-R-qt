@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.config
 
 import android.graphics.Color
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -24,12 +25,10 @@ import io.legado.app.help.readaloud.role.ReadAloudRolePreprocessor
 import io.legado.app.help.readaloud.role.ReadAloudSoundEffectPreprocessor
 import io.legado.app.help.readaloud.speech.SpeechRoute
 import io.legado.app.lib.theme.UiCorner
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.permission.Permissions
 import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.lib.theme.dialogSurfaceBackground
-import io.legado.app.lib.theme.primaryColor
-import io.legado.app.lib.theme.primaryTextColor
-import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.uiTypeface
 import io.legado.app.model.ReadAloud
 import io.legado.app.service.BaseReadAloudService
@@ -60,15 +59,13 @@ private const val KEY_READ_ALOUD_SPEAKER_MANAGE = "readAloudSpeakerManage"
 private const val KEY_READ_ALOUD_LOUDNESS_RESET = "readAloudSpeakerLoudnessReset"
 private const val KEY_MEDIA_BUTTON_PER_NEXT = "mediaButtonPerNext"
 private const val KEY_SYS_TTS_CONFIG = "sysTtsConfig"
-private const val SPEAKER_MANAGE_SUMMARY =
-    "管理多角色可用发言人；未绑定或失效时朗读会自动回退到默认配音，不在正文里反复提示"
 
 enum class ReadAloudConfigGroup(
-    val title: String,
+    @androidx.annotation.StringRes val titleRes: Int,
     val preferenceKeys: Set<String>
 ) {
     Base(
-        "\u57fa\u7840",
+        R.string.listen_tab_general,
         setOf(
             PreferKey.ignoreAudioFocus,
             PreferKey.pauseReadAloudWhilePhoneCalls,
@@ -78,7 +75,7 @@ enum class ReadAloudConfigGroup(
         )
     ),
     Reading(
-        "\u6717\u8bfb",
+        R.string.listen_tab_reading,
         setOf(
             PreferKey.readAloudByPage,
             PreferKey.streamReadAloudAudio,
@@ -87,7 +84,7 @@ enum class ReadAloudConfigGroup(
         )
     ),
     AiRole(
-        "\u591a\u89d2\u8272",
+        R.string.listen_tab_roles,
         setOf(
             PreferKey.aiReadAloudRoleEnabled,
             KEY_AI_READ_ALOUD_MODEL_ROUTING,
@@ -117,7 +114,7 @@ enum class ReadAloudConfigGroup(
         )
     ),
     Engine(
-        "\u5f15\u64ce",
+        R.string.listen_tab_engine,
         setOf(
             PreferKey.ttsEngine,
             KEY_READ_ALOUD_SPEAKER_MANAGE,
@@ -160,43 +157,63 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         savedInstanceState: Bundle?
     ): View {
         groupTabs.clear()
-        val root = LinearLayout(requireContext()).apply {
+        val context = requireContext()
+        val appearance = ReaderSheetStyle.appearancePalette(context)
+        val palette = ReaderSheetStyle.resolveReadAloud(context)
+        val shadowInset = if (AppAppearance.isNeumorphism(context)) {
+            (5f * AppAppearance.reliefStyle.gutter).dpToPx().toInt()
+        } else 0
+        val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = requireContext().dialogSurfaceBackground
+            background = context.dialogSurfaceBackground
             clipToOutline = true
-            setPadding(10.dpToPx(), 10.dpToPx(), 10.dpToPx(), 8.dpToPx())
+            setPadding(8.dpToPx(), 16.dpToPx(), 8.dpToPx(), 8.dpToPx())
         }
-        val tabBar = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(4.dpToPx(), 4.dpToPx(), 4.dpToPx(), 4.dpToPx())
-            setBackgroundResource(R.drawable.bg_bookshelf_tag_track)
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4.dpToPx(), 2.dpToPx(), 4.dpToPx(), 2.dpToPx())
+            if (appearance == null) setBackgroundResource(R.drawable.bg_bookshelf_tag_track)
         }
-        ReadAloudConfigGroup.values().forEach { group ->
-            val tab = TextView(requireContext()).apply {
-                text = group.title
+        val configuration = context.resources.configuration
+        val tabsPerRow = if (configuration.screenWidthDp / configuration.fontScale < 355f) 2 else 4
+        ReadAloudConfigGroup.values().asList().chunked(tabsPerRow).forEach { groups ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                textSize = 14f
-                typeface = requireContext().uiTypeface()
-                isSingleLine = true
-                background = UiCorner.actionSelector(
-                    Color.TRANSPARENT,
-                    requireContext().themeCardColorOrDefault(),
-                    UiCorner.actionRadius(requireContext())
-                )
-                setOnClickListener { selectGroup(group) }
             }
-            groupTabs.add(group to tab)
+            groups.forEach { group ->
+                val tab = TextView(context).apply {
+                    text = getString(group.titleRes)
+                    gravity = Gravity.CENTER
+                    textSize = 14f
+                    typeface = context.uiTypeface()
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    minHeight = 56.dpToPx()
+                    background = UiCorner.actionSelector(
+                        appearance?.paper ?: Color.TRANSPARENT,
+                        appearance?.field ?: palette.panelStrong,
+                        UiCorner.actionRadius(context).coerceAtMost(9f.dpToPx()),
+                        keepRaisedGutter = true
+                    )
+                    val horizontalPadding = 5.dpToPx() + shadowInset
+                    val verticalPadding = 7.dpToPx() + shadowInset
+                    setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+                    setOnClickListener { selectGroup(group) }
+                }
+                groupTabs.add(group to tab)
+                row.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
             tabBar.addView(
-                tab,
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                row,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
         }
         root.addView(
             tabBar,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                42.dpToPx()
+                ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 bottomMargin = 8.dpToPx()
             }
@@ -225,13 +242,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
     private fun selectGroup(group: ReadAloudConfigGroup) {
         selectedGroup = group
+        val palette = ReaderSheetStyle.resolveReadAloud(requireContext())
         groupTabs.forEach { (tabGroup, tab) ->
             val selected = tabGroup == group
             tab.isSelected = selected
-            tab.setTextColor(
-                if (selected) requireContext().primaryColor
-                else requireContext().primaryTextColor
-            )
+            tab.setTextColor(if (selected) palette.accentColor else palette.textColor)
         }
         (childFragmentManager.findFragmentByTag(readAloudPreferTag) as? ReadAloudPreferenceFragment)
             ?.selectGroup(group)
@@ -247,6 +262,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         override val applyActivityTitle: Boolean = false
 
         override val autoOpenTargetItem: Boolean = false
+
+        override val drawPanelImage: Boolean = false
 
         private val speakEngineSummary: String
             get() {
@@ -272,7 +289,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 titleRes = titleRes,
                 sections = listOf(
                     SettingSectionSpec(
-                        title = selectedGroup.title,
+                        title = null,
                         items = when (selectedGroup) {
                             ReadAloudConfigGroup.Base -> baseItems()
                             ReadAloudConfigGroup.Reading -> readingItems()
@@ -435,7 +452,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 switch(
                     key = PreferKey.ttsFollowSys,
                     title = getString(R.string.flow_sys),
-                    summary = "开启后使用系统语速，语速滑条仅展示当前保存值",
+                    summary = getString(R.string.listen_system_speed_summary),
                     defaultValue = true
                 ),
                 slider(
@@ -464,26 +481,26 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             return listOf(
                 switch(
                     key = PreferKey.aiReadAloudRoleEnabled,
-                    title = "多角色",
-                    summary = if (hasModel) "后台分析当前章节的旁白和角色片段，并缓存结果" else "请先选择多角色模型",
+                    title = getString(R.string.listen_ai_roles),
+                    summary = if (hasModel) getString(R.string.listen_ai_roles_summary) else getString(R.string.listen_ai_roles_model_required),
                     checked = enabled,
                     enabled = hasModel,
                     onCheckedChange = { AppConfig.aiReadAloudRoleEnabled = it }
                 ),
                 action(
                     key = KEY_AI_READ_ALOUD_MODEL_ROUTING,
-                    title = "AI 模型与超时",
+                    title = getString(R.string.listen_model_routing),
                     summary = aiReadAloudModelRoutingSummary(),
                     enabled = hasModel,
                     onClick = ::showAiReadAloudModelRoutingDialog
                 ),
                 switch(
                     key = PreferKey.aiReadAloudAutoCreateCharacters,
-                    title = "自动创建角色并分配发言人",
+                    title = getString(R.string.listen_auto_cast),
                     summary = if (AppConfig.aiReadAloudAutoCreateCharacters) {
-                        "新角色会自动建卡，未配置发言人时会从可用目录稳定分配"
+                        getString(R.string.listen_auto_cast_enabled)
                     } else {
-                        "只使用已有角色卡，不自动创建或分配发言人"
+                        getString(R.string.listen_auto_cast_disabled)
                     },
                     checked = AppConfig.aiReadAloudAutoCreateCharacters,
                     enabled = enabled,
@@ -491,7 +508,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = PreferKey.aiReadAloudAutoCreateCharacterPrompt,
-                    title = "自动建卡提示词",
+                    title = getString(R.string.listen_character_prompt),
                     summary = firstLineSummary(
                         value = AppConfig.aiReadAloudAutoCreateCharacterPrompt,
                         useDefault = AppConfig.aiReadAloudUsingDefaultAutoCreateCharacterPrompt
@@ -501,11 +518,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 switch(
                     key = PreferKey.aiReadAloudAutoCreateAvatar,
-                    title = "自动生成角色头像",
+                    title = getString(R.string.listen_auto_avatar),
                     summary = when {
-                        !AppConfig.aiReadAloudAutoCreateAvatar -> "关闭后不会为自动创建角色生成头像"
-                        AppConfig.aiEnabledImageProviders.isEmpty() -> "没有可用生图提供商，自动跳过"
-                        else -> "使用当前生图提供商后台生成头像"
+                        !AppConfig.aiReadAloudAutoCreateAvatar -> getString(R.string.listen_auto_avatar_disabled)
+                        AppConfig.aiEnabledImageProviders.isEmpty() -> getString(R.string.listen_image_provider_missing)
+                        else -> getString(R.string.listen_auto_avatar_enabled)
                     },
                     checked = AppConfig.aiReadAloudAutoCreateAvatar,
                     enabled = enabled && AppConfig.aiReadAloudAutoCreateCharacters,
@@ -513,13 +530,13 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = KEY_READ_ALOUD_SPEAKER_MANAGE,
-                    title = "发言人管理",
-                    summary = SPEAKER_MANAGE_SUMMARY,
+                    title = getString(R.string.listen_speaker_manage_title),
+                    summary = getString(R.string.listen_speaker_manage),
                     onClick = { startActivity<SpeakerGroupManageActivity>() }
                 ),
                 choice(
                     key = PreferKey.aiReadAloudRoleMode,
-                    title = "处理模式",
+                    title = getString(R.string.listen_processing_mode),
                     entriesRes = R.array.ai_read_aloud_role_mode_title,
                     valuesRes = R.array.ai_read_aloud_role_mode_value,
                     selectedValue = AppConfig.aiReadAloudRoleMode,
@@ -527,50 +544,50 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = PreferKey.aiReadAloudRolePreprocess,
-                    title = "预处理规则",
-                    summary = "${if (AppConfig.aiReadAloudRoleUsingDefaultPreprocessRules) "内置默认 · " else ""}引号、冒号、跨段对话、心理活动等预切分规则",
+                    title = getString(R.string.listen_preprocess),
+                    summary = getString(R.string.listen_preprocess_summary),
                     enabled = enabled,
                     onClick = ::showMultiRolePreprocessRulesDialog
                 ),
                 action(
                     key = PreferKey.aiReadAloudRoleThreadCount,
-                    title = "并发请求数",
-                    summary = "${AppConfig.aiReadAloudRoleThreadCount} 个并发请求，越高越快但不省 Token",
+                    title = getString(R.string.listen_parallel_requests),
+                    summary = getString(R.string.listen_parallel_summary, AppConfig.aiReadAloudRoleThreadCount),
                     visible = !fullMode,
                     enabled = enabled
                 ) {
-                    showAiRoleNumberDialog("并发请求数", AppConfig.aiReadAloudRoleThreadCount, 1, 10) {
+                    showAiRoleNumberDialog(getString(R.string.listen_parallel_requests), AppConfig.aiReadAloudRoleThreadCount, 1, 10) {
                         AppConfig.aiReadAloudRoleThreadCount = it
                         updateAiRolePreferences()
                     }
                 },
                 action(
                     key = PreferKey.aiReadAloudRoleContextParagraphs,
-                    title = "上下文段落数",
-                    summary = "上下各 ${AppConfig.aiReadAloudRoleContextParagraphs} 段",
+                    title = getString(R.string.listen_context_paragraphs),
+                    summary = getString(R.string.listen_context_summary, AppConfig.aiReadAloudRoleContextParagraphs),
                     visible = !fullMode,
                     enabled = enabled
                 ) {
-                    showAiRoleNumberDialog("上下文段落数", AppConfig.aiReadAloudRoleContextParagraphs, 0, 20) {
+                    showAiRoleNumberDialog(getString(R.string.listen_context_paragraphs), AppConfig.aiReadAloudRoleContextParagraphs, 0, 20) {
                         AppConfig.aiReadAloudRoleContextParagraphs = it
                         updateAiRolePreferences()
                     }
                 },
                 action(
                     key = PreferKey.aiReadAloudRoleMergeGapParagraphs,
-                    title = "相隔段落合并",
-                    summary = "${AppConfig.aiReadAloudRoleMergeGapParagraphs} 段内合并为同一请求",
+                    title = getString(R.string.listen_merge_gap),
+                    summary = getString(R.string.listen_merge_gap_summary, AppConfig.aiReadAloudRoleMergeGapParagraphs),
                     visible = !fullMode,
                     enabled = enabled
                 ) {
-                    showAiRoleNumberDialog("相隔段落合并", AppConfig.aiReadAloudRoleMergeGapParagraphs, 0, 10) {
+                    showAiRoleNumberDialog(getString(R.string.listen_merge_gap), AppConfig.aiReadAloudRoleMergeGapParagraphs, 0, 10) {
                         AppConfig.aiReadAloudRoleMergeGapParagraphs = it
                         updateAiRolePreferences()
                     }
                 },
                 action(
                     key = PreferKey.aiReadAloudRolePrompt,
-                    title = "预注入分角色提示词",
+                    title = getString(R.string.listen_role_prompt),
                     summary = firstLineSummary(
                         value = AppConfig.aiReadAloudRolePrompt,
                         useDefault = AppConfig.aiReadAloudRoleUsingDefaultPrompt
@@ -580,9 +597,9 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = KEY_AI_READ_ALOUD_USAGE_RECORDS,
-                    title = "消耗记录",
+                    title = getString(R.string.listen_usage_records),
                     summary = appDb.aiReadAloudUsageRecordDao.list(limit = 1000).size
-                        .let { if (it > 0) "$it 条记录，可筛选和批量删除" else "暂无消耗记录" },
+                        .let { if (it > 0) getString(R.string.listen_usage_count, it) else getString(R.string.listen_usage_empty) },
                     onClick = {
                         startActivity(
                             android.content.Intent(requireContext(), AiReadAloudUsageRecordActivity::class.java)
@@ -591,11 +608,11 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 switch(
                     key = PreferKey.aiReadAloudBgmEnabled,
-                    title = "智能配乐",
+                    title = getString(R.string.listen_ai_music),
                     summary = if (AppConfig.aiReadAloudBgmEnabled) {
-                        "AI 可按段落范围选择配乐，朗读时淡入淡出"
+                        getString(R.string.listen_ai_music_enabled)
                     } else {
-                        "关闭后不会请求或播放章节配乐"
+                        getString(R.string.listen_ai_music_disabled)
                     },
                     checked = AppConfig.aiReadAloudBgmEnabled,
                     enabled = enabled,
@@ -603,8 +620,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = KEY_AI_READ_ALOUD_BGM_MANAGE,
-                    title = "智能音频设置",
-                    summary = "$bgmCount 首配乐 · $sfxCount 个音效",
+                    title = getString(R.string.listen_ai_audio_settings),
+                    summary = getString(R.string.listen_audio_count, bgmCount, sfxCount),
                     enabled = enabled,
                     onClick = {
                         startActivity(
@@ -614,7 +631,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = PreferKey.aiReadAloudBgmPrompt,
-                    title = "配乐提示词",
+                    title = getString(R.string.listen_music_prompt),
                     summary = firstLineSummary(
                         value = AppConfig.aiReadAloudBgmPrompt,
                         useDefault = AppConfig.aiReadAloudUsingDefaultBgmPrompt
@@ -624,7 +641,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = PreferKey.aiReadAloudSoundEffectPrompt,
-                    title = "音效提示词",
+                    title = getString(R.string.listen_effect_prompt),
                     summary = firstLineSummary(
                         value = AppConfig.aiReadAloudSoundEffectPrompt,
                         useDefault = AppConfig.aiReadAloudUsingDefaultSoundEffectPrompt
@@ -634,41 +651,41 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 slider(
                     key = PreferKey.aiReadAloudBgmVolume,
-                    title = "配乐音量",
-                    summary = "当前 ${AppConfig.aiReadAloudBgmVolume}%",
+                    title = getString(R.string.listen_music_volume),
+                    summary = getString(R.string.listen_volume_value, AppConfig.aiReadAloudBgmVolume),
                     value = AppConfig.aiReadAloudBgmVolume,
                     range = 0..100,
                     enabled = audioEnabled
                 ),
                 slider(
                     key = PreferKey.aiReadAloudSfxVolume,
-                    title = "音效音量",
-                    summary = "当前 ${AppConfig.aiReadAloudSfxVolume}%",
+                    title = getString(R.string.listen_effect_volume),
+                    summary = getString(R.string.listen_volume_value, AppConfig.aiReadAloudSfxVolume),
                     value = AppConfig.aiReadAloudSfxVolume,
                     range = 0..100,
                     enabled = audioEnabled
                 ),
                 switch(
                     key = PreferKey.readAloudSpeakerLoudnessEnabled,
-                    title = "发言人响度均衡",
+                    title = getString(R.string.listen_normalize_loudness),
                     summary = if (AppConfig.readAloudSpeakerLoudnessEnabled) {
-                        "自动平衡旁白和角色响度"
+                        getString(R.string.listen_normalize_loudness_enabled)
                     } else {
-                        "关闭后所有朗读音频按原始音量播放"
+                        getString(R.string.listen_normalize_loudness_disabled)
                     },
                     checked = AppConfig.readAloudSpeakerLoudnessEnabled,
                     onCheckedChange = { AppConfig.readAloudSpeakerLoudnessEnabled = it }
                 ),
                 action(
                     key = KEY_READ_ALOUD_LOUDNESS_RESET,
-                    title = "重置响度学习",
-                    summary = if (loudnessCount > 0) "已学习 $loudnessCount 个发言人" else "暂无学习数据",
+                    title = getString(R.string.listen_reset_loudness),
+                    summary = if (loudnessCount > 0) getString(R.string.listen_loudness_count, loudnessCount) else getString(R.string.listen_loudness_empty),
                     enabled = loudnessCount > 0
                 ) {
                     ReadAloudSpeakerLoudnessManager.reset()
                     updateAiRolePreferences()
                     postReadAloudConfigChanged(EventBus.READ_ALOUD_CONFIG_SCOPE_AUDIO)
-                    toastOnUi("已重置发言人响度学习数据")
+                    toastOnUi(getString(R.string.listen_loudness_reset_done))
                 }
             )
         }
@@ -683,8 +700,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 ),
                 action(
                     key = KEY_READ_ALOUD_SPEAKER_MANAGE,
-                    title = "发言人管理",
-                    summary = SPEAKER_MANAGE_SUMMARY,
+                    title = getString(R.string.listen_speaker_manage_title),
+                    summary = getString(R.string.listen_speaker_manage),
                     onClick = { startActivity<SpeakerGroupManageActivity>() }
                 ),
                 action(
@@ -816,8 +833,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             value: String,
             useDefault: Boolean
         ): String {
-            val prefix = if (useDefault) "内置默认 · " else ""
-            return prefix + value.lineSequence()
+            if (useDefault) return getString(R.string.listen_built_in)
+            return value.lineSequence()
                 .firstOrNull()
                 ?.take(40)
                 ?.ifBlank { null }
@@ -826,16 +843,16 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showAiReadAloudModelRoutingDialog() {
             val options = listOf(
-                "多角色主模型：${modelLabel(AppConfig.aiReadAloudRoleModelConfig)}",
-                "多角色备用模型：${optionalModelLabel(AppConfig.aiReadAloudRoleBackupModelId, "不使用")}",
-                "首响超时：${AppConfig.aiReadAloudRoleFirstResponseTimeoutSeconds} 秒",
-                "智能音频模型：${optionalModelLabel(AppConfig.aiReadAloudAudioModelId, "跟随多角色")}",
-                "智能音频备用：${optionalModelLabel(AppConfig.aiReadAloudAudioBackupModelId, "跟随多角色备用")}"
+                getString(R.string.listen_role_model_line, modelLabel(AppConfig.aiReadAloudRoleModelConfig)),
+                getString(R.string.listen_backup_role_model_line, optionalModelLabel(AppConfig.aiReadAloudRoleBackupModelId, getString(R.string.listen_no_backup))),
+                getString(R.string.listen_timeout_line, AppConfig.aiReadAloudRoleFirstResponseTimeoutSeconds),
+                getString(R.string.listen_audio_model_line, optionalModelLabel(AppConfig.aiReadAloudAudioModelId, getString(R.string.listen_follow_role_model))),
+                getString(R.string.listen_backup_audio_model_line, optionalModelLabel(AppConfig.aiReadAloudAudioBackupModelId, getString(R.string.listen_follow_backup_role_model)))
             )
-            showComposeChoiceListDialog("AI 模型与超时", options) { index ->
+            showComposeChoiceListDialog(getString(R.string.listen_model_routing), options) { index ->
                 when (index) {
                     0 -> showAiModelPicker(
-                        title = "多角色主模型",
+                        title = getString(R.string.listen_role_model),
                         currentModelId = AppConfig.aiReadAloudRoleModelId,
                         noneLabel = null
                     ) {
@@ -843,15 +860,15 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                         updateAiRolePreferences()
                     }
                     1 -> showAiModelPicker(
-                        title = "多角色备用模型",
+                        title = getString(R.string.listen_backup_role_model),
                         currentModelId = AppConfig.aiReadAloudRoleBackupModelId,
-                        noneLabel = "不使用备用模型"
+                        noneLabel = getString(R.string.listen_no_backup_model)
                     ) {
                         AppConfig.aiReadAloudRoleBackupModelId = it
                         updateAiRolePreferences()
                     }
                     2 -> showAiRoleNumberDialog(
-                        title = "首响超时秒数",
+                        title = getString(R.string.listen_response_timeout),
                         value = AppConfig.aiReadAloudRoleFirstResponseTimeoutSeconds,
                         min = 5,
                         max = 90
@@ -860,17 +877,17 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                         updateAiRolePreferences()
                     }
                     3 -> showAiModelPicker(
-                        title = "智能音频模型",
+                        title = getString(R.string.listen_audio_model),
                         currentModelId = AppConfig.aiReadAloudAudioModelId,
-                        noneLabel = "跟随多角色主模型"
+                        noneLabel = getString(R.string.listen_follow_role_model)
                     ) {
                         AppConfig.aiReadAloudAudioModelId = it
                         updateAiRolePreferences()
                     }
                     4 -> showAiModelPicker(
-                        title = "智能音频备用模型",
+                        title = getString(R.string.listen_backup_audio_model),
                         currentModelId = AppConfig.aiReadAloudAudioBackupModelId,
-                        noneLabel = "跟随多角色备用模型"
+                        noneLabel = getString(R.string.listen_follow_backup_role_model)
                     ) {
                         AppConfig.aiReadAloudAudioBackupModelId = it
                         updateAiRolePreferences()
@@ -923,9 +940,9 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun aiReadAloudModelRoutingSummary(): String {
             val role = modelLabel(AppConfig.aiReadAloudRoleModelConfig)
-            val backup = optionalModelLabel(AppConfig.aiReadAloudRoleBackupModelId, "无备用")
-            val audio = optionalModelLabel(AppConfig.aiReadAloudAudioModelId, "音频跟随")
-            return "$role · 备用 $backup · 首响 ${AppConfig.aiReadAloudRoleFirstResponseTimeoutSeconds}s · $audio"
+            val backup = optionalModelLabel(AppConfig.aiReadAloudRoleBackupModelId, getString(R.string.listen_no_backup))
+            val audio = optionalModelLabel(AppConfig.aiReadAloudAudioModelId, getString(R.string.listen_audio_follows_role))
+            return getString(R.string.listen_model_routing_summary, role, backup, AppConfig.aiReadAloudRoleFirstResponseTimeoutSeconds, audio)
         }
 
         private fun optionalModelLabel(modelId: String?, fallback: String): String {
@@ -935,7 +952,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
 
         private fun modelLabel(model: io.legado.app.ui.main.ai.AiModelConfig?): String {
-            model ?: return "未配置"
+            model ?: return getString(R.string.listen_unconfigured)
             val providerName = AppConfig.aiProviderList.firstOrNull { it.id == model.providerId }
                 ?.name
                 ?.takeIf { it.isNotBlank() }
@@ -954,8 +971,8 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             onValue: (Int) -> Unit
         ) {
             val displayTitle = when (max) {
-                10 -> "多角色线程数"
-                40 -> "每批段落数"
+                10 -> getString(R.string.listen_threads)
+                40 -> getString(R.string.listen_batch_paragraphs)
                 else -> title
             }
             showComposeNumberPickerDialog(
@@ -1003,17 +1020,17 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showMultiRolePromptDialog() {
             showLongTextInputDialog(
-                title = "预注入分角色提示词",
-                hint = "内置默认会自动生效。这里可补充角色判断规则、旁白/台词标注偏好等。",
+                title = getString(R.string.listen_role_prompt),
+                hint = getString(R.string.listen_role_prompt_hint),
                 initialValue = AppConfig.aiReadAloudRolePrompt,
                 maxLength = 4000,
-                maxLengthMessage = "提示词最多 4000 字",
+                maxLengthMessage = getString(R.string.listen_prompt_length_limit),
                 minLines = 6,
                 onValue = {
                     AppConfig.aiReadAloudRolePrompt = it
                     updateAiRolePreferences()
                 },
-                neutralText = "恢复默认",
+                neutralText = getString(R.string.listen_restore_default),
                 onNeutral = {
                     AppConfig.aiReadAloudRolePrompt = ""
                     updateAiRolePreferences()
@@ -1023,17 +1040,17 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showAutoCreateCharacterPromptDialog() {
             showLongTextInputDialog(
-                title = "自动建卡提示词",
-                hint = "内置默认会自动生效。这里用于约束什么时候新增角色，以及如何判断性别、年龄、角色等级。",
+                title = getString(R.string.listen_character_prompt),
+                hint = getString(R.string.listen_character_prompt_hint),
                 initialValue = AppConfig.aiReadAloudAutoCreateCharacterPrompt,
                 maxLength = 4000,
-                maxLengthMessage = "提示词最多 4000 字",
+                maxLengthMessage = getString(R.string.listen_prompt_length_limit),
                 minLines = 6,
                 onValue = {
                     AppConfig.aiReadAloudAutoCreateCharacterPrompt = it
                     updateAiRolePreferences()
                 },
-                neutralText = "恢复默认",
+                neutralText = getString(R.string.listen_restore_default),
                 onNeutral = {
                     AppConfig.aiReadAloudAutoCreateCharacterPrompt = ""
                     updateAiRolePreferences()
@@ -1043,17 +1060,17 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showBgmPromptDialog() {
             showLongTextInputDialog(
-                title = "配乐提示词",
-                hint = "只填写配乐策略，不要写工具 JSON。留空会恢复内置默认。",
+                title = getString(R.string.listen_music_prompt),
+                hint = getString(R.string.listen_music_prompt_hint),
                 initialValue = AppConfig.aiReadAloudBgmPrompt,
                 maxLength = 4000,
-                maxLengthMessage = "提示词最大 4000 字",
+                maxLengthMessage = getString(R.string.listen_prompt_length_limit),
                 minLines = 6,
                 onValue = {
                     AppConfig.aiReadAloudBgmPrompt = it
                     updateAiRolePreferences()
                 },
-                neutralText = "恢复默认",
+                neutralText = getString(R.string.listen_restore_default),
                 onNeutral = {
                     AppConfig.aiReadAloudBgmPrompt = ""
                     updateAiRolePreferences()
@@ -1063,17 +1080,17 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showSoundEffectPromptDialog() {
             showLongTextInputDialog(
-                title = "音效提示词",
-                hint = "只填写音效选择策略。音效只能从候选事件中选择，留空会恢复内置默认。",
+                title = getString(R.string.listen_effect_prompt),
+                hint = getString(R.string.listen_effect_prompt_hint),
                 initialValue = AppConfig.aiReadAloudSoundEffectPrompt,
                 maxLength = 4000,
-                maxLengthMessage = "提示词最大 4000 字",
+                maxLengthMessage = getString(R.string.listen_prompt_length_limit),
                 minLines = 6,
                 onValue = {
                     AppConfig.aiReadAloudSoundEffectPrompt = it
                     updateAiRolePreferences()
                 },
-                neutralText = "恢复默认",
+                neutralText = getString(R.string.listen_restore_default),
                 onNeutral = {
                     AppConfig.aiReadAloudSoundEffectPrompt = ""
                     updateAiRolePreferences()
@@ -1084,20 +1101,20 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         private fun showMultiRolePreprocessRulesDialog() {
             val config = ReadAloudPreprocessRuleConfig.current()
             val items = listOf(
-                "引号与句末规则 · ${config.quotePairs.size} 组引号",
-                "心理活动提示词 · ${config.thoughtCuePatterns.size} 条",
-                "判断阈值 · 台词 ${config.dialogueMinLength} / 强调 ${config.emphasisMaxLength}",
-                "音效预筛触发词 · ${config.soundEffectCuePatterns.size} 个",
-                "试运行预处理",
-                "恢复默认"
+                getString(R.string.listen_quote_count, config.quotePairs.size),
+                getString(R.string.listen_thought_count, config.thoughtCuePatterns.size),
+                getString(R.string.listen_threshold_summary, config.dialogueMinLength, config.emphasisMaxLength),
+                getString(R.string.listen_effect_cue_count, config.soundEffectCuePatterns.size),
+                getString(R.string.listen_preprocess_trial),
+                getString(R.string.listen_restore_default)
             )
-            showComposeChoiceListDialog("预处理规则", items) { index ->
+            showComposeChoiceListDialog(getString(R.string.listen_preprocess), items) { index ->
                 when (index) {
                     0 -> showPreprocessQuoteDialog(config)
                     1 -> showRuleListEditor(
-                        title = "心理活动提示词",
+                        title = getString(R.string.listen_thought_cues),
                         values = config.thoughtCuePatterns,
-                        hint = "每行一个提示词，例如：心道",
+                        hint = getString(R.string.listen_thought_cues_hint),
                         onSave = { savePreprocessConfig(config.copy(thoughtCuePatterns = it)) }
                     )
                     2 -> showPreprocessThresholdDialog(config)
@@ -1106,7 +1123,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                     5 -> {
                         AppConfig.aiReadAloudRolePreprocessRules = ""
                         updateAiRolePreferences()
-                        toastOnUi("已恢复内置预处理规则")
+                        toastOnUi(getString(R.string.listen_preprocess_reset))
                     }
                 }
             }
@@ -1114,18 +1131,18 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showPreprocessQuoteDialog(config: ReadAloudPreprocessRuleConfig) {
             showLongTextInputDialog(
-                title = "引号与句末规则",
-                hint = "每行一组引号，格式：开引号 空格 闭引号，例如：\n“ ”\n「 」",
+                title = getString(R.string.listen_quote_rules),
+                hint = getString(R.string.listen_quote_rules_hint),
                 initialValue = config.quotePairs.joinToString("\n") { "${it.open} ${it.close}" },
                 minLines = 6,
                 onValue = { value ->
                     savePreprocessConfig(config.copy(quotePairs = parseQuotePairs(value)))
                 },
-                neutralText = "句末符号",
+                neutralText = getString(R.string.listen_sentence_punctuation),
                 onNeutral = { showSentencePunctuationDialog(config) },
                 validateContent = { value ->
                     if (parseQuotePairs(value).isEmpty()) {
-                        toastOnUi("至少保留一组引号")
+                        toastOnUi(getString(R.string.listen_quote_pair_required))
                         false
                     } else {
                         true
@@ -1136,14 +1153,14 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showSentencePunctuationDialog(config: ReadAloudPreprocessRuleConfig) {
             showComposeTextInputDialog(
-                title = "句末符号",
-                hint = "直接填写句末符号，例如：。！？…!?",
+                title = getString(R.string.listen_sentence_punctuation),
+                hint = getString(R.string.listen_sentence_punctuation_hint),
                 initialValue = config.sentencePunctuation,
                 minLines = 1,
                 maxLines = 1,
                 validateInput = { value ->
                     if (value.trim().isBlank()) {
-                        toastOnUi("句末符号不能为空")
+                        toastOnUi(getString(R.string.listen_sentence_punctuation_required))
                         false
                     } else {
                         true
@@ -1157,25 +1174,25 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showPreprocessThresholdDialog(config: ReadAloudPreprocessRuleConfig) {
             val items = listOf(
-                "台词最短长度 · ${config.dialogueMinLength}",
-                "强调文本最大长度 · ${config.emphasisMaxLength}",
-                "冒号前提示最大长度 · ${config.colonCueMaxLength}",
-                "跨段引号合并 · ${if (config.mergeCrossParagraphQuote) "开启" else "关闭"}",
-                "音效上下文字符数 · ${config.soundEffectContextChars}"
+                getString(R.string.listen_min_dialogue_value, config.dialogueMinLength),
+                getString(R.string.listen_max_emphasis_value, config.emphasisMaxLength),
+                getString(R.string.listen_max_colon_cue_value, config.colonCueMaxLength),
+                getString(R.string.listen_merge_quotes, getString(if (config.mergeCrossParagraphQuote) R.string.listen_enabled else R.string.listen_disabled)),
+                getString(R.string.listen_effect_context_value, config.soundEffectContextChars)
             )
-            showComposeChoiceListDialog("判断阈值", items) { index ->
+            showComposeChoiceListDialog(getString(R.string.listen_thresholds), items) { index ->
                 when (index) {
-                    0 -> showPreprocessNumberDialog("台词最短长度", config.dialogueMinLength, 1, 80) {
+                    0 -> showPreprocessNumberDialog(getString(R.string.listen_min_dialogue), config.dialogueMinLength, 1, 80) {
                         savePreprocessConfig(config.copy(dialogueMinLength = it))
                     }
-                    1 -> showPreprocessNumberDialog("强调文本最大长度", config.emphasisMaxLength, 1, 80) {
+                    1 -> showPreprocessNumberDialog(getString(R.string.listen_max_emphasis), config.emphasisMaxLength, 1, 80) {
                         savePreprocessConfig(config.copy(emphasisMaxLength = it))
                     }
-                    2 -> showPreprocessNumberDialog("冒号前提示最大长度", config.colonCueMaxLength, 1, 80) {
+                    2 -> showPreprocessNumberDialog(getString(R.string.listen_max_colon_cue), config.colonCueMaxLength, 1, 80) {
                         savePreprocessConfig(config.copy(colonCueMaxLength = it))
                     }
                     3 -> savePreprocessConfig(config.copy(mergeCrossParagraphQuote = !config.mergeCrossParagraphQuote))
-                    4 -> showPreprocessNumberDialog("音效上下文字符数", config.soundEffectContextChars, 8, 120) {
+                    4 -> showPreprocessNumberDialog(getString(R.string.listen_effect_context), config.soundEffectContextChars, 8, 120) {
                         savePreprocessConfig(config.copy(soundEffectContextChars = it))
                     }
                 }
@@ -1184,25 +1201,25 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
 
         private fun showSoundEffectRuleDialog(config: ReadAloudPreprocessRuleConfig) {
             val items = listOf(
-                "音效预筛触发词 · ${config.soundEffectCuePatterns.size} 条",
-                "音效排除词 · ${config.soundEffectExcludePatterns.size} 条",
-                "上下文字符数 · ${config.soundEffectContextChars}"
+                getString(R.string.listen_effect_cue_count, config.soundEffectCuePatterns.size),
+                getString(R.string.listen_effect_exclusion_count, config.soundEffectExcludePatterns.size),
+                getString(R.string.listen_effect_context_value, config.soundEffectContextChars)
             )
-            showComposeChoiceListDialog("音效预筛规则", items) { index ->
+            showComposeChoiceListDialog(getString(R.string.listen_effect_filter), items) { index ->
                 when (index) {
                     0 -> showRuleListEditor(
-                        title = "音效预筛触发词",
+                        title = getString(R.string.listen_effect_cues),
                         values = config.soundEffectCuePatterns,
-                        hint = "每行一个触发词，只用于找可能需要音效的句子，例如：吱呀、敲门声、枪声",
+                        hint = getString(R.string.listen_effect_cues_hint),
                         onSave = { savePreprocessConfig(config.copy(soundEffectCuePatterns = it)) }
                     )
                     1 -> showRuleListEditor(
-                        title = "音效排除词",
+                        title = getString(R.string.listen_effect_exclusions),
                         values = config.soundEffectExcludePatterns,
-                        hint = "每行一个排除词，例如：心声、名声",
+                        hint = getString(R.string.listen_effect_exclusions_hint),
                         onSave = { savePreprocessConfig(config.copy(soundEffectExcludePatterns = it)) }
                     )
-                    2 -> showPreprocessNumberDialog("音效上下文字符数", config.soundEffectContextChars, 8, 120) {
+                    2 -> showPreprocessNumberDialog(getString(R.string.listen_effect_context), config.soundEffectContextChars, 8, 120) {
                         savePreprocessConfig(config.copy(soundEffectContextChars = it))
                     }
                 }
@@ -1223,7 +1240,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 onValue = { value -> onSave(parseRuleItems(value)) },
                 validateContent = { value ->
                     if (parseRuleItems(value).isEmpty()) {
-                        toastOnUi("至少保留一条规则")
+                        toastOnUi(getString(R.string.listen_rule_required))
                         false
                     } else {
                         true
@@ -1256,14 +1273,14 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 他心道：“事情不太对。”
             """.trimIndent()
             showComposeTextInputDialog(
-                title = "预处理试运行",
-                hint = "粘贴几段正文，试运行当前预处理规则。",
+                title = getString(R.string.listen_trial_title),
+                hint = getString(R.string.listen_trial_hint),
                 initialValue = sample,
                 minLines = 10,
                 maxLines = 14,
                 validateInput = { value ->
                     if (value.isBlank()) {
-                        toastOnUi("请先输入正文")
+                        toastOnUi(getString(R.string.listen_trial_required))
                         false
                     } else {
                         true
@@ -1278,13 +1295,13 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
             val roleResult = ReadAloudRolePreprocessor.process(paragraphs)
             val sfxResult = ReadAloudSoundEffectPreprocessor.process(paragraphs)
             val message = buildString {
-                appendLine("角色 unit：${roleResult.units.size}")
+                appendLine(getString(R.string.listen_trial_role_count, roleResult.units.size))
                 roleResult.units.take(40).forEachIndexed { index, unit ->
                     append(index + 1)
                     append(". ")
                     append(unit.kind)
                     append(" · ")
-                    append(if (unit.needsAi) "需要 AI" else unit.characterName.ifBlank { unit.roleType })
+                    append(if (unit.needsAi) getString(R.string.listen_trial_requires_ai) else unit.characterName.ifBlank { unit.roleType })
                     append(" · P")
                     append(unit.firstParagraphIndex + 1)
                     append(" · ")
@@ -1292,7 +1309,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 }
                 if (roleResult.units.size > 40) appendLine("……")
                 appendLine()
-                appendLine("音效候选：${sfxResult.candidates.size}")
+                appendLine(getString(R.string.listen_trial_effect_count, sfxResult.candidates.size))
                 sfxResult.candidates.take(30).forEachIndexed { index, item ->
                     append(index + 1)
                     append(". ")
@@ -1304,7 +1321,7 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
                 }
             }.take(6000)
             showComposeConfirmDialog(
-                title = "试运行结果",
+                title = getString(R.string.listen_trial_result),
                 message = message,
                 showNegative = false,
                 messageInContent = true,
@@ -1315,12 +1332,12 @@ class ReadAloudConfigDialog : BasePrefDialogFragment() {
         private fun savePreprocessConfig(config: ReadAloudPreprocessRuleConfig) {
             val json = config.toJsonString()
             if (json.length > 8000) {
-                toastOnUi("预处理规则最多 8000 字")
+                toastOnUi(getString(R.string.listen_rules_length_limit))
                 return
             }
             AppConfig.aiReadAloudRolePreprocessRules = json
             updateAiRolePreferences()
-            toastOnUi("已保存预处理规则")
+            toastOnUi(getString(R.string.listen_rules_saved))
         }
 
         private fun parseQuotePairs(value: String): List<ReadAloudQuotePair> {

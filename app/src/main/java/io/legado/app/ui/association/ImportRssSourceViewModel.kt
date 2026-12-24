@@ -9,6 +9,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
+import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.RssSource
 import io.legado.app.exception.NoStackTraceException
@@ -18,6 +19,7 @@ import io.legado.app.help.http.importHttpClient as okHttpClient
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.model.RuleUpdate
 import io.legado.app.utils.GSON
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.isAbsUrl
@@ -30,8 +32,11 @@ import io.legado.app.utils.splitNotBlank
 import splitties.init.appCtx
 
 class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
-    var isAddGroup = false
-    var groupName: String? = null
+    internal val groupOptions = ImportSourceGroupOptions(
+        app.defaultSharedPreferences,
+        PreferKey.rssSourceImportGroup,
+        PreferKey.rssSourceImportAppendGroup
+    )
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
 
@@ -62,7 +67,8 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
 
     fun importSelect(finally: () -> Unit) {
         execute {
-            val group = groupName?.trim()
+            val group = groupOptions.name
+            val appendGroup = groupOptions.append
             val keepName = AppConfig.importKeepName
             val keepGroup = AppConfig.importKeepGroup
             val keepEnable = AppConfig.importKeepEnable
@@ -83,7 +89,7 @@ class ImportRssSourceViewModel(app: Application) : BaseViewModel(app) {
                         source.customOrder = it.customOrder
                     }
                     if (!group.isNullOrEmpty()) {
-                        if (isAddGroup) {
+                        if (appendGroup) {
                             val groups = linkedSetOf<String>()
                             source.sourceGroup?.splitNotBlank(AppPattern.splitGroupRegex)?.let {
                                 groups.addAll(it)

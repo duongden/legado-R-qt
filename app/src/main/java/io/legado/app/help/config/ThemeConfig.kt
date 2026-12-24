@@ -15,6 +15,7 @@ import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.constant.Theme
 import io.legado.app.help.DefaultData
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.ThemeRuntimeKeys
 import io.legado.app.lib.theme.UiCorner
@@ -111,6 +112,14 @@ object ThemeConfig {
         postEvent(EventBus.RECREATE, "")
     }
 
+    fun applyAppAppearance(context: Context) {
+        clearUsableBgImageCache()
+        applyTheme(context)
+        BookCover.upDefaultCover()
+        postEvent(EventBus.MAIN_THEME_BACKGROUND_CHANGED, AppConfig.isNightTheme)
+        postEvent(EventBus.APP_APPEARANCE_CHANGED, "")
+    }
+
     fun applyDayNightInit(context: Context) {
         val isNightTheme = AppConfig.isNightTheme
         applyTheme(context, isNightTheme)
@@ -142,6 +151,7 @@ object ThemeConfig {
     }
 
     fun getBgImage(context: Context, metrics: DisplayMetrics): Drawable? {
+        if (AppAppearance.isEnabled(context)) return null
         val themeMode = getTheme()
         val preferenceKey = when (themeMode) {
             Theme.Light -> PreferKey.bgImage
@@ -183,6 +193,7 @@ object ThemeConfig {
     }
 
     fun hasUsableBgImage(context: Context): Boolean {
+        if (AppAppearance.isEnabled(context)) return false
         val preferenceKey = when (getTheme()) {
             Theme.Light -> PreferKey.bgImage
             Theme.Dark -> PreferKey.bgImageN
@@ -209,6 +220,7 @@ object ThemeConfig {
     fun getFallbackBackgroundColor(context: Context): Int {
         return when {
             AppConfig.isEInkMode -> Color.WHITE
+            AppAppearance.isEnabled(context) -> AppAppearance.palette(context).canvas
             AppConfig.isNightTheme -> context.getPrefInt(
                 PreferKey.cNBackground,
                 context.getCompatColor(R.color.md_grey_900)
@@ -1023,6 +1035,19 @@ object ThemeConfig {
                     .bottomBackground(Color.WHITE)
                     .transparentNavBar(true)
                     .applyUiFontColor(this, isNightTheme)
+                    .apply()
+            }
+
+            AppAppearance.isEnabled(this) -> {
+                val palette = AppAppearance.palette(this, isNightTheme)
+                ThemeStore.editTheme(this)
+                    .primaryColor(palette.canvas)
+                    .primaryColorDark(palette.canvas)
+                    .accentColor(palette.accent)
+                    .backgroundColor(palette.canvas)
+                    .bottomBackground(palette.panel)
+                    .transparentNavBar(true)
+                    .textColorPrimary(palette.ink)
                     .apply()
             }
 

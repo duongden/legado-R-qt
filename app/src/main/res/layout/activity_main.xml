@@ -149,8 +149,8 @@
 
                 <androidx.appcompat.widget.AppCompatImageView
                     android:id="@+id/search_button_icon"
-                    android:layout_width="@dimen/main_search_button_icon_size"
-                    android:layout_height="@dimen/main_search_button_icon_size"
+                    android:layout_width="@dimen/main_bottom_nav_icon_size"
+                    android:layout_height="@dimen/main_bottom_nav_icon_size"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:importantForAccessibility="no"

@@ -249,6 +249,25 @@ class EpubDirectWebLayer @JvmOverloads constructor(
     private var pendingFragmentId: String? = null
     private var documentReady = false
     private var selectionActive = false
+    private var selectionTurnId = 0L
+    private var selectionTurnResult: ((Long, Int) -> Unit)? = null
+    private class FixedSelectionTurn(
+        val sourceIndex: Int,
+        val targetIndex: Int,
+        val onResult: (Boolean) -> Unit
+    ) {
+        var token = -1L
+        var sourceText = ""
+        var preparingSelection = false
+        var targetSelection: String? = null
+        var loader: Future<*>? = null
+        var timeout: Runnable? = null
+    }
+    private var fixedSelectionTurn: FixedSelectionTurn? = null
+    private val fixedSelectionText = sortedMapOf<Int, String>()
+    internal val isFixedSelectionChapterCommit: Boolean
+        get() = fixedSelectionTurn?.targetIndex == chapter?.chapterIndex &&
+            fixedSelectionTurn?.targetSelection != null
     private var readAloudCueSequence = 0L
     private var pendingReadAloudCue: PendingReadAloudCue? = null
     private var readAloudCueDrainRunnable: Runnable? = null
@@ -896,6 +915,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         initialFragmentId: String? = null,
         boundaryTransition: Boolean = false
     ) {
+        finishFixedSelectionTurn(false)
+        fixedSelectionText.clear()
         showChapterInternal(
             chapter,
             config,
@@ -1664,6 +1685,14 @@ class EpubDirectWebLayer @JvmOverloads constructor(
     }
 
     fun clearSelection() {
+        val turn = fixedSelectionTurn
+        val candidate = standbyWebView?.takeIf { turn != null && it.token == turn.token }
+        if (candidate != null && candidate !== currentWebView) {
+            failPendingLoad(candidate, candidate.token, "EPUB selection turn cancelled")
+        } else {
+            finishFixedSelectionTurn(false)
+        }
+        fixedSelectionText.clear()
         val hadSelection = selectionActive || currentWebView.hasLongPressSelectionGesture()
         selectionActive = false
         // Ordinary navigation must not enqueue selection commands in the WebView.
@@ -1674,6 +1703,137 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             if (currentWebView.renderState.needsMetrics) scheduleRuntimeMetricsSync()
             schedulePendingReadAloudCueDrain()
         }
+    }
+
+    fun canExtendSelection(direction: Int): Boolean {
+        val activeChapter = chapter ?: return false
+        if (!documentReady || !selectionActive || (direction != -1 && direction != 1)) return false
+        return when (activeChapter.layoutMode) {
+            EpubDirectLayoutMode.REFLOWABLE -> pageIndex + direction in 0 until pageCount
+            EpubDirectLayoutMode.FIXED -> fixedSelectionTurn == null &&
+                adjacentFixedSelectionPage(direction) != null
+            else -> false
+        }
+    }
+
+    fun extendSelection(direction: Int, onResult: (Boolean) -> Unit) {
+        if (!canExtendSelection(direction)) {
+            onResult(false)
+            return
+        }
+        if (chapter?.layoutMode == EpubDirectLayoutMode.FIXED) {
+            extendFixedSelection(direction, onResult)
+            return
+        }
+        val view = currentWebView
+        val token = generation
+        val target = pageIndex + direction
+        fun finish(moved: Boolean) {
+            if (destroyed || token != generation || view !== currentWebView) return
+            if (moved && pageIndex != target) {
+                pageIndex = target
+                applyReaderChromeToView(view)
+                closeAdjacentPageFrames()
+                invalidateCommittedPageSnapshot()
+                notifyPositionChanged()
+            }
+            onResult(moved)
+        }
+        if (chapter?.readerTemplate != null) {
+            if (selectionTurnResult != null) {
+                onResult(false)
+                return
+            }
+            val id = ++selectionTurnId
+            val timeout = Runnable { selectionTurnResult?.invoke(id, -1) }
+            selectionTurnResult = result@{ receivedId, resultPage ->
+                if (id != receivedId) return@result
+                removeCallbacks(timeout)
+                selectionTurnResult = null
+                finish(selectionActive && resultPage == target)
+            }
+            postDelayed(timeout, 10_000)
+            view.evaluateJavascript(
+                "(function(){var api=window.__legadoEpub;return !!(api&&api.token===$token" +
+                    "&&api.requestSelectionTurn&&api.requestSelectionTurn($direction,$pageIndex,$id));})();"
+            ) { if (it != "true") selectionTurnResult?.invoke(id, -1) }
+            return
+        }
+        val script = "(function(){var api=window.__legadoEpub;return api&&api.token===$token" +
+            "&&api.extendSelectionToPage?api.extendSelectionToPage($direction):-1;})();"
+        view.evaluateJavascript(script) { raw -> finish(raw?.toIntOrNull() == target) }
+    }
+
+    private fun adjacentFixedSelectionPage(direction: Int): Int? {
+        val index = chapter?.chapterIndex ?: return null
+        return session?.takeUnless { it.isClosed }?.adjacentChapterIndex(index, direction)
+            ?.takeIf { it >= 0 && it != index }
+    }
+
+    private fun extendFixedSelection(direction: Int, onResult: (Boolean) -> Unit) {
+        val source = chapter ?: return onResult(false)
+        val settings = config ?: return onResult(false)
+        val book = session ?: return onResult(false)
+        val target = adjacentFixedSelectionPage(direction) ?: return onResult(false)
+        val turn = FixedSelectionTurn(source.chapterIndex, target, onResult)
+        fixedSelectionTurn = turn
+        turn.timeout = Runnable {
+            if (fixedSelectionTurn !== turn) return@Runnable
+            val candidate = standbyWebView?.takeIf { it.token == turn.token }
+            if (candidate != null) {
+                failPendingLoad(candidate, turn.token, "EPUB selection turn timed out")
+            } else {
+                finishFixedSelectionTurn(false)
+            }
+        }.also { postDelayed(it, 15_000) }
+        val sourceToken = generation
+        val view = currentWebView
+        view.evaluateJavascript(fixedPageSelectionScript(sourceToken, direction)) { raw ->
+            if (fixedSelectionTurn !== turn || sourceToken != generation || view !== currentWebView) {
+                return@evaluateJavascript
+            }
+            val payload = decodeFixedSelection(raw)
+            val text = payload?.optString("text")?.takeIf(String::isNotBlank)
+            if (text == null) {
+                finishFixedSelectionTurn(false)
+                return@evaluateJavascript
+            }
+            turn.sourceText = if (fixedSelectionText.size > 1) {
+                fixedSelectionText[source.chapterIndex] ?: text
+            } else {
+                text
+            }
+            turn.loader = styleReloadExecutor.submit {
+                val prepared = runCatching { book.prepareChapter(target, settings) }.getOrNull()
+                post {
+                    if (fixedSelectionTurn !== turn || sourceToken != generation ||
+                        view !== currentWebView || !selectionActive || session !== book
+                    ) return@post
+                    if (prepared?.layoutMode != EpubDirectLayoutMode.FIXED || prepared.plainText.isBlank()) {
+                        finishFixedSelectionTurn(false)
+                        return@post
+                    }
+                    turn.token = generation + 1
+                    showChapterInternal(prepared, settings, 0, false, null, null, false)
+                }
+            }
+        }
+    }
+
+    private fun fixedPageSelectionScript(token: Long, direction: Int): String =
+        "(function(){var api=window.__legadoEpub;" +
+            "return api&&api.token===$token&&api.fixedPageSelection" +
+            "?JSON.stringify(api.fixedPageSelection($direction)):null;})();"
+
+    private fun decodeFixedSelection(raw: String?): JSONObject? =
+        raw?.let { runCatching { JSONObject(JSONArray("[$it]").getString(0)) }.getOrNull() }
+
+    private fun finishFixedSelectionTurn(moved: Boolean) {
+        val turn = fixedSelectionTurn ?: return
+        fixedSelectionTurn = null
+        turn.timeout?.let(::removeCallbacks)
+        turn.loader?.cancel(true)
+        turn.onResult(moved)
     }
 
     fun dismissAnnotation(onResult: (Boolean) -> Unit) {
@@ -1952,7 +2112,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
     fun reloadStyle(nextConfig: EpubCoreLayoutConfig) {
         val currentChapter = chapter ?: return
         val activeSession = session ?: return
-        if (selectionActive) {
+        if (selectionActive || fixedSelectionTurn != null) {
             clearSelection()
             listener?.onSelectionCleared()
         }
@@ -2135,6 +2295,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
     }
 
     fun onHidden() {
+        finishFixedSelectionTurn(false)
+        fixedSelectionText.clear()
         warmupResumeRunnable?.let(::removeCallbacks)
         warmupResumeRunnable = null
         preloadGestureActive = false
@@ -2209,6 +2371,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         warmupResumeRunnable = null
         if (destroyed) return
         destroyed = true
+        finishFixedSelectionTurn(false)
+        fixedSelectionText.clear()
         interactiveFrameReadyRunnable?.let(::removeCallbacks)
         interactiveFrameReadyRunnable = null
         templateResumeCallbacks.clear()
@@ -2372,6 +2536,10 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                     return@evaluateJavascript
                 }
                 if (fragmentResult != "true") {
+                    if (fragmentId.startsWith(io.legado.app.ui.book.searchContent.SearchResult.DIRECT_FRAGMENT_PREFIX)) {
+                        applyActivation(fallbackPageIndex)
+                        return@evaluateJavascript
+                    }
                     activationApplyInFlight = false
                     requestPendingActivationProbe(view, token)
                     return@evaluateJavascript
@@ -2543,6 +2711,34 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             pausePendingActivationForSelection()
             return
         }
+        val selectionTurn = fixedSelectionTurn?.takeIf {
+            it.token == token && it.targetIndex == incomingChapter.chapterIndex
+        }
+        if (selectionTurn != null && selectionTurn.targetSelection == null) {
+            if (selectionTurn.preparingSelection) return
+            selectionTurn.preparingSelection = true
+            view.evaluateJavascript(fixedPageSelectionScript(token, 0)) { raw ->
+                if (fixedSelectionTurn !== selectionTurn || token != generation ||
+                    pendingActivationView !== view
+                ) return@evaluateJavascript
+                val payload = decodeFixedSelection(raw)
+                val text = payload?.optString("text").orEmpty()
+                val retainedChars = fixedSelectionText.entries.sumOf { (index, selected) ->
+                    if (index == selectionTurn.sourceIndex || index == selectionTurn.targetIndex) 0
+                    else selected.length + 1
+                }
+                if (payload == null || text.isBlank() || (payload.optJSONArray("rects")?.length() ?: 0) == 0 ||
+                    retainedChars + text.length + selectionTurn.sourceText.length > 128_000
+                ) {
+                    failPendingLoad(view, token, "No selectable text on adjacent EPUB page")
+                    return@evaluateJavascript
+                }
+                selectionTurn.targetSelection = payload.toString()
+                completeActivation(view, token, incomingChapter, incomingConfig, incomingPageIndex,
+                    incomingPageCount, incomingLayoutRevision)
+            }
+            return
+        }
         if (!activationGate.complete(token)) return
         val chapterTurn = pendingChapterTurn?.takeIf {
             it.targetToken == token && it.viewportWidth == width &&
@@ -2622,6 +2818,11 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         position?.let {
             listener?.onReady(it)
             listener?.onPositionChanged(it)
+        }
+        selectionTurn?.targetSelection?.takeIf { fixedSelectionTurn === selectionTurn }?.let { payload ->
+            fixedSelectionText[selectionTurn.sourceIndex] = selectionTurn.sourceText
+            reportSelection(token, payload)
+            finishFixedSelectionTurn(true)
         }
         requestTextReaderPosition()
         requestRuntimeMetricsSync()
@@ -2841,6 +3042,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
 
     private fun failPendingLoad(view: ReaderWebView, token: Long, message: String, throwable: Throwable? = null) {
         if (token != generation || view.token != token) return
+        val selectionFailed = fixedSelectionTurn?.token == token
         val reportedError = throwable ?: view.preparedChapter?.readerTemplate?.let {
             EpubTemplateException(it.contentHash(), message)
         }
@@ -2874,7 +3076,12 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             documentReady = false
         }
         restoreCommittedViewAfterCandidateFailure(committedView)
-        listener?.onError(message, reportedError)
+        if (selectionFailed) {
+            selectionActive = committedView != null
+            finishFixedSelectionTurn(false)
+        } else {
+            listener?.onError(message, reportedError)
+        }
     }
 
     private fun failCandidateSetup(
@@ -2887,6 +3094,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             view?.takeIf { it !== currentWebView }?.let(::destroyWebView)
             return
         }
+        val selectionFailed = fixedSelectionTurn?.token == token
         val committedView = currentWebView.takeIf {
             it !== view && !it.surfaceDestroyed && documentReady && chapter != null
         }
@@ -2908,7 +3116,12 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         advanceGeneration(preserveCommittedView = committedView != null)
         view?.takeIf { it !== currentWebView }?.let(::destroyWebView)
         restoreCommittedViewAfterCandidateFailure(committedView)
-        listener?.onError(message, throwable)
+        if (selectionFailed) {
+            selectionActive = committedView != null
+            finishFixedSelectionTurn(false)
+        } else {
+            listener?.onError(message, throwable)
+        }
     }
 
     private fun restoreCommittedViewAfterCandidateFailure(committedView: ReaderWebView?) {
@@ -6022,6 +6235,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             append(config.textFullJustify).append('|').append(config.backgroundColor).append('|')
             append(config.textBottomJustify).append('|')
             append(config.readerBackgroundImage)
+            config.chapterHeader?.let { append("|chapterHeader:").append(it.hashCode()) }
             config.readerChromeGeometryKey.takeIf { it.isNotEmpty() }?.let {
                 append('|').append(it)
             }
@@ -6759,6 +6973,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             // Clearing an empty DOM range is not a page/layout state transition.
             if (!selectionActive) return
             selectionActive = false
+            fixedSelectionText.clear()
+            finishFixedSelectionTurn(false)
             clearQueuedPageTurns()
             listener?.onSelectionCleared()
             resumePendingActivationAfterSelection()
@@ -6784,8 +7000,14 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         selectionActive = rects.isNotEmpty()
         if (selectionActive) {
             lockPageTurnsForSelection()
-            listener?.onSelectionChanged(text, rects)
+            val selected = chapter?.takeIf { it.layoutMode == EpubDirectLayoutMode.FIXED }?.let {
+                fixedSelectionText[it.chapterIndex] = text
+                fixedSelectionText.values.joinToString("\n")
+            } ?: text
+            listener?.onSelectionChanged(selected, rects)
         } else {
+            fixedSelectionText.clear()
+            finishFixedSelectionTurn(false)
             listener?.onSelectionCleared()
             resumePendingActivationAfterSelection()
             requestRuntimeMetricsSync()
@@ -8477,6 +8699,11 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                     "contentChanged" -> layer.reportTemplateContentChanged(view, token, long("revision"))
                     "textPosition" -> delegate.onTextPosition(token, int("page"), long("revision"), int("offset"))
                     "selection" -> delegate.onSelection(token, p.toString())
+                    "selectionTurn" -> {
+                        if (view === layer.currentWebView && token == layer.generation) {
+                            layer.selectionTurnResult?.invoke(long("id"), int("pageIndex"))
+                        }
+                    }
                     "annotationState" -> delegate.onAnnotationState(token, p.get("visible").asBoolean)
                     "boundary" -> {
                         val direction = int("direction")

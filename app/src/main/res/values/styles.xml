@@ -19,6 +19,16 @@
     </style>
 
     <!-- Welcome主题 -->
+    <style name="AppTheme.ReaderSearch" parent="Base.AppTheme">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.32</item>
+        <item name="android:windowAnimationStyle">@style/AnimDialogBottom</item>
+    </style>
+
     <style name="AppTheme.Welcome" parent="Base.AppTheme">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowBackground">@color/background</item>

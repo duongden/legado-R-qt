@@ -2158,9 +2158,9 @@
     return true;
   }
 
-  function setPage(index,duration,behavior,preserveActivationTarget){
+  function setPage(index,duration,behavior,preserveActivationTarget,extendSelection){
     if(!runtimeActive)return false;
-    if(selectionPageLock){report();return false;}
+    if(selectionPageLock&&extendSelection!==true){report();return false;}
     if(preserveActivationTarget!==true){
       activationBoundaryTarget='';activationTargetRevision=-1;
     }
@@ -2246,24 +2246,28 @@
     }catch(_){return false;}
   }
 
-  function buildReadAloudTextIndex(){
+  function buildReadAloudTextIndex(preserveBreaks){
     var parts=[];
     var segments=[];
     var length=0;
-    var pendingSpace=false;
+    var pendingSeparator='';
     var styleCache=window.WeakMap?new WeakMap():null;
-    function appendPiece(value,node,nodeStart){
+    function appendPiece(value,node,nodeStart,separator){
       if(!value)return;
-      segments.push({start:length,end:length+value.length,node:node,nodeStart:nodeStart});
+      segments.push({start:length,end:length+value.length,node:node,nodeStart:nodeStart,separator:separator});
       parts.push(value);length+=value.length;
+    }
+    function separate(isLineBreak){
+      if(isLineBreak&&preserveBreaks)pendingSeparator='\n';
+      else if(!pendingSeparator)pendingSeparator=' ';
     }
     function appendText(node){
       var value=String(node.nodeValue||'');
       var runStart=-1;
       function flush(end){
         if(runStart<0)return;
-        if(pendingSpace&&length>0)appendPiece(' ',node,runStart);
-        pendingSpace=false;
+        if(pendingSeparator&&length>0)appendPiece(pendingSeparator,node,runStart,true);
+        pendingSeparator='';
         appendPiece(value.slice(runStart,end),node,runStart);
         runStart=-1;
       }
@@ -2273,7 +2277,7 @@
           flush(i);continue;
         }
         if(/[\s\u00a0]/.test(character)){
-          flush(i);pendingSpace=true;
+          flush(i);separate(false);
         }else if(runStart<0){runStart=i;}
       }
       flush(value.length);
@@ -2285,11 +2289,11 @@
       var element=node;
       if(!readAloudElementVisible(element,styleCache))return;
       var tag=String(element.tagName||'').toUpperCase();
-      if(tag==='BR'){pendingSpace=true;return;}
+      if(tag==='BR'){separate(true);return;}
       var block=element!==root&&readAloudBlockElement(element,styleCache);
-      if(block)pendingSpace=true;
+      if(block)separate(true);
       for(var child=element.firstChild;child;child=child.nextSibling)visit(child);
-      if(block)pendingSpace=true;
+      if(block)separate(true);
     }
     visit(root);
     return {text:parts.join(''),segments:segments};
@@ -2358,6 +2362,21 @@
     return null;
   }
 
+  function textGlyphRect(position){
+    if(!position)return null;
+    var range=document.createRange();
+    try{
+      range.setStart(position.node,position.offset);
+      range.setEnd(position.node,Math.min(String(position.node.nodeValue||'').length,position.offset+1));
+      var rects=range.getClientRects();
+      for(var i=0;i<rects.length;i++){
+        if(rects[i].width>.5&&rects[i].height>.5)return rects[i];
+      }
+      return null;
+    }catch(_){return null;}
+    finally{if(range.detach)range.detach();}
+  }
+
   function locateReadAloud(cueText,cueOffset,approximateProgress){
     if(selectionPageLock)return {accepted:false,reason:'selection'};
     var cue=normalizeReadAloudCue(cueText,cueOffset);
@@ -2368,47 +2387,137 @@
     var target=Math.round(progress*Math.max(0,index.text.length-1));
     var occurrence=nearestReadAloudOccurrence(index.text,cue.text,target-cue.offset);
     if(occurrence<0)return {accepted:false,reason:'cue-not-found'};
-    var position=readAloudDomPosition(index,occurrence+cue.offset);
-    if(!position)return {accepted:false,reason:'position-not-found'};
-    var range=document.createRange();
-    var rect=null;
-    try{
-      range.setStart(position.node,position.offset);
-      range.setEnd(position.node,Math.min(String(position.node.nodeValue||'').length,position.offset+1));
-      var rects=range.getClientRects();
-      for(var i=0;i<rects.length;i++){
-        if(rects[i].width>.5&&rects[i].height>.5){rect=rects[i];break;}
-      }
-      if(!rect)rect=range.getBoundingClientRect();
-    }catch(_){return {accepted:false,reason:'range-failed'};}
-    finally{if(range.detach)range.detach();}
-    if(!rect||rect.width<=.5||rect.height<=.5)return {accepted:false,reason:'empty-range'};
+    var rect=textGlyphRect(readAloudDomPosition(index,occurrence+cue.offset));
+    if(!rect)return {accepted:false,reason:'empty-range'};
     var page=pageForRect(rect);
     if(page<0)return {accepted:false,reason:'outside-chapter'};
     return {accepted:true,pageIndex:page,changed:page!==currentPage};
+  }
+
+  function extendSelectionToPage(direction){
+    var active=window.getSelection();
+    var target=currentPage+(direction<0?-1:1);
+    if(!runtimeActive||fixed||!active||active.isCollapsed||!active.rangeCount||
+        target<0||target>=computePageCount())return -1;
+    var index=currentReadAloudTextIndex();
+    var low=0,high=index.text.length-1;
+    var edge=null;
+    var targetAbsolute=target+windowStartPage;
+    // Reflowable publisher text is in reading order. Find the first glyph on
+    // the next page, or the last one on the previous page.
+    while(low<=high){
+      var mid=(low+high)>>1;
+      var position=readAloudDomPosition(index,mid)||readAloudDomPosition(index,mid+1)||
+        readAloudDomPosition(index,mid-1);
+      var rect=textGlyphRect(position);
+      if(!rect)return -1;
+      var absolute=absolutePageForRect(rect);
+      if(absolute===targetAbsolute)edge=position;
+      if(absolute<targetAbsolute||(direction<0&&absolute===targetAbsolute))low=mid+1;
+      else high=mid-1;
+    }
+    if(!edge)return -1;
+    var range=active.getRangeAt(0).cloneRange();
+    var text=String(edge.node.nodeValue||'');
+    var offset=edge.offset;
+    // Do not split a UTF-16 surrogate pair at the new selection endpoint.
+    if(direction<0&&offset>0&&text.charCodeAt(offset)>=0xdc00&&text.charCodeAt(offset)<=0xdfff)offset--;
+    if(direction>0){
+      offset++;
+      if(text.charCodeAt(offset)>=0xdc00&&text.charCodeAt(offset)<=0xdfff)offset++;
+    }
+    try{
+      // Preserve an already wider range when it extends beyond the target page.
+      var boundary=range.comparePoint(edge.node,offset);
+      if(direction<0&&boundary<0)range.setStart(edge.node,offset);
+      if(direction>0&&boundary>0)range.setEnd(edge.node,offset);
+      if(range.collapsed)return -1;
+      active.removeAllRanges();
+      active.addRange(range);
+      setPage(target,0,'auto',false,true);
+      selection();
+      return currentPage;
+    }catch(_){return -1;}
+  }
+
+  function selectionPayload(range,text){
+    var rects=[];
+    if(text&&range){Array.prototype.forEach.call(range.getClientRects(),function(r){
+        if(rects.length<512&&r.width>0&&r.height>0&&r.right>0&&r.bottom>0&&
+          r.left<window.innerWidth&&r.top<window.innerHeight){
+          rects.push({left:r.left,top:r.top,right:r.right,bottom:r.bottom});
+        }
+      });if(!rects.length){var fallback=range.getBoundingClientRect();
+        if(fallback.width>0&&fallback.height>0)rects.push({left:fallback.left,top:fallback.top,right:fallback.right,bottom:fallback.bottom});
+    }}
+    return {text:text,rects:rects,viewportWidth:Math.max(1,window.innerWidth),
+      viewportHeight:Math.max(1,window.innerHeight)};
+  }
+
+  function fixedPageSelection(direction){
+    if(!runtimeActive||!fixed)return null;
+    var selected=window.getSelection();
+    var range=direction&&selected&&!selected.isCollapsed&&selected.rangeCount
+      ?selected.getRangeAt(0).cloneRange():document.createRange();
+    if(direction&&range.collapsed)return null;
+    var index=direction?buildReadAloudTextIndex(true):currentReadAloudTextIndex();
+    if(!index.text||index.text.length>128000)return null;
+    var first=readAloudDomPosition(index,0);
+    var last=readAloudDomPosition(index,index.text.length-1);
+    if(!first||!last)return null;
+    try{
+      if(direction<=0&&(!direction||range.comparePoint(first.node,first.offset)<0)){
+        range.setStart(first.node,first.offset);
+      }
+      if(direction>=0&&(!direction||range.comparePoint(last.node,last.offset+1)>0)){
+        range.setEnd(last.node,last.offset+1);
+      }
+      var text='';
+      // Use Selection's rendered text for actual activation to omit hidden
+      // descendants and preserve line/paragraph separation.
+      if(!direction){
+        selected.removeAllRanges();
+        selected.addRange(range);
+        text=String(selected.toString());
+      }else{
+        // The text index builds only from visible publisher content. Bound the
+        // source text by its DOM endpoints without changing the live selection.
+        var parts=[];
+        for(var i=0;i<index.segments.length;i++){
+          var segment=index.segments[i];
+          if(segment.separator){
+            if(parts.length&&range.comparePoint(segment.node,segment.nodeStart)===0){
+              parts.push(index.text.slice(segment.start,segment.end));
+            }
+            continue;
+          }
+          var pieceStart=Math.max(segment.nodeStart,
+            range.startContainer===segment.node?range.startOffset:0);
+          var pieceEnd=Math.min(segment.nodeStart+segment.end-segment.start,
+            range.endContainer===segment.node?range.endOffset:Infinity);
+          if(pieceEnd<=pieceStart||range.comparePoint(segment.node,pieceStart)!==0)continue;
+          parts.push(index.text.slice(segment.start+pieceStart-segment.nodeStart,
+            segment.start+pieceEnd-segment.nodeStart));
+        }
+        text=parts.join('');
+      }
+      text=text.trim();
+      return text?selectionPayload(range,text):null;
+    }catch(_){return null;}
   }
 
   function selection(){
     clearTimeout(window.__legadoSelectionTimer);
     window.__legadoSelectionTimer=setTimeout(function(){
       if(!runtimeActive)return;
-      var s=window.getSelection();var text=s?String(s.toString()):'';var rects=[];
+      var s=window.getSelection();var text=s?String(s.toString()):'';
       if(!text&&!selectionPageLock)return;
-      if(text&&s&&s.rangeCount){Array.prototype.forEach.call(s.getRangeAt(0).getClientRects(),function(r){
-        if(rects.length<512&&r.width>0&&r.height>0)rects.push({left:r.left,top:r.top,right:r.right,bottom:r.bottom});
-      });if(!rects.length){var fallback=s.getRangeAt(0).getBoundingClientRect();
-        if(fallback.width>0&&fallback.height>0)rects.push({left:fallback.left,top:fallback.top,right:fallback.right,bottom:fallback.bottom});
-      }}
-       var nextSelectionPageLock=!!(text&&rects.length);
+      var payload=selectionPayload(s&&s.rangeCount?s.getRangeAt(0):null,text);
+       var nextSelectionPageLock=!!(text&&payload.rects.length);
        var selectionReleased=selectionPageLock&&!nextSelectionPageLock;
        selectionPageLock=nextSelectionPageLock;
        if(selectionReleased&&layoutRefreshDeferredBySelection)scheduleLayoutRefresh(true);
-       window.__LEGADO_BRIDGE__.onSelection(activeToken,JSON.stringify({
-        text:text,
-        rects:rects,
-        viewportWidth:Math.max(1,window.innerWidth),
-        viewportHeight:Math.max(1,window.innerHeight)
-      }));
+       window.__LEGADO_BRIDGE__.onSelection(activeToken,JSON.stringify(payload));
     },50);
   }
 
@@ -2582,6 +2691,18 @@
     return block?ordinaryTextRect(block,offset-Number(block.getAttribute('data-legado-text-offset'))):null;
   }
   function goToFragment(id,notifyNative){
+    if(String(id).indexOf('__legado_search:')===0){
+      var match;
+      try{match=JSON.parse(String(id).substring('__legado_search:'.length));}
+      catch(_){return false;}
+      var located=locateReadAloud(match[0],match[1],match[3]);
+      if(!located.accepted)located=locateReadAloud(match[2],0,match[3]);
+      if(!located.accepted)return false;
+      lastFragmentPage=located.pageIndex;
+      setPage(lastFragmentPage,0,'auto');
+      if(notifyNative!==false)window.__LEGADO_BRIDGE__.onHighlightPage(activeToken,lastFragmentPage);
+      return true;
+    }
     if(root.hasAttribute('data-legado-text-reader')&&/^__legado_text_\d+$/.test(String(id))){
       var textRect=ordinaryTextTarget(Number(String(id).substring(14)));
       var textPage=textRect?pageForRect(textRect):-1;
@@ -2782,6 +2903,8 @@
     setReaderChrome:setReaderChrome,
     setReaderChromeData:setReaderChromeData,
     locateReadAloud:locateReadAloud,
+    extendSelectionToPage:extendSelectionToPage,
+    fixedPageSelection:fixedPageSelection,
     clearSelection:clearSelection,
     goToFragment:goToFragment,
     dismissAnnotation:dismissAnnotation,

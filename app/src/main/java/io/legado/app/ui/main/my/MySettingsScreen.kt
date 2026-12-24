@@ -37,9 +37,9 @@ import io.legado.app.R
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.ui.widget.compose.AppSettingPalette
 import io.legado.app.ui.widget.compose.AppSettingSectionTitle
+import io.legado.app.ui.widget.compose.appSettingGroup
 import io.legado.app.ui.widget.compose.LegadoMiuixPalette
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
-import io.legado.app.ui.widget.compose.appSettingPanelBackground
 import io.legado.app.ui.widget.compose.appSettingRowDecoration
 import io.legado.app.ui.widget.compose.rememberAppSettingPalette
 
@@ -191,12 +191,7 @@ private fun SettingsSectionCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsHorizontalPadding)
-            .appSettingPanelBackground(
-                normalColor = colors.row,
-                panelImage = panelImage,
-                borderColor = colors.border,
-                radiusPx = panelRadiusPx
-            )
+            .appSettingGroup(colors, panelImage, panelRadiusPx)
     ) {
         AppSettingSectionTitle(title = section.title, palette = colors)
         section.rows.forEachIndexed { index, item ->
@@ -383,12 +378,7 @@ private fun EmptySettingsFrame(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsHorizontalPadding)
-            .appSettingPanelBackground(
-                normalColor = colors.row,
-                panelImage = panelImage,
-                borderColor = colors.border,
-                radiusPx = panelRadiusPx
-            )
+            .appSettingGroup(colors, panelImage, panelRadiusPx)
     ) {
         AppSettingSectionTitle(title = "搜索结果", palette = colors)
         Row(

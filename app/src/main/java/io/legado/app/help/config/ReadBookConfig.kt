@@ -14,6 +14,8 @@ import io.legado.app.constant.PageAnimationSpeed
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.DefaultData
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import io.legado.app.utils.BitmapUtils
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
@@ -101,8 +103,50 @@ object ReadBookConfig {
     var isComic: Boolean = false
     var bg: Drawable? = null
     var bgMeanColor: Int = 0
-    val textColor: Int get() = durConfig.curTextColor()
-    val textAccentColor: Int get() = durConfig.curTextAccentColor()
+    internal val readerAppearance: AppAppearance.Style
+        get() = AppAppearance.current(appCtx).takeUnless { isComic } ?: AppAppearance.Style.DEFAULT
+
+    val editorialAppearance: Boolean
+        get() = readerAppearance == AppAppearance.Style.EDITORIAL
+
+    private val readerPalette: AppAppearance.Palette?
+        get() = readerAppearance.takeUnless { it == AppAppearance.Style.DEFAULT }?.let {
+            AppAppearance.palette(it, AppConfig.isNightTheme)
+        }
+
+    val usesAppAppearance: Boolean
+        get() = readerAppearance != AppAppearance.Style.DEFAULT
+
+    val textColor: Int
+        get() = readerPalette?.ink ?: durConfig.curTextColor()
+
+    val textAccentColor: Int
+        get() = readerPalette?.accent ?: durConfig.curTextAccentColor()
+
+    fun solidPageBackgroundColor(): Int? {
+        readerPalette?.let { return it.paper }
+        val style = durConfig
+        if (style.curBgType() != 0) return null
+        return runCatching { style.curBgStr().toColorInt() }.getOrNull()
+    }
+
+    val pageHasImageBackground: Boolean
+        get() = !usesAppAppearance && durConfig.curBgType() != 0
+
+    val pageStatusIconDark: Boolean
+        get() = if (usesAppAppearance) !AppConfig.isNightTheme else durConfig.curStatusIconDark()
+
+    val pageParagraphSpacing: Int
+        get() = if (editorialAppearance) paragraphSpacing + 2 else paragraphSpacing
+
+    val pageTitleTextSize: Int
+        get() = if (usesAppAppearance) (textSize * 0.8f).toInt().coerceIn(1, ReaderChapterHeader.titleMaxSp) else textSize + titleSize
+
+    val pageTitleTopSpacing: Int
+        get() = if (usesAppAppearance) 3 else titleTopSpacing
+
+    val pageTitleBottomSpacing: Int
+        get() = if (usesAppAppearance) 6 else titleBottomSpacing
     var isNineBgImg = false
 
     init {
@@ -195,7 +239,13 @@ object ReadBookConfig {
     }
 
     fun upBg(width: Int, height: Int) {
-        val drawable = durConfig.curBgDrawable(width, height)
+        val appearanceColor = readerPalette?.paper
+        val drawable = if (appearanceColor != null) {
+            isNineBgImg = false
+            appearanceColor.toDrawable()
+        } else {
+            durConfig.curBgDrawable(width, height)
+        }
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
             bgMeanColor = drawable.bitmap.getMeanColor()
         } else if (drawable is ColorDrawable) {
@@ -645,7 +695,7 @@ object ReadBookConfig {
     /**
      * 是否标题居中
      */
-    val isMiddleTitle get() = titleMode == 1
+    val isMiddleTitle get() = if (usesAppAppearance) editorialAppearance else titleMode == 1
 
     var titleTopSpacing: Int
         get() = config.titleTopSpacing

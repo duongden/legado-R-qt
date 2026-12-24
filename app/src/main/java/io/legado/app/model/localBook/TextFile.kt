@@ -10,6 +10,7 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.exception.EmptyFileException
 import io.legado.app.help.DefaultData
+import io.legado.app.help.book.ChapterHeading
 import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.config.AppConfig
 import io.legado.app.utils.EncodingDetect
@@ -110,6 +111,7 @@ class TextFile(private var book: Book) {
             bookChapter.index = index
             bookChapter.bookUrl = book.bookUrl
             bookChapter.url = MD5Utils.md5Encode16(book.originName + index + bookChapter.title)
+            bookChapter.title = ChapterHeading.autoTxtTitle(bookChapter.title, index, book.tocUrl.isBlank())
         }
         getWordCount(toc, book)
         return toc

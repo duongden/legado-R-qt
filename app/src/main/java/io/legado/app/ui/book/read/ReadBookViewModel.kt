@@ -226,7 +226,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         if (ReadBook.chapterChanged) {
             // 有章节跳转不同步阅读进度
             ReadBook.chapterChanged = false
-        } else if (!(isSameBook && BaseReadAloudService.isRun) && ReadBook.inBookshelf) {
+        } else if (ReadBook.book === book && !(isSameBook && BaseReadAloudService.isRun) && ReadBook.inBookshelf) {
             if (AppConfig.syncBookProgressPlus) {
                 ReadBook.syncProgress({ progress -> ReadBook.callBack?.sureNewProgress(progress) })
             } else {
@@ -370,12 +370,13 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         alertSync: ((progress: BookProgress) -> Unit)? = null
     ) {
         if (!AppConfig.syncBookProgress) return
+        val isCurrentSession = ReadBook.progressSyncGuard(book)
         execute {
             AppCloudStorage.getBookProgress(book)
         }.onError {
             AppLog.put("拉取阅读进度失败《${book.name}》\n${it.localizedMessage}", it)
         }.onSuccess { progress ->
-            progress ?: return@onSuccess
+            if (progress == null || !isCurrentSession()) return@onSuccess
             if (progress.durChapterIndex == book.durChapterIndex && progress.durChapterPos == book.durChapterPos) {
                 return@onSuccess
             }

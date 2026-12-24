@@ -7,6 +7,7 @@ import cn.hutool.core.codec.Base64
 import cn.hutool.core.util.HexUtil
 import com.script.rhino.rhinoContext
 import com.script.rhino.rhinoContextOrNull
+import io.legado.app.R
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppConst.dateFormat
 import io.legado.app.constant.AppLog
@@ -23,6 +24,7 @@ import io.legado.app.help.http.StrResponse
 import io.legado.app.help.http.HttpCaptureHelper
 import io.legado.app.help.http.dns.DnsRequestContext
 import io.legado.app.help.http.dns.DnsScope
+import io.legado.app.help.source.BackgroundSourceNavigation
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.help.source.SourceVerificationHelp
 import io.legado.app.help.source.getSourceType
@@ -101,6 +103,15 @@ interface JsExtensions : JsEncodeUtils {
 
     private val context: CoroutineContext
         get() = rhinoContextOrNull?.coroutineContext ?: EmptyCoroutineContext
+
+    private val suppressSourceNavigation: Boolean
+        get() = context[BackgroundSourceNavigation] != null && AppConfig.blockBackgroundSourceNavigation
+
+    private fun requireInteractiveSourceNavigation() {
+        if (suppressSourceNavigation) {
+            throw NoStackTraceException(appCtx.getString(R.string.background_source_navigation_blocked))
+        }
+    }
 
     private fun webSocketScopeKey(): String {
         val source = getSource()
@@ -419,6 +430,7 @@ interface JsExtensions : JsEncodeUtils {
      */
     @JavascriptInterface
     fun openVideoPlayer(url: String, title: String, isFloat: Boolean) {
+        if (suppressSourceNavigation) return
         SourceHelp.openVideoPlayer(getSource(), url, title, isFloat)
     }
 
@@ -433,6 +445,7 @@ interface JsExtensions : JsEncodeUtils {
 
     fun startBrowser(url: String, title: String, html: String?) {
         rhinoContext.ensureActive()
+        if (suppressSourceNavigation) return
         SourceVerificationHelp.startBrowser(getSource(), url, title, html=html)
     }
 
@@ -449,6 +462,7 @@ interface JsExtensions : JsEncodeUtils {
 
     fun startBrowserAwait(url: String, title: String, refetchAfterSuccess: Boolean, html: String?): StrResponse {
         rhinoContext.ensureActive()
+        requireInteractiveSourceNavigation()
         val pair = SourceVerificationHelp.getVerificationResult(
             getSource(), url, title, true, refetchAfterSuccess, html
         )
@@ -461,6 +475,7 @@ interface JsExtensions : JsEncodeUtils {
      */
     fun getVerificationCode(imageUrl: String): String {
         rhinoContext.ensureActive()
+        requireInteractiveSourceNavigation()
         return SourceVerificationHelp.getVerificationResult(getSource(), imageUrl, "", false).second
     }
 
@@ -1312,6 +1327,7 @@ interface JsExtensions : JsEncodeUtils {
     fun openUrl(url: String, mimeType: String? = null) {
         require(url.length < 64 * 1024) { "openUrl parameter url too long" }
         rhinoContextOrNull?.ensureActive()
+        if (suppressSourceNavigation) return
         if (url.startsWith("legado://") || url.startsWith("yuedu://")) {
             appCtx.startActivity<OnLineImportActivity> {
                 data = url.toUri()

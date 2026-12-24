@@ -308,11 +308,7 @@ object ImageProvider {
         //epub文件提供图片链接是相对链接，同时阅读多个epub文件，缓存命中错误
         //bitmapLruCache的key同一改成缓存文件的路径
         val imageFile = directFile ?: vFile
-        val cacheKey = if (cacheKeySuffix.isNullOrBlank()) {
-            imageFile.absolutePath
-        } else {
-            "${imageFile.absolutePath}#$cacheKeySuffix"
-        }
+        val cacheKey = readerBitmapKey(imageFile, width, height, cacheKeySuffix)
         val cacheBitmap = getNotRecycled(cacheKey)
         if (cacheBitmap != null) return cacheBitmap
         if (!imageFile.exists()) {
@@ -358,16 +354,7 @@ object ImageProvider {
                 inJustDecodeBounds = true
             }
             BitmapFactory.decodeByteArray(dataBytes, 0, dataBytes.size, options)
-            options.inSampleSize = kotlin.run {
-                val wRatio = if (width > 0) options.outWidth / width else -1
-                val hRatio = height?.takeIf { it > 0 }?.let { options.outHeight / it } ?: -1
-                when {
-                    wRatio > 1 && hRatio > 1 -> maxOf(wRatio, hRatio)
-                    wRatio > 1 -> wRatio
-                    hRatio > 1 -> hRatio
-                    else -> 1
-                }
-            }
+            options.inSampleSize = BitmapUtils.calculateInSampleSize(options, width, height)
             options.inJustDecodeBounds = false
             val bitmap = BitmapFactory.decodeByteArray(dataBytes, 0, dataBytes.size, options)
                 ?: SvgUtils.createBitmap(ByteArrayInputStream(dataBytes), width, height)
@@ -391,3 +378,6 @@ object ImageProvider {
     }
 
 }
+
+internal fun readerBitmapKey(file: File, width: Int, height: Int?, suffix: String?): String =
+    "${file.absolutePath}|w=${width.coerceAtLeast(0)};h=${height?.coerceAtLeast(0) ?: 0}|${suffix.orEmpty()}"

@@ -366,6 +366,10 @@ class RssSortActivity : VMBaseActivity<ActivityRssArtivlesBinding, RssSortViewMo
             }
 
             R.id.menu_clear -> {
+                if (viewModel.searchKey != null) {
+                    fragmentMap.values.filterIsInstance<RssArticlesFragment>()
+                        .forEach(RssArticlesFragment::clearSearchResults)
+                }
                 viewModel.url?.let {
                     viewModel.clearArticles()
                 }

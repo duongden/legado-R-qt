@@ -83,6 +83,22 @@ abstract class BaseImportBookActivity<VM : ViewModel> :
 
     abstract fun onSearchTextChange(newText: String?)
 
+    protected fun confirmImportBatch(files: List<String>, onConfirm: () -> Unit) {
+        if (files.isEmpty()) return
+        val visible = files.take(12)
+        val message = buildString {
+            append(visible.joinToString("\n"))
+            if (files.size > visible.size) {
+                append('\n')
+                append(getString(R.string.import_batch_more, files.size - visible.size))
+            }
+        }
+        alert(getString(R.string.import_select_book), message) {
+            okButton { onConfirm() }
+            cancelButton()
+        }
+    }
+
     protected fun startReadBook(book: Book) {
         startActivityForBook(book)
     }

@@ -21,6 +21,17 @@ internal object EpubTextContentFormatter {
             image.clearAttributes()
             image.attr("src", src)
         }
+        // Keep rows and cell boundaries in the text reader, where HTML table layout is unavailable.
+        elements.select("table > caption").tagName("div")
+        elements.select("table > tr, table > thead > tr, table > tbody > tr, table > tfoot > tr")
+            .forEach { row ->
+                row.children().filter { it.normalName() == "td" || it.normalName() == "th" }
+                    .forEachIndexed { index, cell ->
+                        cell.tagName("span")
+                        if (index != 0) cell.before(TextNode(" | "))
+                    }
+                row.tagName("div")
+            }
         if (removeRubyAnnotations) {
             elements.select("ruby").forEach { ruby ->
                 ruby.select("rp,rt").remove()
@@ -44,6 +55,16 @@ internal object EpubTextContentFormatter {
                         textNode.text(textNode.text() + next.text())
                         next.remove()
                     }
+                }
+            }
+        } else {
+            elements.select("ruby > rt, ruby > rtc > rt").forEach { annotation ->
+                // Publishers often omit rp because CSS renders the pronunciation above the base.
+                if (annotation.previousElementSibling()?.normalName() != "rp") {
+                    annotation.before(TextNode("("))
+                }
+                if (annotation.nextElementSibling()?.normalName() != "rp") {
+                    annotation.after(TextNode(")"))
                 }
             }
         }

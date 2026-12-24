@@ -116,6 +116,7 @@ const getChapterList = (/** @type {string} */ bookUrl: string) =>
 const getBookContent = (
   /** @type {string} */ bookUrl: string,
   /** @type {number} */ chapterIndex: number,
+  signal?: AbortSignal,
 ) => {
   const path = getRelayBootstrap() ? 'getBookContentEx' : 'getBookContent'
   return ajax.get<LeagdoApiResponse<string>>(
@@ -123,6 +124,7 @@ const getBookContent = (
       encodeURIComponent(bookUrl) +
       '&index=' +
       chapterIndex + '&translate=' + translationQuery(),
+    { signal },
   )
 }
 

@@ -7,7 +7,11 @@ data class SourceRuntimeBackup(
     val items: List<SourceRuntimeBackupItem> = emptyList(),
     val cookies: List<Cookie> = emptyList(),
     val sessionCookies: Map<String, String> = emptyMap(),
-    val webCookies: Map<String, String> = emptyMap()
+    val webCookies: Map<String, String> = emptyMap(),
+    val ruleData: Map<String, String> = emptyMap(),
+    val webCookieAttributes: Map<String, List<String>> = emptyMap(),
+    val webLocalStorage: Map<String, Map<String, String>> = emptyMap(),
+    val webIndexedDb: Map<String, String> = emptyMap()
 )
 
 data class SourceRuntimeBackupItem(

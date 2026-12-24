@@ -50,7 +50,6 @@ import io.legado.app.ui.widget.compose.AppListSpacing
 import io.legado.app.ui.widget.compose.LegadoMiuixActionButton
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.showComposeActionListDialog
-import io.legado.app.ui.widget.compose.showComposeTextFormDialogWithChecks
 import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.ui.widget.dialog.CodeDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
@@ -104,19 +103,7 @@ class ImportRssSourceDialog() : ComposeDialogFragment(),
     }
 
     private fun showGroupDialog() {
-        showComposeTextFormDialogWithChecks(
-            title = getString(R.string.diy_edit_source_group),
-            labels = listOf(getString(R.string.group_name)),
-            initialValues = listOf(viewModel.groupName ?: ""),
-            checkboxLabels = listOf(getString(R.string.custom_group_summary)),
-            checkedIndices = if (viewModel.isAddGroup) setOf(0) else emptySet(),
-            positiveText = getString(android.R.string.ok),
-            negativeText = getString(R.string.cancel),
-            onPositive = { values, checked ->
-                viewModel.isAddGroup = checked.getOrNull(0) ?: false
-                viewModel.groupName = values.getOrNull(0)
-            }
-        )
+        showImportSourceGroupDialog(viewModel.groupOptions)
     }
 
     private fun showMenuDialog() {

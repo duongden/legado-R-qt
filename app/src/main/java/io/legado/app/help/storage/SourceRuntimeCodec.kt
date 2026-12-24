@@ -10,7 +10,8 @@ internal object SourceRuntimeCodec {
 
     fun decode(text: String, aes: BackupAES): SourceRuntimeBackup {
         // v1 backups were plain JSON. Keep them readable without rewriting the archive.
-        val json = if (text.trimStart().startsWith("{")) text else aes.decryptStr(text)
+        val plaintext = text.trimStart().startsWith("{")
+        val json = if (plaintext) text else aes.decryptStr(text)
         val root = JsonParser.parseString(json)
         require(root.isJsonObject) { "Invalid source runtime backup" }
         val value = root.asJsonObject
@@ -30,7 +31,46 @@ internal object SourceRuntimeCodec {
                 it.value.isJsonPrimitive && it.value.asJsonPrimitive.isString
             })
         }
-        listOf("sessionCookies", "webCookies").forEach { key -> value.get(key)?.let(::stringMap) }
+        listOf("sessionCookies", "webCookies", "ruleData").forEach { key -> value.get(key)?.let(::stringMap) }
+        value.get("webCookieAttributes")?.let { entries ->
+            require(entries.isJsonObject && entries.asJsonObject.entrySet().all { (_, cookies) ->
+                !plaintext && version == 2 && cookies.isJsonArray && cookies.asJsonArray.all {
+                    it.isJsonPrimitive && it.asJsonPrimitive.isString &&
+                        '\r' !in it.asString && '\n' !in it.asString
+                }
+            })
+        }
+        value.get("webLocalStorage")?.let { entries ->
+            require(!plaintext && version == 2 && entries.isJsonObject)
+            var remaining = SourceWebStorageBackup.maxSnapshotChars
+            entries.asJsonObject.entrySet().forEach { (origin, storage) ->
+                require(SourceWebStorageBackup.originOf(origin) == origin)
+                stringMap(storage)
+                remaining -= origin.length
+                storage.asJsonObject.entrySet().forEach { (key, storedValue) ->
+                    remaining -= key.length + storedValue.asString.length
+                    require(remaining >= 0)
+                }
+                require(remaining >= 0)
+            }
+        }
+        value.get("webIndexedDb")?.let { entries ->
+            require(!plaintext && version == 2)
+            stringMap(entries)
+            var remaining = SourceWebStorageBackup.maxIndexedDbChars
+            entries.asJsonObject.entrySet().forEach { (origin, snapshot) ->
+                require(SourceWebStorageBackup.originOf(origin) == origin)
+                val json = snapshot.asString
+                remaining -= origin.length + json.length
+                require(remaining >= 0)
+                val databases = JsonParser.parseString(json)
+                require(databases.isJsonArray && databases.asJsonArray.all { database ->
+                    database.isJsonObject && database.asJsonObject.get("stores")?.isJsonArray == true
+                })
+            }
+        }
+        // Rule data has a separate encrypted payload. Never trust a plaintext index for it.
+        if (plaintext) require((value.getAsJsonObject("ruleData")?.size() ?: 0) == 0)
         value.getAsJsonArray("items")?.forEach { element ->
             val item = element.asJsonObject
             listOf("sourceType", "sourceKey").forEach { key ->

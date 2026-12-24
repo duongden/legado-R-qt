@@ -2,6 +2,7 @@ package io.legado.app.service
 
 import android.app.PendingIntent
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.lifecycle.lifecycleScope
@@ -15,10 +16,10 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.readaloud.ReadAloudPlaybackState
 import io.legado.app.model.ReadAloud
-import io.legado.app.model.ReadBook
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.servicePendingIntent
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -43,7 +44,8 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         val ref: UtteranceRef,
         val content: List<String>,
         val startCueIndex: Int,
-        val startOffset: Int
+        val startOffset: Int,
+        val retriedCueIndex: Int?
     )
 
     private data class QueueFillResult(
@@ -68,6 +70,9 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
     private val queueStateLock = Any()
     private val queueWindow = TtsQueueWindow(TTS_QUEUE_WINDOW_SIZE)
     private var queueContext: QueueContext? = null
+    private var watchdog: Job? = null
+    private var watchedCue: Int? = null
+    private var cueDeadline: TtsCueDeadline? = null
     private val TAG = "TTSReadAloudService"
 
     override fun onCreate() {
@@ -114,6 +119,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             utteranceGeneration.incrementAndGet()
             queueWindow.clear()
             queueContext = null
+            stopWatchdogLocked()
             textToSpeech.also { textToSpeech = null }
         }
         tts?.runCatching {
@@ -139,6 +145,10 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
     @Synchronized
     override fun play() {
+        playWithRetry(null)
+    }
+
+    private fun playWithRetry(retriedCueIndex: Int?) {
         if (!ttsInitFinish) {
             pendingPlayOnInit = true
             return
@@ -160,15 +170,25 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         speakJob?.cancel()
         val sessionId = currentReadAloudSessionId
         val queueRef = synchronized(queueStateLock) {
+            stopWatchdogLocked()
             val generation = utteranceGeneration.incrementAndGet()
             UtteranceRef(sessionId, generation, nowSpeak).also { ref ->
                 queueContext = QueueContext(
                     ref = ref,
                     content = contentList,
                     startCueIndex = nowSpeak,
-                    startOffset = paragraphStartPos
+                    startOffset = paragraphStartPos,
+                    retriedCueIndex = retriedCueIndex
                 )
                 queueWindow.reset(ref.queueToken, nowSpeak)
+            }
+        }
+        synchronized(queueStateLock) {
+            watchdog = lifecycleScope.launch {
+                while (true) {
+                    delay(1_000)
+                    if (checkCueTimeout(queueRef)) break
+                }
             }
         }
         speakJob = execute {
@@ -222,6 +242,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
                 if (resultCode == TextToSpeech.ERROR) {
                     queueWindow.complete(ref.queueToken, reservation.cueIndex)
                 }
+                watchQueueHeadLocked()
                 SpeakAttempt(
                     reservation = reservation,
                     text = text,
@@ -264,9 +285,64 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
     private fun completeQueuedUtterance(ref: UtteranceRef): Boolean {
         return synchronized(queueStateLock) {
-            activeQueueContextLocked(ref) != null &&
-                    queueWindow.complete(ref.queueToken, ref.cueIndex)
+            if (activeQueueContextLocked(ref) == null ||
+                !queueWindow.complete(ref.queueToken, ref.cueIndex)
+            ) return@synchronized false
+            watchQueueHeadLocked()
+            true
         }
+    }
+
+    private fun stopWatchdogLocked() {
+        watchdog?.cancel()
+        watchdog = null
+        watchedCue = null
+        cueDeadline = null
+    }
+
+    private fun watchQueueHeadLocked() {
+        val head = queueWindow.firstQueuedCueIndex
+        if (head == watchedCue) return
+        watchedCue = head
+        cueDeadline = head?.let { TtsCueDeadline(SystemClock.elapsedRealtime()) }
+    }
+
+    private fun trackCueProgress(ref: UtteranceRef, offset: Int): Boolean {
+        val discarded = synchronized(queueStateLock) {
+            val context = activeQueueContextLocked(ref) ?: return false
+            val count = queueWindow.discardBefore(ref.queueToken, ref.cueIndex)
+            watchQueueHeadLocked()
+            if (watchedCue != ref.cueIndex) return false
+            val textLength = context.speakText(ref.cueIndex)?.length ?: return false
+            cueDeadline?.progress(SystemClock.elapsedRealtime(), offset, textLength)
+            count
+        }
+        if (discarded > 0) fillTtsQueue(ref)
+        return true
+    }
+
+    @Synchronized
+    private fun checkCueTimeout(ref: UtteranceRef): Boolean {
+        val (cueIndex, alreadyRetried) = synchronized(queueStateLock) {
+            val context = activeQueueContextLocked(ref) ?: return true
+            val cue = watchedCue ?: return false
+            if (cueDeadline?.expired(SystemClock.elapsedRealtime()) != true) return false
+            // Invalidate the queue before any callback from the timed-out generation can refill it.
+            utteranceGeneration.incrementAndGet()
+            queueWindow.clear()
+            queueContext = null
+            cue to (context.retriedCueIndex == cue)
+        }
+        if (cueIndex != nowSpeak) syncToCueIndex(cueIndex)
+        if (!alreadyRetried) {
+            playWithRetry(cueIndex)
+        } else {
+            pauseReadAloud(abandonFocus = true)
+            val message = getString(R.string.tts_engine_unresponsive)
+            postReadAloudPlaybackPhase(ReadAloudPlaybackState.PHASE_ERROR, message = message, playing = false)
+            toastOnUi(message)
+        }
+        return true
     }
 
     private fun finishUtteranceAndRefill(ref: UtteranceRef) {
@@ -330,6 +406,7 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             utteranceGeneration.incrementAndGet()
             queueWindow.clear()
             queueContext = null
+            stopWatchdogLocked()
             textToSpeech
         }
         tts?.runCatching {
@@ -395,29 +472,25 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
         }
 
         override fun onStart(s: String) {
-            val cueIndex = utteranceRef(s)?.cueIndex ?: return
+            val ref = utteranceRef(s) ?: return
             if (pause) return
+            if (!trackCueProgress(ref, 0)) return
+            val cueIndex = ref.cueIndex
             if (cueIndex != nowSpeak) {
                 syncToCueIndex(cueIndex)
             }
-            val cueStartOffset = paragraphStartPos.takeIf { cueIndex == nowSpeak } ?: 0
             postReadAloudPlaybackPhase(
                 ReadAloudPlaybackState.PHASE_PLAYING,
                 cueIndex = cueIndex
             )
             LogUtils.d(TAG, "onStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$s")
-            textChapter?.let {
-                if (contentList.getOrNull(nowSpeak)?.matches(AppPattern.notReadAloudRegex) == true) {
-                    nextParagraph()
-                }
-                while (pageIndex + 1 < it.pageSize
-                    && readAloudNumber + cueStartOffset + 1 >= it.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage(fromReadAloud = true)
-                }
-                upTtsProgress(readAloudNumber + cueStartOffset + 1)
+            if (contentList.getOrNull(nowSpeak)?.matches(AppPattern.notReadAloudRegex) == true) {
+                nextParagraph()
+                return
             }
+            val position = speechPosition(paragraphStartPos)
+            updateSpeechPage(position)
+            upTtsProgress(position)
         }
 
         override fun onDone(s: String) {
@@ -428,24 +501,19 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
         override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
             super.onRangeStart(utteranceId, start, end, frame)
-            val cueIndex = utteranceRef(utteranceId)?.cueIndex ?: return
+            val ref = utteranceRef(utteranceId) ?: return
             if (pause) return
+            if (!trackCueProgress(ref, start)) return
+            val cueIndex = ref.cueIndex
             if (cueIndex != nowSpeak) {
                 syncToCueIndex(cueIndex)
             }
-            val cueStartOffset = paragraphStartPos.takeIf { cueIndex == nowSpeak } ?: 0
             val msg =
                 "onRangeStart nowSpeak:$nowSpeak pageIndex:$pageIndex utteranceId:$utteranceId start:$start end:$end frame:$frame"
             LogUtils.d(TAG, msg)
-            textChapter?.let {
-                while (pageIndex + 1 < it.pageSize
-                    && readAloudNumber + cueStartOffset + start >= it.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage(fromReadAloud = true)
-                }
-                upTtsProgress(readAloudNumber + cueStartOffset + start)
-            }
+            val position = speechPosition(paragraphStartPos + start)
+            updateSpeechPage(position)
+            upTtsProgress(position)
         }
 
         override fun onError(utteranceId: String?, errorCode: Int) {

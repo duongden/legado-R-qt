@@ -7,6 +7,8 @@ import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import io.legado.app.help.book.ChapterHeading
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
@@ -99,6 +101,13 @@ object EpubDirectDocumentBuilder {
         // A numeric viewport is common in reflowable EPUB 2 content too. The package and
         // spine metadata are the authoritative fixed-layout signal.
         val effectiveLayoutMode = layoutMode
+        val header = config.chapterHeader?.takeIf {
+            effectiveLayoutMode == EpubDirectLayoutMode.REFLOWABLE &&
+                !fullPageArtwork && !scripted && writingMode?.startsWith("vertical") != true
+        }
+        val originalPlainText = if (header != null) extractReadableText(sourceDocument) else null
+        val headerApplied = sourceDocument != null && header != null &&
+            addChapterHeader(sourceDocument, title, startFragmentId, header)
         val prepared = prepareDocument(
             sourceHtml = parsedSource.sourceHtml,
             chapterHref = href,
@@ -118,7 +127,9 @@ object EpubDirectDocumentBuilder {
                 )
             ),
             resourceHost = resourceHost,
-            sourceDocument = sourceDocument
+            sourceDocument = sourceDocument,
+            useStructuredDocument = headerApplied,
+            readableTextOverride = originalPlainText?.takeIf { headerApplied }
         )
         return EpubDirectChapter(
             chapterIndex = chapterIndex,
@@ -149,15 +160,66 @@ object EpubDirectDocumentBuilder {
         )
     }
 
+    private fun addChapterHeader(
+        document: Document,
+        chapterTitle: String,
+        startFragmentId: String?,
+        header: ReaderChapterHeader
+    ): Boolean {
+        val target = startFragmentId?.let(document::getElementById) ?: document.selectFirst("body") ?: return false
+        val selectors = "h1,h2,h3,h4,h5,h6"
+        val toc = ChapterHeading.split(chapterTitle.trim())
+        val candidates = target.select(selectors)
+        val heading = target.takeIf { it.tagName().lowercase(Locale.ROOT) in selectors.split(',') }
+            ?: candidates.firstOrNull {
+                val title = it.text().trim()
+                val parts = ChapterHeading.split(title)
+                title.equals(chapterTitle.trim(), ignoreCase = true) ||
+                    (toc.title.isNotBlank() && toc.title.equals(parts.title, ignoreCase = true))
+            }
+            ?: candidates.firstOrNull()
+            ?: Element("div").attr("data-reader-chapter-title", toc.title).also {
+                if (target.tagName() in setOf("body", "section", "div", "article")) target.prependChild(it)
+                else target.before(it)
+            }
+        heading.addClass("legado-reader-chapter-heading")
+        val generated = heading.hasAttr("data-reader-chapter-title")
+        val nodes = mutableListOf<TextNode>()
+        fun collectText(node: Node) {
+            if (node is TextNode) nodes.add(node)
+            else node.childNodes().forEach(::collectText)
+        }
+        collectText(heading)
+        val parts = if (generated) toc else ChapterHeading.split(nodes.joinToString("") { it.wholeText })
+        var prefixLeft = if (generated) 0 else parts.titleStart
+        for (node in nodes) {
+            if (prefixLeft <= 0) break
+            val original = node.wholeText
+            val take = minOf(prefixLeft, original.length)
+            if (take > 0) {
+                node.before(Element("span").addClass("legado-reader-chapter-prefix").text(original.take(take)))
+                node.text(original.drop(take))
+                prefixLeft -= take
+            }
+        }
+        val labelParts = if (parts.number == null && !parts.startsWithMarker && toc.number != null) toc else parts
+        heading.prependElement("span").addClass("legado-reader-chapter-meta").attr("aria-hidden", "true")
+            .attr("data-book", header.bookName.trim())
+            .attr("data-chapter", header.label(labelParts))
+        return true
+    }
+
     internal fun prepareDocument(
         sourceHtml: String,
         chapterHref: String,
         css: String,
         resourceHost: String,
-        sourceDocument: Document?
+        sourceDocument: Document?,
+        useStructuredDocument: Boolean = false,
+        readableTextOverride: String? = null
     ): PreparedDocument {
         val hasScopedXmlBase = sourceDocument?.allElements?.any { it.hasAttr("xml:base") } == true
-        if (!sourceHtml.contains(CONTINUATION_MARKER, ignoreCase = true) && !hasScopedXmlBase) {
+        if (!useStructuredDocument && !sourceHtml.contains(CONTINUATION_MARKER, ignoreCase = true) && !hasScopedXmlBase) {
             return prepareRawDocument(
                 sourceHtml = sourceHtml,
                 css = css,
@@ -186,7 +248,7 @@ object EpubDirectDocumentBuilder {
                 .appendText(css)
 
             rewriteResourceUrls(document, chapterHref, resourceHost)
-            PreparedDocument(document.outerHtml(), extractReadableText(document))
+            PreparedDocument(document.outerHtml(), readableTextOverride ?: extractReadableText(document))
         }.getOrElse {
             prepareRawDocument(
                 sourceHtml = sourceHtml,
@@ -714,7 +776,24 @@ object EpubDirectDocumentBuilder {
                 $overlayCss
             """.trimIndent()
         }
+        val chapterHeaderCss = config.chapterHeader?.let { header ->
+            val headingFont = if (header.editorial) "serif" else "sans-serif"
+            val headingWeight = if (header.editorial) 400 else 500
+            val headingAlignment = if (header.editorial) "center" else "start"
+            val ruleAlignment = if (header.editorial) "center" else "left"
+            """
+                .legado-reader-chapter-heading{box-sizing:border-box!important;max-inline-size:100%!important;overflow-wrap:anywhere!important;font-family:$headingFont!important;font-size:min(.8em,${ReaderChapterHeader.titleMaxSp}px)!important;font-weight:$headingWeight!important;line-height:${ReaderChapterHeader.titleLineHeight}!important;letter-spacing:normal!important;text-align:$headingAlignment!important;text-indent:0!important;margin:.13em 0 ${header.contentGapDp}px!important;padding:0 0 ${ReaderChapterHeader.ruleGapDp}px!important;background:linear-gradient(${color(header.rule)},${color(header.rule)}) $ruleAlignment bottom / ${ReaderChapterHeader.ruleWidthDp}px 1px no-repeat!important;break-inside:avoid;break-after:avoid;}
+                .legado-reader-chapter-heading[data-reader-chapter-title]::after{content:attr(data-reader-chapter-title);}
+                .legado-reader-chapter-prefix{position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden!important;white-space:nowrap;}
+                .legado-reader-chapter-meta{display:block!important;font:400 ${ReaderChapterHeader.bookSizeSp}px/1.18 sans-serif!important;text-align:$headingAlignment!important;margin:0 auto ${header.titleGapDp}px!important;padding:0!important;}
+                .legado-reader-chapter-meta::before,.legado-reader-chapter-meta::after{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+                .legado-reader-chapter-meta:not([data-book=""])::before{content:attr(data-book);color:${color(header.muted)};}
+                .legado-reader-chapter-meta:not([data-chapter=""])::after{content:attr(data-chapter);color:${color(header.accent)};font-size:${ReaderChapterHeader.chapterSizeSp}px;}
+                .legado-reader-chapter-meta:not([data-book=""]):not([data-chapter=""])::after{margin-top:${header.chapterGapDp}px;}
+            """.trimIndent()
+        }.orEmpty()
         val common = """
+            $chapterHeaderCss
             $fontFace
             ${readerFontRules.publisherOverride}
             :root{color-scheme:light dark;--legado-fg:$foreground;--legado-bg:$background;}

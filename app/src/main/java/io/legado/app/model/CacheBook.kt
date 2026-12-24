@@ -1,6 +1,7 @@
 package io.legado.app.model
 
 import android.content.Context
+import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.IntentAction
@@ -38,6 +39,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import splitties.init.appCtx
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 
@@ -52,32 +55,22 @@ object CacheBook {
     fun getOrCreate(bookUrl: String): CacheBookModel? {
         val book = appDb.bookDao.getBook(bookUrl) ?: return null
         val bookSource = appDb.bookSourceDao.getBookSource(book.origin) ?: return null
-        updateBookSource(bookSource)
-        var cacheBook = cacheBookMap[bookUrl]
-        if (cacheBook != null) {
-            //存在时更新,书源可能会变化,必须更新
-            cacheBook.bookSource = bookSource
-            cacheBook.book = book
-            return cacheBook
-        }
-        cacheBook = CacheBookModel(bookSource, book)
-        cacheBookMap[bookUrl] = cacheBook
-        return cacheBook
+        return getOrCreate(bookSource, book)
     }
 
     @Synchronized
     fun getOrCreate(bookSource: BookSource, book: Book): CacheBookModel {
         updateBookSource(bookSource)
-        var cacheBook = cacheBookMap[book.bookUrl]
-        if (cacheBook != null) {
-            //存在时更新,书源可能会变化,必须更新
+        val cacheBook = cacheBookMap[book.bookUrl]
+        if (cacheBook != null && cacheBook.book.origin == book.origin) {
             cacheBook.bookSource = bookSource
             cacheBook.book = book
             return cacheBook
         }
-        cacheBook = CacheBookModel(bookSource, book)
-        cacheBookMap[book.bookUrl] = cacheBook
-        return cacheBook
+        val replacement = CacheBookModel(bookSource, book)
+        cacheBookMap[book.bookUrl] = replacement
+        cacheBook?.stop()
+        return replacement
     }
 
     private fun updateBookSource(newBookSource: BookSource) {
@@ -189,13 +182,14 @@ object CacheBook {
             return count
         }
 
-    val successDownloadSet = linkedSetOf<String>()
-    val errorDownloadMap = hashMapOf<String, Int>()
+    val successDownloadSet = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    val errorDownloadMap = ConcurrentHashMap<String, Int>()
 
     class CacheBookModel(var bookSource: BookSource, var book: Book) {
 
         private val waitDownloadSet = linkedSetOf<Int>()
         private val onDownloadSet = linkedSetOf<Int>()
+        private val ambiguousCacheIndices = hashSetOf<Int>()
         private val readerRequests = hashMapOf<Int, ReaderRequest>()
         private val tasks = CompositeCoroutine()
         private var isStopped = false
@@ -246,6 +240,12 @@ object CacheBook {
         @Synchronized
         fun addDownload(start: Int, end: Int) {
             isStopped = false
+            val chapters = appDb.bookChapterDao.getChapterList(book.bookUrl)
+            ambiguousCacheIndices.clear()
+            chapters.filterNot { it.isVolume || it.hasDynamicContentUrl() }
+                .groupBy { it.contentCacheIdentity() }
+                .values.filter { it.size > 1 }
+                .forEach { entries -> entries.forEach { ambiguousCacheIndices += it.index } }
             for (i in start..end) {
                 if (!onDownloadSet.contains(i)) {
                     waitDownloadSet.add(i)
@@ -301,14 +301,14 @@ object CacheBook {
 
         @Synchronized
         private fun onFinally() {
-            if (waitDownloadSet.isEmpty() && onDownloadSet.isEmpty()) {
+            if (cacheBookMap[book.bookUrl] === this && waitDownloadSet.isEmpty() && onDownloadSet.isEmpty()) {
                 kotlin.runCatching {
                     CacheManifestHelper.write(
                         book,
                         appDb.bookChapterDao.getChapterList(book.bookUrl)
                     ) { chapter -> BookHelp.hasContent(book, chapter) }
                 }
-                cacheBookMap.remove(book.bookUrl)
+                cacheBookMap.remove(book.bookUrl, this)
             }
             postEvent(EventBus.UP_DOWNLOAD, book.bookUrl)
         }
@@ -318,10 +318,11 @@ object CacheBook {
          */
         @Synchronized
         fun download(scope: CoroutineScope, context: CoroutineContext) {
+            if (isStopped || cacheBookMap[book.bookUrl] !== this) return
             val chapterIndex = waitDownloadSet.firstOrNull()
             if (chapterIndex == null) {
                 if (!isLoading && onDownloadSet.isEmpty()) {
-                    cacheBookMap.remove(book.bookUrl)
+                    cacheBookMap.remove(book.bookUrl, this)
                 }
                 return
             }
@@ -329,10 +330,21 @@ object CacheBook {
                 waitDownloadSet.remove(chapterIndex)
                 return
             }
-            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex) ?: let {
+            val chapter = appDb.bookChapterDao.getChapter(book.bookUrl, chapterIndex)
+            val issue = when {
+                chapter == null -> R.string.cache_batch_chapter_missing
+                chapterIndex in ambiguousCacheIndices -> R.string.cache_batch_chapter_duplicate
+                else -> null
+            }
+            if (issue != null) {
                 waitDownloadSet.remove(chapterIndex)
+                errorDownloadMap["${book.origin}\u001f${book.bookUrl}\u001f$chapterIndex"] = 3
+                AppLog.put(appCtx.getString(issue, book.name, chapterIndex + 1))
+                onFinally()
                 return
             }
+            checkNotNull(chapter)
+            errorDownloadMap.remove("${book.origin}\u001f${book.bookUrl}\u001f$chapterIndex")
             if (chapter.isVolume) {
                 /** 修正下载计数 */
                 postEvent(EventBus.SAVE_CONTENT, Pair(book, chapter))
@@ -536,7 +548,7 @@ object CacheBook {
             val generation = readerRequest?.generation ?: requestGeneration
             val shouldResetPageOffset = readerRequest?.resetPageOffset ?: resetPageOffset
             val shouldUpdateContent = readerRequest?.upContent ?: true
-            if (ReadBook.book?.bookUrl == book.bookUrl) {
+            if (ReadBook.book?.let { it.bookUrl == book.bookUrl && it.origin == book.origin } == true) {
                 ReadBook.contentLoadFinish(
                     book, chapter, content,
                     upContent = shouldUpdateContent,

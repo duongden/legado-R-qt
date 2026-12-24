@@ -56,7 +56,7 @@ class ConfigActivity : VMBaseActivity<ViewBinding, ConfigViewModel>() {
 
     override val binding: ViewBinding by lazy {
         titleText = uiString(R.string.setting)
-        titleComposeView = ComposeView(this)
+        titleComposeView = ComposeView(this).apply { id = android.R.id.title }
         menuToolbar = Toolbar(this).apply {
             title = ""
             subtitle = ""

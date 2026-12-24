@@ -84,9 +84,26 @@ class EpubTextContentFormatterTest {
         )
 
         assertTrue(output.contains("前"))
-        assertTrue(output.contains("漢"))
-        assertTrue(output.contains("かん"))
+        assertTrue(output.contains("漢（かん）"))
         assertTrue(output.contains("後"))
+    }
+
+    @Test
+    fun `renders simple table rows with visible cell boundaries and keeps ruby without rp readable`() {
+        val output = format(
+            """
+            <table>
+              <caption>Bảng tên</caption>
+              <thead><tr><th>Tên</th><th>Ảnh</th></tr></thead>
+              <tbody><tr><td><ruby>漢<rt>かん</rt></ruby></td><td><img src="images/han.png"></td></tr></tbody>
+            </table>
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("Bảng tên", "Tên | Ảnh", "漢(かん) | <img src=\"images/han.png\">"),
+            output.trim().lineSequence().map(String::trim).toList()
+        )
     }
 
     private fun format(html: String, removeRubyAnnotations: Boolean = false): String {

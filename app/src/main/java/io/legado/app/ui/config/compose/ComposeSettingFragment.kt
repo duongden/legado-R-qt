@@ -47,6 +47,7 @@ abstract class ComposeSettingFragment : Fragment(),
         savedInstanceState: Bundle?
     ): View {
         return ComposeView(requireContext()).apply {
+            id = android.R.id.list
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT

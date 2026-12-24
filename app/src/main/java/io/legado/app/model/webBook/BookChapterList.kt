@@ -11,6 +11,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.rule.TocRule
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.exception.TocEmptyException
+import io.legado.app.help.book.ChapterCacheRemapPolicy
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
@@ -163,9 +164,23 @@ object BookChapterList {
                 book.getUseReplaceRule(),
                 replaceBook = replaceBook
             )
-        if (book.totalChapterNum < list.size) {
-            book.lastCheckCount = list.size - book.totalChapterNum
+        val savedBook = appDb.bookDao.getBook(book.bookUrl)?.takeIf { it.origin == bookSource.bookSourceUrl }
+        val previousToc = if (savedBook != null) appDb.bookChapterDao.getChapterList(book.bookUrl)
+            else emptyList()
+        val newChapters = if (previousToc.isNotEmpty()) {
+            ChapterCacheRemapPolicy.countNewChapters(previousToc, list)
+        } else if (book.totalChapterNum == 0) {
+            list.count { !it.isVolume }
+        } else {
+            // Restores may have book metadata before a TOC has been fetched on this device.
+            (list.count { !it.isVolume } - book.totalChapterNum).coerceAtLeast(0)
+        }
+        if (newChapters > 0) {
+            book.lastCheckCount = newChapters
             book.latestChapterTime = System.currentTimeMillis()
+        } else if (savedBook != null) {
+            book.lastCheckCount = savedBook.lastCheckCount
+            book.latestChapterTime = savedBook.latestChapterTime
         }
         book.lastCheckTime = System.currentTimeMillis()
         book.totalChapterNum = list.size
@@ -177,7 +192,7 @@ object BookChapterList {
                     replaceBook = replaceBook
                 )
         currentCoroutineContext().ensureActive()
-        upChapterInfo(list, book)
+        upChapterInfo(list, previousToc)
         return list
     }
 
@@ -302,11 +317,10 @@ object BookChapterList {
         return Pair(chapterList, nextUrlList)
     }
 
-    private fun upChapterInfo(list: ArrayList<BookChapter>, book: Book) {
+    private fun upChapterInfo(list: List<BookChapter>, chapterList: List<BookChapter>) {
         if (!AppConfig.tocCountWords) {
             return
         }
-        val chapterList = appDb.bookChapterDao.getChapterList(book.bookUrl)
         if (chapterList.isNotEmpty()) {
             val mapByIdentity = HashMap<String, Triple<String?, String?, String?>>(chapterList.size)
             val mapByTitle = HashMap<String, Triple<String?, String?, String?>>(chapterList.size)

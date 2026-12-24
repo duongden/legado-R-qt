@@ -13,6 +13,7 @@ import io.legado.app.ui.widget.TitleBar
 import io.legado.app.utils.RealPathUtil
 import io.legado.app.utils.dpToPx
 import java.io.File
+import io.legado.app.lib.theme.appearance.AppAppearance
 
 private fun Context.baseSystemTypeface(): Typeface {
     return when (AppConfig.systemTypefaces) {
@@ -23,6 +24,7 @@ private fun Context.baseSystemTypeface(): Typeface {
 }
 
 fun Context.uiTypeface(): Typeface {
+    if (AppAppearance.isEnabled(this)) return Typeface.SANS_SERIF
     val fontPath = AppConfig.uiFontPath
     if (fontPath.isNotBlank()) {
         loadUiTypeface(fontPath)?.let {
@@ -33,6 +35,8 @@ fun Context.uiTypeface(): Typeface {
 }
 
 fun Context.titleTypeface(): Typeface {
+    if (AppAppearance.isEditorial(this)) return Typeface.SERIF
+    if (AppAppearance.isNeumorphism(this)) return Typeface.SANS_SERIF
     val fontPath = AppConfig.titleFontPath
     if (fontPath.isNotBlank()) {
         loadUiTypeface(fontPath)?.let {

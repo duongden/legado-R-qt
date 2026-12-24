@@ -3,6 +3,9 @@ package io.legado.app.ui.book.read
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,7 +60,9 @@ import io.legado.app.data.entities.ReadMenuCustomButton
 import io.legado.app.help.book.library.LibraryCloudState
 import io.legado.app.ui.book.read.ReadMenuButtonConfig
 import io.legado.app.ui.widget.ModernActionPopup
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.AppDialogStyle
+import io.legado.app.ui.widget.compose.softReliefBackground
 import io.legado.app.ui.widget.compose.AppThemedStepperSlider
 import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.ui.widget.compose.translatedText
@@ -66,9 +71,9 @@ import io.legado.app.utils.TranslateUtils
 import io.legado.app.utils.dpToPx
 
 private const val MENU_BUTTONS_PER_PAGE = 4
-private val READ_MENU_BUTTON_MIN_HEIGHT = 52.dp
+private val READ_MENU_BUTTON_MIN_HEIGHT = 58.dp
 private val READ_MENU_TITLE_ICON_SIZE = 22.dp
-private val READ_MENU_TITLE_TOUCH_SIZE = 44.dp
+private val READ_MENU_TITLE_TOUCH_SIZE = 48.dp
 private val READ_MENU_TITLE_ICON_SPACING = 2.dp
 
 data class ReadMenuTitleBarState(
@@ -157,7 +162,7 @@ fun ReadMenuTitleBar(
             // 返回按钮
             ReadMenuTitleIconButton(
                 painterRes = R.drawable.ic_arrow_back,
-                contentDescription = null,
+                contentDescription = context.getString(R.string.back),
                 tint = style.primaryText,
                 style = style,
                 onClick = actions.onBackClick
@@ -258,7 +263,7 @@ fun ReadMenuTitleBar(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_more_vert),
-                    contentDescription = translatedUiText("更多选项"),
+                    contentDescription = context.getString(R.string.more_menu),
                     tint = style.primaryText,
                     modifier = Modifier.size(18.dp)
                 )
@@ -470,13 +475,13 @@ fun ReadMenuSeekBarRow(
             contentDescription = translatedUiText("上一章"),
             tint = if (canGoPrev) style.primaryText else style.secondaryText.copy(alpha = 0.5f),
             modifier = Modifier
-                .size(26.dp)
+                .size(48.dp)
                 .clickable(
                     interactionSource = null,
                     indication = null,
                     enabled = canGoPrev,
                     onClick = onPrevClick
-                )
+                ).padding(11.dp)
         )
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -493,7 +498,7 @@ fun ReadMenuSeekBarRow(
             modifier = Modifier.weight(1f),
             trackHeight = 28.dp,
             thumbSize = 22.dp,
-            endpointWidth = 24.dp
+            endpointWidth = 44.dp
         )
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -504,13 +509,13 @@ fun ReadMenuSeekBarRow(
             contentDescription = translatedUiText("下一章"),
             tint = if (canGoNext) style.primaryText else style.secondaryText.copy(alpha = 0.5f),
             modifier = Modifier
-                .size(26.dp)
+                .size(48.dp)
                 .clickable(
                     interactionSource = null,
                     indication = null,
                     enabled = canGoNext,
                     onClick = onNextClick
-                )
+                ).padding(11.dp)
         )
     }
 }
@@ -539,12 +544,12 @@ fun ReadMenuBrightnessRow(
             contentDescription = translatedUiText("自动亮度"),
             tint = if (isAuto) style.accent else style.secondaryText,
             modifier = Modifier
-                .size(26.dp)
+                .size(48.dp)
                 .clickable(
                     interactionSource = null,
                     indication = null,
                     onClick = onAutoClick
-                )
+                ).padding(11.dp)
         )
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -565,54 +570,11 @@ fun ReadMenuBrightnessRow(
             modifier = Modifier.weight(1f),
             trackHeight = 28.dp,
             thumbSize = 22.dp,
-            endpointWidth = 24.dp
+            endpointWidth = 44.dp
         )
 
         // 右侧占位（和进度条的下一章图标等宽）
-        Spacer(modifier = Modifier.width(36.dp))
-    }
-}
-
-@Composable
-internal fun ReadMenuPrimaryButtonRow(
-    buttons: List<ReadMenuButtonConfig.ButtonRef>,
-    showMore: Boolean,
-    expanded: Boolean,
-    customButtonMetadata: Map<Long, ReadMenuCustomButton>,
-    autoPageActive: Boolean,
-    isNightTheme: Boolean,
-    style: AppDialogStyle,
-    onClick: (ReadMenuButtonConfig.ButtonRef) -> Unit,
-    onLongClick: (ReadMenuButtonConfig.ButtonRef) -> Boolean,
-    onToggleMore: () -> Unit
-) {
-    Row(Modifier.fillMaxWidth()) {
-        buttons.forEach { ref ->
-            ReadMenuButton(
-                ref = ref,
-                customButtonMetadata = customButtonMetadata,
-                autoPageActive = autoPageActive,
-                isNightTheme = isNightTheme,
-                style = style,
-                onClick = { onClick(ref) },
-                onLongClick = { onLongClick(ref) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (showMore) {
-            ReadMenuActionTile(
-                title = stringResource(if (expanded) R.string.reader_less_actions else R.string.more_menu),
-                style = style,
-                modifier = Modifier.weight(1f).clickable(role = Role.Button, onClick = onToggleMore)
-            ) {
-                Icon(
-                    painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_more_vert),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = style.primaryText
-                )
-            }
-        }
+        Spacer(modifier = Modifier.width(48.dp))
     }
 }
 
@@ -738,10 +700,16 @@ private fun ReadMenuButton(
         ref.id.toLongOrNull()?.let { customButtonMetadata[it]?.iconPath }
     } else null
 
+    val soft = AppAppearance.isNeumorphism(LocalContext.current)
+    val interaction = remember(soft) { if (soft) MutableInteractionSource() else null }
+    val pressed = interaction?.collectIsPressedAsState()?.value == true
     ReadMenuActionTile(
         title = translatedUiText(title),
         style = style,
+        recessed = pressed,
         modifier = modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = if (soft) null else LocalIndication.current,
             onClick = onClick,
             onLongClick = { onLongClick() }
         ),
@@ -774,12 +742,23 @@ private fun ReadMenuActionTile(
     title: String,
     style: AppDialogStyle,
     modifier: Modifier,
+    recessed: Boolean = false,
     icon: @Composable () -> Unit
 ) {
+    val soft = AppAppearance.isNeumorphism(LocalContext.current)
+    val radiusPx = with(LocalDensity.current) { style.actionRadius.coerceAtMost(9.dp).toPx() }
+    val shadowInset = if (soft) 6.dp * AppAppearance.reliefStyle.gutter else 0.dp
     Column(
         modifier = modifier
+            .then(
+                if (soft) Modifier
+                    .softReliefBackground(style.surface.toArgb(), radiusPx, recessed, keepRaisedGutter = true)
+                else Modifier
+            )
+            .padding(shadowInset)
             .heightIn(min = READ_MENU_BUTTON_MIN_HEIGHT)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         icon()

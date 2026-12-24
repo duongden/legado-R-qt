@@ -78,6 +78,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -345,8 +346,15 @@ class HttpReadAloudService : BaseReadAloudService(),
                 repeat(workerCount) {
                     launch {
                         for (task in downloaderChannel) {
-                            task.downloader.download(null)
-                            learnSpeakerLoudness(task.request)
+                            try {
+                                runInterruptible(IO) { task.downloader.download(null) }
+                                learnSpeakerLoudness(task.request)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // Media3 owns playback retry. A preload failure must not cancel the queue.
+                                AppLog.putDebug("HTTP TTS audio preload failed", e)
+                            }
                         }
                     }
                 }
@@ -359,12 +367,12 @@ class HttpReadAloudService : BaseReadAloudService(),
                             request.route,
                             request.fileName
                         )
-                        val downloader = createDownloader(dataSourceFactory, request.fileName)
-                        downloaderChannel.send(AudioDownloadTask(request, downloader))
                         val mediaSource = createMediaSource(dataSourceFactory, request)
-                        launch(Main) {
+                        withContext(Main) {
                             exoPlayer.addMediaSource(mediaSource)
                         }
+                        val downloader = createDownloader(dataSourceFactory, request.fileName)
+                        downloaderChannel.send(AudioDownloadTask(request, downloader))
                     }
                     preDownloadAudiosStream(httpTts, downloaderChannel)
                 } finally {
@@ -737,6 +745,8 @@ class HttpReadAloudService : BaseReadAloudService(),
         route: SpeechRoute? = null
     ): InputStream? {
         val suppressRouteError = suppressRouteTtsError(route)
+        val streaming = AppConfig.streamReadAloudAudio
+        val maxFailures = if (streaming) 2 else 6
         var downloadErrorNo = 0
         while (true) {
             try {
@@ -751,7 +761,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                     currentEmotionTag = route?.emotionTag,
                     currentSpeechRouteJson = route?.toJson(),
                     source = httpTts,
-                    readTimeout = 300 * 1000L,
+                    readTimeout = if (streaming) 45_000L else 300_000L,
                     allowWebSocket = true,
                     coroutineContext = currentCoroutineContext()
                 )
@@ -799,8 +809,8 @@ class HttpReadAloudService : BaseReadAloudService(),
 
                     is SocketTimeoutException, is ConnectException -> {
                         downloadErrorNo++
-                        if (downloadErrorNo > 5) {
-                            val msg = "tts超时或连接错误超过5次\n${e.localizedMessage}"
+                        if (downloadErrorNo >= maxFailures) {
+                            val msg = getString(R.string.tts_http_stream_connection_failed)
                             if (suppressRouteError) {
                                 AppLog.putDebug("多角色 TTS 超时，准备尝试备用发言人：${route?.speakerName.orEmpty()}", e)
                             } else {
@@ -808,6 +818,7 @@ class HttpReadAloudService : BaseReadAloudService(),
                             }
                             throw e
                         }
+                        delay((downloadErrorNo * 800L).coerceAtMost(4000L))
                     }
 
                     else -> {
@@ -819,8 +830,8 @@ class HttpReadAloudService : BaseReadAloudService(),
                             AppLog.put(msg, e)
                         }
                         e.printOnDebug()
-                        if (downloadErrorNo > 5) {
-                            val msg1 = "TTS服务器连续5次错误，已暂停阅读。"
+                        if (downloadErrorNo >= maxFailures) {
+                            val msg1 = getString(R.string.tts_http_stream_connection_failed)
                             if (suppressRouteError) {
                                 AppLog.putDebug("多角色 TTS 连续失败，准备尝试备用发言人：${route?.speakerName.orEmpty()}", e)
                             } else {
@@ -1071,7 +1082,7 @@ class HttpReadAloudService : BaseReadAloudService(),
 
     private fun upPlayPos() {
         playIndexJob?.cancel()
-        val textChapter = textChapter ?: return
+        if (textChapter == null) return
         val cueIndex = syncToMediaItemCue()
         val cueText = contentList.getOrNull(cueIndex) ?: return
         val cueStartOffset = paragraphStartPos
@@ -1079,7 +1090,9 @@ class HttpReadAloudService : BaseReadAloudService(),
             ?.coerceIn(0, cueText.length)
             ?: 0
         playIndexJob = lifecycleScope.launch {
-            upTtsProgress(readAloudNumber + cueStartOffset + 1)
+            val start = speechPosition(cueStartOffset)
+            updateSpeechPage(start)
+            upTtsProgress(start)
             if (exoPlayer.duration <= 0) {
                 return@launch
             }
@@ -1098,13 +1111,9 @@ class HttpReadAloudService : BaseReadAloudService(),
                 if (duration <= 0L) return@launch
                 val position = (speakTextLength * exoPlayer.currentPosition / duration)
                     .coerceIn(0L, speakTextLength.toLong())
-                while (pageIndex + 1 < textChapter.pageSize &&
-                    readAloudNumber + cueStartOffset + position >=
-                    textChapter.getReadLength(pageIndex + 1)
-                ) {
-                    pageIndex++
-                    ReadBook.moveToNextPage(fromReadAloud = true)
-                    upTtsProgress(readAloudNumber + cueStartOffset + position.toInt())
+                val chapterPosition = speechPosition(cueStartOffset + position.toInt())
+                if (updateSpeechPage(chapterPosition)) {
+                    upTtsProgress(chapterPosition)
                 }
                 if (position >= speakTextLength) break
                 delay(100L)

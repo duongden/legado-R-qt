@@ -147,9 +147,7 @@ class TranslationEngineTest {
 
     @Test fun shippedQtDictionariesAreReadable() {
         val assets = sequenceOf(File("src/main/assets/translate/vietphrase"),
-            File("app/src/main/assets/translate/vietphrase")).firstOrNull { it.isDirectory }
-        org.junit.Assume.assumeTrue("Optional local dictionaries are not bundled",
-            assets != null && File(assets, "Names.dat").isFile && File(assets, "VietPhrase.dat").isFile)
+            File("app/src/main/assets/translate/vietphrase")).first { it.isDirectory }
         val names = DoubleArrayTrie().apply { loadMapped(File(assets, "Names.dat")) }
         val phrases = DoubleArrayTrie().apply { loadMapped(File(assets, "VietPhrase.dat")) }
         assertNotNull(phrases["你好"])

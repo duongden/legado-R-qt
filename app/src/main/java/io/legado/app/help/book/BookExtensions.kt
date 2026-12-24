@@ -26,7 +26,6 @@ import io.legado.app.utils.exists
 import io.legado.app.utils.find
 import io.legado.app.utils.inputStream
 import io.legado.app.utils.isUri
-import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.toastOnUi
 import splitties.init.appCtx
 import java.io.File
@@ -325,46 +324,33 @@ fun Book.isSameNameAuthor(other: Any?): Boolean {
     return false
 }
 
-fun Book.getExportFileName(suffix: String): String {
-    val jsStr = AppConfig.bookExportFileName
-    if (jsStr.isNullOrBlank()) {
-        return "$name 作者：${getRealAuthor()}.$suffix"
-    }
-    val bindings = buildScriptBindings { bindings ->
-        bindings["epubIndex"] = ""// 兼容老版本,修复可能存在的错误
-        bindings["name"] = name
-        bindings["author"] = getRealAuthor()
-    }
-    return kotlin.runCatching {
-        RhinoScriptEngine.eval(jsStr, bindings).toString() + "." + suffix
-    }.onFailure {
-        AppLog.put("导出书名规则错误,使用默认规则\n${it.localizedMessage}", it)
-    }.getOrDefault("$name 作者：${getRealAuthor()}.$suffix")
-}
+fun Book.getExportFileName(suffix: String): String =
+    exportFileName(suffix, "", AppConfig.bookExportFileName, "$name 作者：${getRealAuthor()}")
 
-/**
- * 获取分割文件后的文件名
- */
 fun Book.getExportFileName(
     suffix: String,
     epubIndex: Int,
     jsStr: String? = AppConfig.episodeExportFileName
+): String = exportFileName(suffix, epubIndex, jsStr, "$name 作者：${getRealAuthor()} [$epubIndex]")
+
+private fun Book.exportFileName(
+    suffix: String,
+    epubIndex: Any,
+    script: String?,
+    defaultStem: String
 ): String {
-    // 默认规则
-    val default = "$name 作者：${getRealAuthor()} [${epubIndex}].$suffix"
-    if (jsStr.isNullOrBlank()) {
-        return default
-    }
+    if (script.isNullOrBlank()) return ExportFileNames.fileName(defaultStem, suffix)
     val bindings = buildScriptBindings { bindings ->
+        bindings["epubIndex"] = epubIndex
         bindings["name"] = name
         bindings["author"] = getRealAuthor()
-        bindings["epubIndex"] = epubIndex
     }
-    return kotlin.runCatching {
-        RhinoScriptEngine.eval(jsStr, bindings).toString() + "." + suffix
+    val stem = runCatching {
+        RhinoScriptEngine.eval(script, bindings).toString()
     }.onFailure {
         AppLog.put("导出书名规则错误,使用默认规则\n${it.localizedMessage}", it)
-    }.getOrDefault(default).normalizeFileName()
+    }.getOrDefault(defaultStem).ifBlank { defaultStem }
+    return ExportFileNames.fileName(stem, suffix)
 }
 
 // 根据当前日期计算章节总数

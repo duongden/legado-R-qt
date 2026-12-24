@@ -10,6 +10,7 @@ import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
+import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.BookSourcePart
@@ -20,6 +21,7 @@ import io.legado.app.help.http.newCallResponseBody
 import io.legado.app.help.http.importHttpClient as okHttpClient
 import io.legado.app.help.source.SourceHelp
 import io.legado.app.model.RuleUpdate
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.inputStream
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isUri
@@ -92,8 +94,11 @@ internal fun prepareBookSourceForImport(
 
 
 class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
-    var isAddGroup = false
-    var groupName: String? = null
+    internal val groupOptions = ImportSourceGroupOptions(
+        app.defaultSharedPreferences,
+        PreferKey.bookSourceImportGroup,
+        PreferKey.bookSourceImportAppendGroup
+    )
     val errorLiveData = MutableLiveData<String>()
     val successLiveData = MutableLiveData<Int>()
 
@@ -163,8 +168,8 @@ class ImportBookSourceViewModel(app: Application) : BaseViewModel(app) {
                 keepName = AppConfig.importKeepName,
                 keepGroup = AppConfig.importKeepGroup,
                 keepEnable = AppConfig.importKeepEnable,
-                groupName = groupName,
-                addGroup = isAddGroup
+                groupName = groupOptions.name,
+                addGroup = groupOptions.append
             )
             val selectSource = arrayListOf<BookSource>()
             selectStatus.forEachIndexed { index, b ->

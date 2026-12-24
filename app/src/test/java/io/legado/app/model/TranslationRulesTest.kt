@@ -7,11 +7,8 @@ import java.util.Base64
 import java.util.concurrent.CancellationException
 
 class TranslationRulesTest {
-    private fun repositoryFile(path: String): File {
-        val file = sequenceOf(File(path), File("../$path")).firstOrNull { it.isFile }
-        org.junit.Assume.assumeTrue("Optional local translation test data is not bundled", file != null)
-        return requireNotNull(file)
-    }
+    private fun repositoryFile(path: String): File = sequenceOf(File(path), File("../$path"))
+        .first { it.isFile }
     private fun v21() = TranslationRules.parse(repositoryFile("app/src/main/assets/translate/vietphrase/Rule.txt").readText()).requireValid()
     private fun data(rules: TranslationRules, phrases: List<Pair<String, String>> = emptyList()): TranslationData {
         val trie = DoubleArrayTrie()

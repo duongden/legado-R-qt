@@ -50,9 +50,11 @@ class RssSortViewModel(application: Application) : BaseViewModel(application) {
     }
 
     fun clearArticles() {
+        val searchOnly = searchKey != null
         execute {
             url?.let {
-                appDb.rssArticleDao.delete(it)
+                if (searchOnly) appDb.rssArticleDao.deleteSearchCache(it)
+                else appDb.rssArticleDao.delete(it)
             }
             order = System.currentTimeMillis()
         }.onSuccess {

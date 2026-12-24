@@ -83,8 +83,9 @@ object BookHelp {
     }
 
     fun updateCacheFolder(oldBook: Book, newBook: Book) {
-        val oldFolderName = oldBook.getFolderNameNoCache()
-        val newFolderName = newBook.getFolderNameNoCache()
+        if (!oldBook.isLocal && !newBook.isLocal && oldBook.origin != newBook.origin) return
+        val oldFolderName = oldBook.getFolderName()
+        val newFolderName = newBook.getFolderName()
         if (oldFolderName == newFolderName) return
         val oldFolderPath = FileUtils.getPath(
             downloadDir,
@@ -564,6 +565,7 @@ object BookHelp {
         newChapter: BookChapter,
         suffix: String
     ) {
+        if (suffix == "nb" && (oldChapter.hasDynamicContentUrl() || newChapter.hasDynamicContentUrl())) return
         val target = getPrimaryContentFile(book, newChapter, suffix)
         if (target.exists()) return
         val candidates = linkedSetOf<File>()
@@ -596,7 +598,7 @@ object BookHelp {
     }
 
     private fun getLegacyContentFile(book: Book, chapter: BookChapter, suffix: String = "nb"): File? {
-        return if (book.isLocal) {
+        return if (book.isLocal || suffix == "nb" && chapter.hasDynamicContentUrl()) {
             null
         } else {
             downloadDir.getFile(cacheFolderName, book.getFolderName(), chapter.getFileName(suffix))
@@ -607,7 +609,7 @@ object BookHelp {
         return if (book.isLocal) {
             null
         } else {
-            downloadDir.getFile(cacheFolderName, book.getFolderName(), chapter.contentCacheFileName(suffix))
+            downloadDir.getFile(cacheFolderName, book.getFolderName(), chapter.contentCacheFileName(suffix, book))
         }
     }
 

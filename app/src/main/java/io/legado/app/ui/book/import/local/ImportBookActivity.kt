@@ -13,6 +13,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import io.legado.app.R
+import io.legado.app.constant.AppPattern
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.databinding.DialogEditTextBinding
@@ -54,6 +55,7 @@ class ImportBookActivity : BaseImportBookActivity<ImportBookViewModel>(),
     private var scanDocJob: Job? = null
     private var currentPathText: CharSequence = ""
     private var importProgressDialog: ProgressDialog? = null
+    private var importPreviewJob: Job? = null
 
     private val selectFolder = registerForActivityResult(HandleFileContract()) {
         it.uri?.let { uri ->
@@ -123,23 +125,41 @@ class ImportBookActivity : BaseImportBookActivity<ImportBookViewModel>(),
     @SuppressLint("NotifyDataSetChanged")
     override fun onClickSelectBarMainAction() {
         val selected = HashSet(adapter.selected)
+        if (selected.isEmpty() || importProgressDialog != null || importPreviewJob?.isActive == true) return
+        importPreviewJob = lifecycleScope.launch {
+            val preview = withContext(IO) {
+                selected.sortedBy { it.name }.flatMap { item ->
+                    val entries = if (ArchiveUtils.isArchive(item.name)) {
+                        runCatching {
+                            ArchiveUtils.getArchiveFilesName(item.file) { it.matches(AppPattern.bookFileRegex) }
+                        }.getOrDefault(emptyList())
+                    } else emptyList()
+                    listOf(item.name) + entries.map { "    $it" }
+                }
+            }
+            confirmImportBatch(preview) { importSelectedBooks(selected) }
+        }
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun importSelectedBooks(selected: HashSet<ImportBook>) {
         importProgressDialog?.dismiss()
         importProgressDialog = progressDialog(
-            title = "导入书籍",
-            message = "准备导入...",
+            title = getString(R.string.import_select_book),
+            message = getString(R.string.importing),
         ) {
             max = selected.size.coerceAtLeast(1)
             progress = 0
             setCancelable(false)
         }
-        viewModel.addToBookshelfWithProgress(selected, onProgress = {}) {
+        viewModel.addToBookshelfWithProgress(selected, onProgress = {}) { completed ->
             importProgressDialog?.dismiss()
             importProgressDialog = null
-            selected.forEach {
-                it.isOnBookShelf = true
-            }
+            selected.filter { it.file.uri in completed }.forEach { it.isOnBookShelf = true }
             adapter.selected.clear()
+            adapter.selected.addAll(selected.filter { it.file.uri !in completed })
             adapter.notifyDataSetChanged()
+            upCountView()
         }
     }
 

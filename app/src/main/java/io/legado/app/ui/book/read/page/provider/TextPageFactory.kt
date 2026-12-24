@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.read.page.provider
 
 import io.legado.app.model.ReadBook
+import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.read.page.api.DataSource
 import io.legado.app.ui.book.read.page.api.PageFactory
 import io.legado.app.ui.book.read.page.entities.TextChapter
@@ -260,7 +261,12 @@ class TextPageFactory(dataSource: DataSource) : PageFactory<TextPage>(dataSource
     private fun TextChapter.pageOrPlaceholder(index: Int, removeAloudSpan: Boolean): TextPage {
         val page = getPage(index)
         if (page != null) {
-            return if (removeAloudSpan) page.removePageAloudSpan() else page
+            if (removeAloudSpan && page.hasReadAloudSpan &&
+                (!BaseReadAloudService.isPlay() || this !== dataSource.currentChapter)
+            ) {
+                page.removePageAloudSpan()
+            }
+            return page
         }
         return TextPage(title = title).apply { textChapter = this@pageOrPlaceholder }.format()
     }

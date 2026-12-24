@@ -28,7 +28,9 @@ import io.legado.app.model.localBook.epubcore.direct.EpubDirectParsedSource
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectPublisherCss
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectSession
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectTextCache
+import io.legado.app.model.localBook.epubcore.pkg.EpubManifestItem
 import io.legado.app.model.localBook.epubcore.pkg.EpubPackage
+import io.legado.app.model.localBook.epubcore.pkg.EpubSpineItem
 import io.legado.app.model.localBook.epubcore.pkg.EpubPackageParser
 import io.legado.app.model.localBook.epubcore.toc.EpubTocParser
 import io.legado.app.model.localBook.epubcore.toc.TocItem
@@ -286,34 +288,7 @@ class EpubCoreFacade private constructor(
         chapter: BookChapter,
         config: EpubCoreLayoutConfig
     ): EpubDirectChapter {
-        val canonical = canonicalChapter(chapter)
-            ?: error("Chapter cannot be resolved: index=${chapter.index}, url=${chapter.url}")
-        val resolved = resolveChapter(canonical)
-        val href = canonicalArchivePath(resolved.url)
-        val spineItem = directSpineByHref[href]?.firstOrNull()
-        val manifestItem = pkg.manifest[spineItem?.idRef]
-        val requestedHref = canonicalArchivePath(chapter.url)
-        val requestedFragment = EpubChapterIdentityPolicy.fragment(chapter)
-        // Resolve the logical window before parsing/classifying the document. A
-        // shared XHTML resource can contain hundreds of TOC fragments; feeding
-        // the complete resource to WebView for every fragment is both wasteful
-        // and a common cause of slow opens and unstable pagination.
-        val startFragmentId = EpubDirectChapterStartFragmentPolicy.resolve(
-            requestedUrl = chapter.url,
-            resolvedUrl = resolved.url,
-            requestedHref = requestedHref,
-            resolvedHref = href,
-            requestedFragment = requestedFragment,
-            normalizedStartFragmentId = resolved.startFragmentId
-        )
-        val endFragmentId = resolved.endFragmentId
-        val sourceHtml = preparedDirectChapterHtml(
-            chapter = resolved,
-            href = href,
-            mediaType = manifestItem?.mediaType,
-            startFragmentId = startFragmentId,
-            endFragmentId = endFragmentId
-        )
+        val (resolved, href, spineItem, manifestItem, startFragmentId, sourceHtml) = directChapterSource(chapter)
         val parsedSource = EpubDirectParsedSource(sourceHtml)
         val publisherCss = parsedSource.document()?.let { document ->
             EpubDirectPublisherCss.collectForClassification(
@@ -364,6 +339,52 @@ class EpubCoreFacade private constructor(
         return config.readerTemplate?.let { template ->
             io.legado.app.model.localBook.epubcore.template.EpubPublicationTemplateDocument.prepare(prepared, template)
         } ?: prepared
+    }
+
+    internal fun directSearchText(chapter: BookChapter): String {
+        if (chapter.isVolume) return ""
+        return EpubDirectSearchText.extract(directChapterSource(chapter).html)
+    }
+
+    private data class DirectChapterSource(
+        val chapter: BookChapter,
+        val href: String,
+        val spineItem: EpubSpineItem?,
+        val manifestItem: EpubManifestItem?,
+        val startFragmentId: String?,
+        val html: String
+    )
+
+    private fun directChapterSource(chapter: BookChapter): DirectChapterSource {
+        val canonical = canonicalChapter(chapter)
+            ?: error("Chapter cannot be resolved: index=${chapter.index}, url=${chapter.url}")
+        val resolved = resolveChapter(canonical)
+        val href = canonicalArchivePath(resolved.url)
+        val spineItem = directSpineByHref[href]?.firstOrNull()
+        val manifestItem = pkg.manifest[spineItem?.idRef]
+        val requestedHref = canonicalArchivePath(chapter.url)
+        val requestedFragment = EpubChapterIdentityPolicy.fragment(chapter)
+        // Resolve the logical window before parsing/classifying the document. A
+        // shared XHTML resource can contain hundreds of TOC fragments; feeding
+        // the complete resource to WebView for every fragment is both wasteful
+        // and a common cause of slow opens and unstable pagination.
+        val startFragmentId = EpubDirectChapterStartFragmentPolicy.resolve(
+            requestedUrl = chapter.url,
+            resolvedUrl = resolved.url,
+            requestedHref = requestedHref,
+            resolvedHref = href,
+            requestedFragment = requestedFragment,
+            normalizedStartFragmentId = resolved.startFragmentId
+        )
+        val endFragmentId = resolved.endFragmentId
+        val sourceHtml = preparedDirectChapterHtml(
+            chapter = resolved,
+            href = href,
+            mediaType = manifestItem?.mediaType,
+            startFragmentId = startFragmentId,
+            endFragmentId = endFragmentId
+        )
+        return DirectChapterSource(resolved, href, spineItem, manifestItem, startFragmentId, sourceHtml)
     }
 
     private fun readDirectChapterHtml(chapter: BookChapter, href: String, mediaType: String?): String {

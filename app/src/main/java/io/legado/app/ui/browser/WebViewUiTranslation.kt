@@ -17,7 +17,8 @@ import kotlin.coroutines.resume
 /** Translate rendered text, without changing source HTML, form values, scripts or QR images. */
 internal class WebViewUiTranslation(
     private val webView: WebView,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val isEnabled: () -> Boolean = UiTranslation::isEnabled
 ) {
     private var job: Job? = null
 
@@ -25,7 +26,7 @@ internal class WebViewUiTranslation(
         job?.cancel()
         job = scope.launch {
             evaluate(RESTORE)
-            if (!UiTranslation.isEnabled()) return@launch
+            if (!isEnabled()) return@launch
             while (isActive) {
                 val encoded = evaluate(COLLECT)
                 val payload = (JSONTokener(encoded).nextValue() as? String)?.let(::JSONObject)
@@ -38,7 +39,7 @@ internal class WebViewUiTranslation(
                             .put("raw", item.getString("raw"))
                             .put("display", UiTranslation.translateMessage(item.getString("raw"))))
                     }
-                    if (UiTranslation.isEnabled() && translated.length() > 0) {
+                    if (isEnabled() && translated.length() > 0) {
                         evaluate("""
                             (function() {
                                 var state = window.__legadoViDisplay;

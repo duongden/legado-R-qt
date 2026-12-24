@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_extend_selection_previous">向前一页扩展选区</string>
+    <string name="reader_extend_selection_next">向后一页扩展选区</string>
+    <string name="reader_extend_selection_unavailable">此页没有可选文字。</string>
+    <string name="cache_batch_chapter_missing">%1$s · 目录中缺少第 %2$d 章。</string>
+    <string name="cache_batch_chapter_duplicate">%1$s · 第 %2$d 章的缓存标识与另一章重复。</string>
+    <string name="app_appearance_preview">预览日间和夜间模式</string>
+    <string name="app_appearance_preview_title">河边的早晨</string>
+    <string name="app_appearance_preview_text">最早的几艘船已经离岸。阳光慢慢洒在水面上。</string>
+    <string name="import_batch_more">…另有 %d 项</string>
+    <string name="import_batch_summary">已导入 %1$d 项，失败 %2$d 项。</string>
+    <string name="import_batch_file_failed">无法导入 %s。</string>
+    <string name="import_batch_existing_file">已有名为 %s 的其他文件。</string>
+    <string name="reader_rule_preview_chapters">比较附近章节</string>
+    <string name="reader_rule_preview_no_chapters">附近章节没有可预览的正文。</string>
+    <string name="reader_rule_preview_unchanged">该片段未发生变化。</string>
+    <string name="reader_rule_saved">规则已保存</string>
+    <string name="reader_rule_undo_save">撤销</string>
+    <string name="reader_rule_undo_stale">规则已被再次修改，请编辑当前版本恢复。</string>
+    <string name="reader_comment_total">全部评论：%s</string>
+    <string name="reader_comment_hot">热门评论：%s</string>
+    <string name="tts_http_stream_connection_failed">朗读服务器未返回可播放的音频。</string>
+</resources>

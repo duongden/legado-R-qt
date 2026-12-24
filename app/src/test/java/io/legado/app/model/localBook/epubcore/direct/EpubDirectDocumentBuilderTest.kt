@@ -2,6 +2,8 @@ package io.legado.app.model.localBook.epubcore.direct
 
 import android.text.Layout
 import android.text.TextPaint
+import io.legado.app.lib.theme.appearance.ReaderChapterHeader
+import org.jsoup.Jsoup
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeConfig
 import org.junit.Assert.assertEquals
@@ -15,6 +17,23 @@ class EpubDirectDocumentBuilderTest {
         override fun getColor(): Int = 0xFF000000.toInt()
         override fun getTextSize(): Float = 16f
         override fun getLetterSpacing(): Float = 0f
+    }
+
+    @Test
+    fun `publisher tables keep rows containing thin spaces and joiners`() {
+        val source = "<table style='border-collapse:collapse'><tr><td style='border:1px solid'>" +
+            "A&thinsp;B\u200D</td></tr><tr><td>C</td></tr></table>"
+        val prepared = EpubDirectDocumentBuilder.prepareDocument(
+            sourceHtml = source,
+            chapterHref = "OPS/table.xhtml",
+            css = "",
+            resourceHost = EpubDirectSession.HOST,
+            sourceDocument = EpubDirectParsedSource(source).document()
+        )
+        val table = Jsoup.parse(prepared.html).selectFirst("table")!!
+        assertEquals(2, table.select("tr").size)
+        assertEquals("A\u2009B\u200D", table.select("td").first()!!.wholeText())
+        assertTrue(table.select("td").first()!!.attr("style").contains("border:1px solid"))
     }
 
     @Test
@@ -35,6 +54,38 @@ class EpubDirectDocumentBuilderTest {
         )
 
         assertEquals("Chapter One\nFirst paragraph.\nSecond paragraph.", chapter.plainText)
+    }
+
+    @Test
+    fun `styled headings separate metadata and preserve spoken chapter text`() {
+        for (editorial in listOf(true, false)) {
+            val config = EpubCoreLayoutConfig(
+                pageWidthPx = 400,
+                pageHeightPx = 800,
+                textPaint = testPaint(),
+                selectionColor = 0x14000000,
+                chapterHeader = ReaderChapterHeader("Một & Hai", "Chương", 0xFF615C53.toInt(),
+                    0xFF874733.toInt(), 0xFFD9D0C3.toInt(), editorial = editorial)
+            )
+            val chapter = EpubDirectDocumentBuilder.build(
+                chapterIndex = 0,
+                href = "OPS/chapter.xhtml",
+                title = "Khoảng lặng",
+                sourceHtml = "<html><body><h1 id='chapter'><strong>Chương 12:</strong> Khoảng lặng</h1><p>Nội dung.</p></body></html>",
+                config = config,
+                density = 1f,
+                startFragmentId = "chapter"
+            )
+            val heading = Jsoup.parse(chapter.html).getElementById("chapter")
+            assertTrue(heading?.hasClass("legado-reader-chapter-heading") == true)
+            assertEquals("Một & Hai", heading?.selectFirst(".legado-reader-chapter-meta")?.attr("data-book"))
+            assertEquals("Chương 12", heading?.selectFirst(".legado-reader-chapter-meta")?.attr("data-chapter"))
+            assertEquals("Chương 12:", heading?.selectFirst(".legado-reader-chapter-prefix")?.text())
+            assertEquals("Chương 12: Khoảng lặng\nNội dung.", chapter.plainText)
+            val headingAlignment = if (editorial) "center" else "start"
+            assertTrue(chapter.html.contains("text-align:$headingAlignment!important;text-indent:0"))
+            assertTrue(chapter.html.contains(".legado-reader-chapter-meta::before,.legado-reader-chapter-meta::after{display:block;"))
+        }
     }
 
     @Test

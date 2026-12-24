@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +99,8 @@ import io.legado.app.lib.theme.composeActionShape
 import io.legado.app.lib.theme.composePanelShape
 import io.legado.app.ui.book.read.config.ReaderSheetStyle
 import io.legado.app.ui.widget.compose.BookCoverImage
+import io.legado.app.ui.widget.compose.translatedText
+import io.legado.app.utils.TranslateUtils.Kind.TITLE
 import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.LogUtils
 import io.legado.app.utils.dpToPx
@@ -191,7 +194,7 @@ internal class ReadAloudSystemFloatingWindow(
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.START or Gravity.TOP
-        title = "Legado read aloud controls"
+        title = context.getString(R.string.aloud_config)
     }
 
     private val composeView = ComposeView(context).apply {
@@ -201,7 +204,7 @@ internal class ReadAloudSystemFloatingWindow(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         setContent {
             val revision = themeRevision
-            val palette = remember(revision) { ReaderSheetStyle.resolve(context) }
+            val palette = remember(revision) { ReaderSheetStyle.resolveReadAloud(context) }
             val colors = rememberPlayerColors(palette)
             FloatingWindowContent(
                 mode = mode,
@@ -1032,6 +1035,7 @@ private fun FloatingCover(
             preferThumb = true,
             forcePath = state.coverForcePath,
             allowNameOverlay = state.coverAllowNameOverlay,
+            translatedOverlayTitle = if (state.coverAllowNameOverlay == true) translatedText(state.bookName) else null,
             fillBounds = true
         )
     }
@@ -1120,38 +1124,38 @@ private fun FloatingReaderTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .heightIn(min = 58.dp)
             .padding(start = 14.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(42.dp)
+                .heightIn(min = ReadAloudControlSpacing.minHeight)
                 .clip(actionShape)
                 .clickable(onClick = onChapterPicker)
-                .padding(horizontal = 10.dp),
+                .padding(ReadAloudControlSpacing.compactPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = state.chapterTitle.ifBlank { "当前章节" },
+                text = translatedText(state.chapterTitle, TITLE).ifBlank { stringResource(R.string.listen_current_chapter) },
                 color = colors.primaryText,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Icon(
                 painter = painterResource(R.drawable.ic_expand_more),
-                contentDescription = "切换章节",
+                contentDescription = stringResource(R.string.listen_choose_chapter),
                 tint = colors.secondaryText,
                 modifier = Modifier.size(18.dp)
             )
         }
-        FloatingTopIcon(R.drawable.ic_fullscreen, "返回朗读页", colors, onFullscreen)
-        FloatingTopIcon(R.drawable.ic_expand_less, "缩小", colors, onMinimize)
-        FloatingTopIcon(R.drawable.ic_settings, "设置", colors, onSettings)
+        FloatingTopIcon(R.drawable.ic_fullscreen, stringResource(R.string.listen_back_to_player), colors, onFullscreen)
+        FloatingTopIcon(R.drawable.ic_expand_less, stringResource(R.string.listen_minimize), colors, onMinimize)
+        FloatingTopIcon(R.drawable.ic_settings, stringResource(R.string.setting), colors, onSettings)
     }
 }
 
@@ -1163,7 +1167,7 @@ private fun FloatingTopIcon(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.size(40.dp),
+        modifier = Modifier.size(ReadAloudControlSpacing.minHeight),
         shape = CircleShape,
         color = Color.Transparent,
         onClick = onClick
@@ -1190,7 +1194,7 @@ private fun ColumnScope.FloatingOriginalText(
         listOf(
             ReadAloudPlayerPanel.TextCueUi(
                 index = 1,
-                text = state.paragraphText.ifBlank { "暂无原文" },
+                text = state.paragraphText.ifBlank { stringResource(R.string.listen_no_text) },
                 current = true,
                 key = state.paragraphKey.ifBlank { "current" },
                 sequence = 0,
@@ -1242,7 +1246,7 @@ private fun ColumnScope.FloatingOriginalText(
             itemsIndexed(cues, key = { _, cue -> cue.key }) { index, cue ->
                 val current = index == currentIndex
                 Text(
-                    text = cue.text,
+                    text = readAloudCueDisplayText(cue.text, state.chapterTitle),
                     color = colors.primaryText.copy(alpha = if (current) 1f else 0.52f),
                     fontSize = fontSize.sp,
                     lineHeight = (fontSize * 1.55f).sp,
@@ -1272,7 +1276,7 @@ private fun ColumnScope.FloatingChapterPicker(
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
-            text = "切换章节",
+            text = stringResource(R.string.listen_choose_chapter),
             color = colors.secondaryText,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -1284,44 +1288,23 @@ private fun ColumnScope.FloatingChapterPicker(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(state.chapterPreview, key = { it.key }) { chapter ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
+                ChapterPreviewRow(
+                    chapter = chapter,
+                    colors = colors,
                     shape = actionShape,
-                    color = if (chapter.current) colors.accent else colors.panel,
-                    onClick = { if (!chapter.volume) onChapterSelect(chapter.index) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = chapter.indexText,
-                            color = if (chapter.current) colors.accentText else colors.subtleText,
-                            fontSize = 11.sp,
-                            modifier = Modifier.width(58.dp)
-                        )
-                        Text(
-                            text = chapter.title,
-                            color = if (chapter.current) colors.accentText else colors.primaryText,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                    onClick = { onChapterSelect(chapter.index) }
+                )
             }
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp),
+                .padding(top = 10.dp)
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FloatingChapterStepButton(
-                text = "上一章",
+                text = stringResource(R.string.previous_chapter),
                 colors = colors,
                 enabled = state.chapterIndex > 0,
                 modifier = Modifier.weight(1f),
@@ -1329,7 +1312,7 @@ private fun ColumnScope.FloatingChapterPicker(
                 onClick = { onChapterSelect(state.chapterIndex - 1) }
             )
             FloatingChapterStepButton(
-                text = "下一章",
+                text = stringResource(R.string.next_chapter),
                 colors = colors,
                 enabled = state.chapterIndex + 1 < state.chapterCount,
                 modifier = Modifier.weight(1f),
@@ -1350,18 +1333,24 @@ private fun FloatingChapterStepButton(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.height(42.dp),
+        modifier = modifier.fillMaxHeight().heightIn(min = ReadAloudControlSpacing.minHeight),
         shape = shape,
         color = colors.panel,
         onClick = onClick,
         enabled = enabled
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(ReadAloudControlSpacing.padding)
+        ) {
             Text(
                 text = text,
                 color = colors.primaryText.copy(alpha = if (enabled) 1f else 0.38f),
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1389,7 +1378,7 @@ private fun ColumnScope.FloatingReaderSettings(
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         FloatingSettingSlider(
-            title = "原文字体大小",
+            title = stringResource(R.string.listen_floating_text_size),
             valueText = "${fontSize}sp",
             value = fontSize.toFloat(),
             range = 14f..34f,
@@ -1398,7 +1387,7 @@ private fun ColumnScope.FloatingReaderSettings(
             onValueChangeFinished = onFontSizeChangeFinished
         )
         FloatingSettingSlider(
-            title = "窗口背景透明度",
+            title = stringResource(R.string.listen_floating_transparency),
             valueText = "${100 - backgroundAlpha}%",
             value = (100 - backgroundAlpha).toFloat(),
             range = 0f..100f,
@@ -1407,7 +1396,7 @@ private fun ColumnScope.FloatingReaderSettings(
             onValueChangeFinished = onBackgroundAlphaChangeFinished
         )
         FloatingSettingSlider(
-            title = "窗口高度",
+            title = stringResource(R.string.listen_floating_height),
             valueText = "$heightPercent%",
             value = heightPercent.toFloat(),
             range = 15f..90f,
@@ -1416,7 +1405,7 @@ private fun ColumnScope.FloatingReaderSettings(
             onValueChangeFinished = onHeightPercentChangeFinished
         )
         Text(
-            text = "透明度过高时，原文在复杂背景上可能不易阅读。",
+            text = stringResource(R.string.listen_floating_transparency_note),
             color = colors.subtleText,
             fontSize = 12.sp,
             lineHeight = 18.sp

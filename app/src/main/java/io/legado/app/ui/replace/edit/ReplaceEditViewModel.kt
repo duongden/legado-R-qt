@@ -56,15 +56,20 @@ class ReplaceEditViewModel(application: Application) : BaseViewModel(application
         }
     }
 
-    fun save(replaceRule: ReplaceRule, success: () -> Unit) {
+    internal fun save(replaceRule: ReplaceRule, success: (ReplaceRuleChange) -> Unit) {
         execute {
             replaceRule.checkValid()
-            if (replaceRule.order == Int.MIN_VALUE) {
-                replaceRule.order = appDb.replaceRuleDao.maxOrder + 1
-            }
-            appDb.replaceRuleDao.insert(replaceRule)
+            appDb.runInTransaction(java.util.concurrent.Callable {
+                val dao = appDb.replaceRuleDao
+                val previous = dao.findById(replaceRule.id)
+                if (replaceRule.order == Int.MIN_VALUE) {
+                    replaceRule.order = dao.maxOrder + 1
+                }
+                dao.insert(replaceRule)
+                ReplaceRuleChange(previous, replaceRule.copy())
+            })
         }.onSuccess {
-            success()
+            success(it)
         }.onError {
             context.toastOnUi("save error, ${it.localizedMessage}")
         }

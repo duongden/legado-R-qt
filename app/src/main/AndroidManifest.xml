@@ -154,6 +154,7 @@
         <activity
             android:name=".ui.book.read.ReadBookActivity"
             android:configChanges="locale|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -438,8 +439,8 @@
         <!-- 正文搜索 -->
         <activity
             android:name=".ui.book.searchContent.SearchContentActivity"
-            android:launchMode="singleTop"
-            android:screenOrientation="behind" />
+            android:theme="@style/AppTheme.ReaderSearch"
+            android:windowSoftInputMode="adjustResize" />
         <!-- RSS条目 -->
         <activity
             android:name=".ui.rss.article.RssSortActivity"

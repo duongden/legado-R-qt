@@ -3,8 +3,10 @@ package io.legado.app.ui.book.searchContent
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
+import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.viewModels
 import androidx.appcompat.widget.SearchView
@@ -21,8 +23,11 @@ import io.legado.app.databinding.ActivitySearchContentBinding
 import io.legado.app.help.IntentData
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.config.ThemeConfig
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.dialogs.selector
+import io.legado.app.model.ReadBook
+import io.legado.app.model.localBook.epubcore.facade.EpubCoreProvider
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.putPrefString
 import io.legado.app.ui.widget.recycler.UpLinearLayoutManager
@@ -43,7 +48,7 @@ import kotlinx.coroutines.withContext
 
 
 class SearchContentActivity :
-    VMBaseActivity<ActivitySearchContentBinding, SearchContentViewModel>(),
+    VMBaseActivity<ActivitySearchContentBinding, SearchContentViewModel>(fullScreen = false, imageBg = false),
     SearchContentAdapter.Callback {
 
     override val binding by viewBinding(ActivitySearchContentBinding::inflate)
@@ -58,8 +63,22 @@ class SearchContentActivity :
     private var searchJob: Job? = null
     private var searchGeneration = 0L
     private var initJob: Job? = null
+    private val directEpub by lazy { intent.getBooleanExtra("directEpub", false) }
+
+    override fun initTheme() {
+        // Retain the floating window attributes from the manifest theme.
+    }
+
+    override fun upBackgroundImage() {
+        binding.root.setBackgroundColor(ThemeConfig.getFallbackBackgroundColor(this))
+    }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
+        window.setGravity(Gravity.BOTTOM)
+        val metrics = resources.displayMetrics
+        val availableHeight = resources.configuration.screenHeightDp * metrics.density
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (availableHeight * 0.78f).toInt())
+        setFinishOnTouchOutside(true)
         searchOptions = ContentSearchOptions(
             ContentSearchScope.entries.firstOrNull { it.name == getPrefString("contentSearchScope") }
                 ?: ContentSearchScope.ALL,
@@ -71,14 +90,15 @@ class SearchContentActivity :
         binding.tvCurrentSearchInfo.setTextColor(primaryTextColor)
         binding.ivSearchContentTop.setColorFilter(primaryTextColor)
         binding.ivSearchContentBottom.setColorFilter(primaryTextColor)
-        val searchResultList = IntentData.get<List<SearchResult>>("searchResultList")
+        val searchResultList = IntentData.get<List<SearchResult>>(intent.getStringExtra("previousResults"))
         val position = intent.getIntExtra("searchResultIndex", 0)
         val noSearchResult = searchResultList == null
         initSearchView(noSearchResult)
         initRecyclerView()
         initView()
         val bookUrl = intent.getStringExtra("bookUrl") ?: return
-        viewModel.initBook(bookUrl) {
+        val directBook = ReadBook.book?.takeIf { directEpub && it.bookUrl == bookUrl }?.copy()
+        viewModel.initBook(bookUrl, directBook) {
             initSearchResultList(searchResultList, position)
             initBook(noSearchResult)
         }
@@ -86,6 +106,7 @@ class SearchContentActivity :
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.content_search, menu)
+        menu.findItem(R.id.menu_enable_replace)?.isVisible = !directEpub
         menu.add(0, MENU_SCOPE, 2, R.string.search_scope_title)
         menu.add(0, MENU_DIRECTION, 3, R.string.search_direction_title)
         return super.onCompatCreateOptionsMenu(menu)
@@ -183,8 +204,8 @@ class SearchContentActivity :
         binding.tvCurrentSearchInfo.text =
             this.getString(R.string.search_content_size) + ": ${viewModel.searchResultCounts}"
         viewModel.book?.let {
-            initCacheFileNames(it)
-            durChapterIndex = it.durChapterIndex
+            if (!it.isLocal) initCacheFileNames(it)
+            durChapterIndex = intent.getIntExtra("chapterIndex", it.durChapterIndex)
             intent.getStringExtra("searchWord")?.let { searchWord ->
                 searchView.setQuery(searchWord, submit)
             }
@@ -231,12 +252,17 @@ class SearchContentActivity :
             try {
                 initJob?.join()
                 val book = viewModel.book ?: return@launch
-                options.chapters(appDb.bookChapterDao.getChapterList(viewModel.bookUrl), currentChapter)
-                    .forEach { chapter ->
+                suspend fun searchChapters(chapters: List<BookChapter>, text: ((BookChapter) -> String)? = null) {
+                    options.chapters(chapters, currentChapter).forEach { chapter ->
                         ensureActive()
-                        if (!isLocalBook && BookHelp.getChapterCacheFileNames(book, chapter)
+                        if (!book.isLocal && BookHelp.getChapterCacheFileNames(book, chapter)
                                 .none(viewModel.cacheChapterNames::contains)) return@forEach
-                        val found = viewModel.searchChapter(query, chapter, useReplace, useRegex).let {
+                        val matches = if (text == null) {
+                            viewModel.searchChapter(query, chapter, useReplace, useRegex)
+                        } else {
+                            viewModel.findMatches(query, chapter, text(chapter), useRegex, direct = true)
+                        }
+                        val found = matches.let {
                             if (options.direction == ContentSearchDirection.BACKWARD) it.reversed() else it
                         }
                         withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -249,9 +275,18 @@ class SearchContentActivity :
                             adapter.addItems(found)
                         }
                     }
+                }
+                if (directEpub) {
+                    val chapters = EpubCoreProvider.getChapterList(book)
+                    EpubCoreProvider.withDirectSearchText(book) { text -> searchChapters(chapters, text) }
+                } else {
+                    searchChapters(appDb.bookChapterDao.getChapterList(viewModel.bookUrl))
+                }
                 withContext(kotlinx.coroutines.Dispatchers.Main) {
                     if (generation == searchGeneration && viewModel.searchResultCounts == 0) {
-                        adapter.addItem(SearchResult(resultText = getString(R.string.search_content_empty)))
+                        val message = if (isLocalBook) R.string.search_content_empty
+                        else R.string.search_content_empty_cached
+                        adapter.addItem(SearchResult(resultText = getString(message)))
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

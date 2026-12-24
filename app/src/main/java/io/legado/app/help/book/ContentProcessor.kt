@@ -149,7 +149,7 @@ class ContentProcessor private constructor(
         val replaceBook by lazy { book.toReplaceBook() }
         val prepared = directProcessor.prepare(
             source = TextReaderReplacementProcessor.Source(
-                book.bookUrl, chapter.url, chapter.index, chapter.title, source
+                book.bookUrl, chapter.url, chapter.index, chapter.presentationTitle(book.toReplaceBook()), source
             ),
             rules = snapshot.direct,
             enabled = enabled,
@@ -230,7 +230,9 @@ class ContentProcessor private constructor(
             //去除重复标题
             val removeSameTitleMarked = BookHelp.getChapterCacheFileNames(book, chapter, "nr")
                 .any(removeSameTitleCache::contains)
-            if (!removeSameTitleMarked) try {
+            // Native EPUB renders the publisher's heading from the body. It does
+            // not insert the TOC label as a replacement when laying out a chapter.
+            if (!removeSameTitleMarked && (!book.isEpub || includeTitle)) try {
                 val name = Pattern.quote(book.name)
                 var title = chapter.title.escapeRegex().replace(spaceRegex, "\\\\s*")
                 var matcher = Pattern.compile("^(\\s|\\p{P}|${name})*${title}(\\s)*")

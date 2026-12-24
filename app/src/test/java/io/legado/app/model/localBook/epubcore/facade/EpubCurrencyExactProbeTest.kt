@@ -11,7 +11,7 @@ import org.junit.Test
 class EpubCurrencyExactProbeTest {
     @Test
     fun dumpCurrencyChapters() {
-        val file = File(System.getenv("LEGADO_TEST_EPUB") ?: "test-fixtures/sample.epub")
+        val file = File("C:/Users/Admin/Pictures/货币战争全集.epub")
         assumeTrue(file.isFile)
         val cache = File("build/tmp/epub-currency-performance-exact").apply { mkdirs() }
         EpubCoreFacade.open(

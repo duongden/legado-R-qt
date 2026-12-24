@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import androidx.core.graphics.ColorUtils
@@ -27,6 +28,8 @@ import io.legado.app.utils.getPrefInt
 import io.legado.app.utils.getPrefString
 import splitties.init.appCtx
 import java.io.File
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.appearance.SoftReliefDrawable
 
 object UiCorner {
 
@@ -34,7 +37,8 @@ object UiCorner {
     private var panelBitmap: Bitmap? = null
 
     fun scale(): Float {
-        return AppConfig.uiCornerScale.coerceIn(0f, 3f)
+        return AppAppearance.cornerScale(AppAppearance.current(appCtx))
+            ?: AppConfig.uiCornerScale.coerceIn(0f, 3f)
     }
 
     fun panelRadius(context: Context): Float {
@@ -68,7 +72,7 @@ object UiCorner {
     fun effectMode(): String = "solid"
 
     fun layoutAlpha(): Float {
-        return AppConfig.uiLayoutAlpha.coerceIn(0, 100) / 100f
+        return if (AppAppearance.isEnabled(appCtx)) 1f else AppConfig.uiLayoutAlpha.coerceIn(0, 100) / 100f
     }
 
     fun surfaceColor(color: Int, pressed: Boolean = false): Int {
@@ -99,6 +103,9 @@ object UiCorner {
     }
 
     fun panelRounded(context: Context, color: Int, radius: Float): Drawable {
+        if (AppAppearance.isNeumorphism(context)) {
+            return SoftReliefDrawable(color, radius, 5f.dpToPx())
+        }
         val border = panelBorderColor(context)
         val base = if (border != null) {
             roundedStroke(color, radius, 1.dpToPx(), border)
@@ -139,6 +146,9 @@ object UiCorner {
         color: Int,
         radius: Float
     ): Drawable {
+        if (AppAppearance.isNeumorphism(context)) {
+            return SoftReliefDrawable(color, radius, 6f.dpToPx(), recessed = true)
+        }
         return PanelInsetStrokeDrawable(
             color = surfaceColor(color),
             radius = radius,
@@ -152,6 +162,7 @@ object UiCorner {
         radius: Float,
         alphaMultiplier: Float = 1f
     ): Drawable? {
+        if (AppAppearance.isEnabled(context)) return null
         val path = context.getPrefString(
             if (AppConfig.isNightTheme) PreferKey.panelBgImageN else PreferKey.panelBgImage
         )
@@ -168,6 +179,7 @@ object UiCorner {
     }
 
     fun warmPanelBitmap(context: Context = appCtx) {
+        if (AppAppearance.isEnabled(context)) return
         val path = context.getPrefString(
             if (AppConfig.isNightTheme) PreferKey.panelBgImageN else PreferKey.panelBgImage
         )
@@ -195,8 +207,25 @@ object UiCorner {
         }
     }
 
-    fun actionSelector(defaultColor: Int, pressedColor: Int, radius: Float): StateListDrawable {
+    fun actionSelector(
+        defaultColor: Int,
+        pressedColor: Int,
+        radius: Float,
+        keepRaisedGutter: Boolean = false
+    ): StateListDrawable {
         return StateListDrawable().apply {
+            if (AppAppearance.isNeumorphism(appCtx)) {
+                val depth = 5f.dpToPx()
+                val gutter = (depth * AppAppearance.reliefStyle.gutter).toInt()
+                fun recessed(): Drawable {
+                    val face = SoftReliefDrawable(pressedColor, radius, depth, recessed = true)
+                    return if (keepRaisedGutter) InsetDrawable(face, gutter) else face
+                }
+                addState(intArrayOf(android.R.attr.state_pressed), recessed())
+                addState(intArrayOf(android.R.attr.state_selected), recessed())
+                addState(intArrayOf(), SoftReliefDrawable(defaultColor, radius, depth))
+                return@apply
+            }
             addState(intArrayOf(android.R.attr.state_pressed), roundedColor(pressedColor, radius, true, false))
             addState(intArrayOf(android.R.attr.state_selected), roundedColor(pressedColor, radius, true, false))
             addState(intArrayOf(), opaqueRounded(defaultColor, radius))
@@ -250,6 +279,7 @@ object UiCorner {
     }
 
     fun panelBorderColor(context: Context): Int? {
+        if (AppAppearance.isEnabled(context)) return AppAppearance.palette(context).rule
         val key = if (AppConfig.isNightTheme) PreferKey.panelBorderColorN else PreferKey.panelBorderColor
         val value = context.getPrefString(key)?.takeIf { it.isNotBlank() } ?: return null
         return runCatching { applyPanelBorderAlpha(context, value.toColorInt()) }.getOrNull()

@@ -1,6 +1,9 @@
 package io.legado.app.ui.book.read.config
 
+import android.content.Context
 import io.legado.app.ui.widget.compose.fixedUiText
+import io.legado.app.ui.widget.compose.translatedUiText
+import io.legado.app.ui.book.read.ReadAloudControlSpacing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.readaloud.speech.SpeechEmotion
 import io.legado.app.help.readaloud.speech.SpeechRoute
@@ -119,18 +123,19 @@ fun SpeechVoiceRoutePickerDialog(
     }
 }
 
+@Composable
 fun speechRouteSummary(
     route: SpeechRoute,
     groups: List<SpeechVoiceEngineGroup>,
     defaultText: String = "使用默认朗读引擎"
 ): String {
-    if (!route.isConfigured) return defaultText
+    if (!route.isConfigured) return translatedUiText(defaultText)
     val group = groups.firstOrNull {
         it.engineType == route.engineType && it.engineValue == route.engineValue
     }
-    if (route.engineType == SpeechRoute.ENGINE_HTTP && group == null) return defaultText
+    if (route.engineType == SpeechRoute.ENGINE_HTTP && group == null) return translatedUiText(defaultText)
     if (route.toneID.isNotBlank() && group?.options?.none { it.toneID == route.toneID } == true) {
-        return defaultText
+        return translatedUiText(defaultText)
     }
     val engineName = group?.title
     val parts = buildList {
@@ -142,7 +147,7 @@ fun speechRouteSummary(
         route.speakerName.takeIf { it.isNotBlank() }?.let(::add)
         route.emotionName.takeIf { it.isNotBlank() }?.let(::add)
     }
-    return parts.distinct().joinToString(" · ")
+    return parts.distinct().map { translatedUiText(it) }.joinToString(" · ")
 }
 
 fun routeMatchesGroup(route: SpeechRoute, group: SpeechVoiceEngineGroup): Boolean {
@@ -154,6 +159,21 @@ private fun routeMatchesOption(route: SpeechRoute, option: SpeechVoiceOption): B
             route.engineValue == option.engineValue &&
             route.toneID == option.toneID &&
             route.speakerName == option.speakerName
+}
+
+internal fun SpeechVoiceEngineGroup.displayTitle(context: Context): String =
+    if (key == "system:") context.getString(R.string.listen_system_default) else title
+
+internal fun SpeechVoiceEngineGroup.displaySubtitle(context: Context): String {
+    if (engineType == SpeechRoute.ENGINE_SYSTEM) {
+        return if (key == "system:") "" else context.getString(R.string.system_tts)
+    }
+    return buildList {
+        val speakers = options.count { it.explicitSpeaker }
+        if (speakers > 0) add(context.getString(R.string.listen_voice_count, speakers))
+        if (emotions.isNotEmpty()) add(context.getString(R.string.listen_emotion_count, emotions.size))
+        if (warning.isNotBlank()) add(context.getString(R.string.listen_bad_voice_json))
+    }.joinToString(" · ").ifBlank { context.getString(R.string.listen_generic_engine) }
 }
 
 @Composable
@@ -184,8 +204,8 @@ private fun EnginePickerList(
         items(groups, key = { it.key }) { group ->
             val selected = routeMatchesGroup(currentRoute, group)
             PickerRow(
-                title = group.title,
-                subtitle = group.subtitle,
+                title = translatedUiText(group.displayTitle(LocalContext.current)),
+                subtitle = group.displaySubtitle(LocalContext.current),
                 selected = selected,
                 colors = colors,
                 trailing = "发言人",
@@ -236,7 +256,7 @@ private fun SpeakerPickerList(
         )
         if (group.warning.isNotBlank()) {
             Text(
-                text = group.warning,
+                text = LocalContext.current.getString(R.string.listen_bad_voice_json),
                 color = colors.danger,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(bottom = 8.dp)
@@ -274,11 +294,11 @@ private fun SpeakerPickerList(
         ) {
             items(filteredOptions, key = { it.key }) { option ->
                 PickerRow(
-                    title = option.speakerName,
-                    subtitle = listOf(option.groupName, option.toneID)
+                    title = translatedUiText(if (group.key == "system:") group.displayTitle(LocalContext.current) else option.speakerName),
+                    subtitle = listOf(translatedUiText(option.groupName), option.toneID)
                         .filter { it.isNotBlank() }
                         .joinToString(" · ")
-                        .ifBlank { group.title },
+                        .ifBlank { translatedUiText(group.displayTitle(LocalContext.current)) },
                     selected = routeMatchesOption(currentRoute, option),
                     colors = colors,
                     trailing = if (option.explicitSpeaker) "选择" else "默认",
@@ -326,13 +346,14 @@ private fun PickerRow(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = ReadAloudControlSpacing.minHeight),
         color = if (selected) colors.accent.copy(alpha = 0.14f) else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp),
+            modifier = Modifier.padding(ReadAloudControlSpacing.padding),
+            horizontalArrangement = Arrangement.spacedBy(ReadAloudControlSpacing.side),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -341,7 +362,7 @@ private fun PickerRow(
                     color = colors.text,
                     fontSize = 14.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (subtitle.isNotBlank()) {
@@ -349,9 +370,9 @@ private fun PickerRow(
                         text = subtitle,
                         color = colors.subText,
                         fontSize = 11.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp)
+                        modifier = Modifier.padding(top = ReadAloudControlSpacing.labelGap)
                     )
                 }
             }
@@ -359,7 +380,10 @@ private fun PickerRow(
                 text = fixedUiText(if (selected) "当前" else trailing),
                 color = if (selected) colors.accent else colors.subText,
                 fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.widthIn(max = 88.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -374,16 +398,18 @@ private fun EmotionChip(
 ) {
     Surface(
         onClick = onClick,
+        modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight),
         color = if (selected) colors.accent.copy(alpha = 0.14f) else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
-        Text(
-            text = fixedUiText(text),
-            color = if (selected) colors.accent else colors.text,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Box(Modifier.padding(ReadAloudControlSpacing.padding), contentAlignment = Alignment.Center) {
+            Text(
+                text = fixedUiText(text),
+                color = if (selected) colors.accent else colors.text,
+                fontSize = 12.sp
+            )
+        }
     }
 }
 
@@ -401,12 +427,13 @@ private data class SpeechVoicePickerColors(
 private fun rememberSpeechVoicePickerColors(): SpeechVoicePickerColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
+    val appearance = ReaderSheetStyle.appearancePalette(context)
     return SpeechVoicePickerColors(
-        page = Color(if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
-        card = Color(if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
+        page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
+        card = Color(appearance?.paper ?: if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
         text = Color(context.primaryTextColor),
         subText = Color(context.secondaryTextColor),
-        stroke = Color(if (night) 0x26ffffff else 0x18000000),
+        stroke = Color(appearance?.rule ?: if (night) 0x26ffffff else 0x18000000),
         accent = Color(context.accentColor),
         danger = Color(0xffff5555.toInt())
     )

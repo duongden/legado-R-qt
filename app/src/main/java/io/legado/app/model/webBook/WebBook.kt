@@ -400,6 +400,9 @@ object WebBook {
             Debug.log(bookSource.bookSourceUrl, "⇒一级目录正文不解析规则")
             return bookChapter.tag ?: ""
         }
+        val dynamicCacheKey = if (needSave && !discoveryPreview && bookChapter.hasDynamicContentUrl()) {
+            bookChapter.contentCacheFileName(book = book)
+        } else null
         return if (bookChapter.url == book.bookUrl && !book.tocHtml.isNullOrEmpty()) {
             BookContent.analyzeContent(
                 bookSource = bookSource,
@@ -410,7 +413,8 @@ object WebBook {
                 body = book.tocHtml,
                 nextChapterUrl = nextChapterUrl,
                 needSave = needSave && !discoveryPreview,
-                discoveryPreview = discoveryPreview
+                discoveryPreview = discoveryPreview,
+                dynamicCacheKey = dynamicCacheKey
             )
         } else {
             val analyzeUrl = AnalyzeUrl(
@@ -459,7 +463,8 @@ object WebBook {
                 body = res.body,
                 nextChapterUrl = nextChapterUrl,
                 needSave = needSave && !discoveryPreview,
-                discoveryPreview = discoveryPreview
+                discoveryPreview = discoveryPreview,
+                dynamicCacheKey = dynamicCacheKey
             )
         }
     }

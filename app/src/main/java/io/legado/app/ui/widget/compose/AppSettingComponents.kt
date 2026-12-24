@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.appearance.SoftReliefDrawable
+import splitties.init.appCtx
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.backgroundColor
@@ -127,8 +130,9 @@ fun rememberAppSettingPalette(): AppSettingPalette {
     val themeUiPalette = rememberThemeUiPalette()
     val rowBaseColor = themeUiPalette.cardColor
     // 文字/强调前景色按实际背景明暗推导，避免随 night 标志产生深底深字/浅底白字
-    val customUiText = AppConfig.uiFontColor.toThemeTextColorOrNull()
-    val customTitleText = AppConfig.titleFontColor.toThemeTextColorOrNull()
+    val useAppPalette = AppAppearance.isEnabled(context)
+    val customUiText = if (useAppPalette) null else AppConfig.uiFontColor.toThemeTextColorOrNull()
+    val customTitleText = if (useAppPalette) null else AppConfig.titleFontColor.toThemeTextColorOrNull()
     val secondaryText = if (customUiText != null) {
         Color(customUiText).copy(alpha = 0.72f)
     } else {
@@ -649,12 +653,25 @@ fun AppSettingSectionTitle(
     )
 }
 
+internal fun Modifier.appSettingGroup(
+    colors: AppSettingPalette,
+    panelImage: Drawable?,
+    radiusPx: Float
+): Modifier = if (AppAppearance.isNeumorphism(appCtx)) {
+    padding(horizontal = 8.dp, vertical = 4.dp)
+} else {
+    appSettingPanelBackground(colors.row, panelImage, colors.border, radiusPx)
+}
+
 fun Modifier.appSettingPanelBackground(
     normalColor: Int,
     panelImage: Drawable?,
     borderColor: Int?,
     radiusPx: Float
 ): Modifier {
+    if (AppAppearance.isNeumorphism(appCtx)) {
+        return softReliefBackground(normalColor, radiusPx)
+    }
     return drawWithCache {
         val path = Path()
         val strokeWidth = 1f
@@ -683,6 +700,24 @@ fun Modifier.appSettingPanelBackground(
                 strokePaint?.let { nativeCanvas.drawPath(path, it) }
             }
         }
+    }
+}
+
+internal fun Modifier.softReliefBackground(
+    color: Int,
+    radiusPx: Float,
+    recessed: Boolean = false,
+    keepRaisedGutter: Boolean = false
+): Modifier = drawWithCache {
+    val relief = SoftReliefDrawable(color, radiusPx, 6.dp.toPx(), recessed)
+    val gutter = if (recessed && keepRaisedGutter) {
+        (6.dp.toPx() * AppAppearance.reliefStyle.gutter)
+            .coerceAtMost(minOf(size.width, size.height) / 4f)
+            .toInt()
+    } else 0
+    relief.setBounds(gutter, gutter, size.width.toInt() - gutter, size.height.toInt() - gutter)
+    onDrawBehind {
+        drawIntoCanvas { relief.draw(it.nativeCanvas) }
     }
 }
 

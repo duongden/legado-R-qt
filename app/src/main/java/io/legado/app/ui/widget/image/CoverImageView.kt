@@ -508,9 +508,9 @@ class CoverImageView @JvmOverloads constructor(
                     }
                 })
             }
+            if (useThumb) builder = builder.override(240, 320)
             builder
                 .priority(Priority.HIGH)
-                .override(if (useThumb) 240 else Target.SIZE_ORIGINAL, if (useThumb) 320 else Target.SIZE_ORIGINAL)
                 .centerCrop()
                 .addListener(object : RequestListener<Drawable> {
                     override fun onLoadFailed(

@@ -1,18 +1,15 @@
 package io.legado.app.lib.cloud
 
 import android.net.Uri
-import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.webdav.Authorization
 import io.legado.app.lib.webdav.WebDav
-import io.legado.app.lib.webdav.WebDavException
 import io.legado.app.model.remote.RemoteBookWebDav
 import io.legado.app.utils.getPrefString
-import io.legado.app.utils.removePref
-import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import splitties.init.appCtx
@@ -73,22 +70,26 @@ class WebDavCloudStorageBackend : CloudStorageBackend {
 
     override suspend fun check() {
         val webDav = ensureConfigured(prepareRoot = false, checkAuth = false)
-        checkAuthorization(webDav.config.rootUrl, webDav.authorization)
-    }
-
-    private suspend fun checkAuthorization(rootUrl: String, auth: Authorization) {
-        if (!WebDav(rootUrl, auth).check()) {
-            configuredWebDav = null
-            defaultBookWebDav = null
-            appCtx.removePref(PreferKey.webDavPassword)
-            appCtx.toastOnUi(R.string.webdav_application_authorization_error)
-            throw WebDavException(appCtx.getString(R.string.webdav_application_authorization_error))
+        try {
+            WebDav(webDav.config.rootUrl, webDav.authorization)
+                .verifyBackupDirectory(createIfMissing = true)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            configMutex.withLock {
+                if (configuredWebDav?.config == webDav.config) {
+                    configuredWebDav = null
+                    defaultBookWebDav = null
+                }
+            }
+            throw error
         }
     }
 
     private suspend fun makeRootDirs(rootUrl: String, auth: Authorization) {
         val elapsed = measureTimeMillis {
-            listOf("", "bookProgress/", "books/", "background/", "themes/", "navigationBars/", "topBars/", "coverCollections/", "bubbles/")
+            WebDav(rootUrl, auth).verifyBackupDirectory(createIfMissing = true)
+            listOf("bookProgress/", "books/", "background/", "themes/", "navigationBars/", "topBars/", "coverCollections/", "bubbles/")
                 .forEach { WebDav(rootUrl + it, auth).makeAsDir() }
         }
         AppLog.put("WebDAV目录初始化完成: ${elapsed}ms")
@@ -194,8 +195,8 @@ class WebDavCloudStorageBackend : CloudStorageBackend {
                 if (!prepareRoot || configured.rootReady) return@withLock configured
             }
             val auth = Authorization(lockedConfig.account, lockedConfig.password)
-            if (checkAuth && configuredWebDav?.config != lockedConfig) {
-                checkAuthorization(lockedConfig.rootUrl, auth)
+            if (checkAuth && !prepareRoot && configuredWebDav?.config != lockedConfig) {
+                WebDav(lockedConfig.rootUrl, auth).verifyBackupDirectory()
             }
             val base = ConfiguredWebDav(
                 config = lockedConfig,

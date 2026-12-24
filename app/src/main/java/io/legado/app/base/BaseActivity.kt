@@ -115,6 +115,7 @@ abstract class BaseActivity<VB : ViewBinding>(
                 if (isNightTheme == AppConfig.isNightTheme) {
                     lastNightMode = isNightTheme
                     lastThemeValuesChanged = ThemeStore.valuesChanged(this)
+                    setupSystemBar()
                     applyRootBackgroundPolicy()
                     upBackgroundImage()
                 }

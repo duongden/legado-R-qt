@@ -648,7 +648,7 @@
     <string name="log">Nhật ký</string>
     <string name="chinese_converter">Chuyển đổi Giản thể</string>
     <string name="change_icon_error">Biểu tượng là biểu tượng vector, không được hỗ trợ trước Android 8.0</string>
-    <string name="aloud_config">Cài đặt đọc</string>
+    <string name="aloud_config">Cài đặt đọc thành tiếng</string>
     <string name="main_activity">Trang bắt đầu</string>
     <string name="selectText">Nhấn giữ để chọn văn bản</string>
     <string name="header">Đầu trang</string>
@@ -843,7 +843,7 @@
     <string name="crash_log">Nhật ký sự cố</string>
     <string name="use_zh_layout">Sử dụng ngắt dòng tiếng Trung tùy chỉnh</string>
     <string name="image_style">Kiểu hình ảnh</string>
-    <string name="system_tts">TTS hệ thống</string>
+    <string name="system_tts">Giọng hệ thống</string>
     <string name="export_type">Định dạng tệp xuất</string>
     <string name="checkAuthor">Kiểm tra theo tác giả</string>
     <string name="url_already">URL này đã được đăng ký</string>
@@ -1550,6 +1550,9 @@
     <string name="bubble_force_software_summary">Nhận diện lối vào bình luận đoạn văn dạng ảnh và hiển thị bằng kiểu bong bóng hiện tại</string>
     <string name="only_update_read">Chỉ cập nhật sách đã đọc hết</string>
     <string name="ps_only_update_read">Khi tự động làm mới, chỉ cập nhật sách đã đọc hết</string>
+    <string name="block_background_source_navigation">Chặn cửa sổ bật lên từ nguồn sách chạy nền</string>
+    <string name="block_background_source_navigation_summary">Khi làm mới tủ sách hoặc tải trước chương, nguồn sách không mở trình duyệt hay hộp thoại xác minh</string>
+    <string name="background_source_navigation_blocked">Nguồn sách này cần xác minh. Hãy mở sách để tiếp tục.</string>
     <string name="more">Thêm</string>
     <string name="manage_bar_immersion_summary">Hòa thanh trên của các trang quản lý nguồn sách, đăng ký, dấu trang vào nền thay vì dùng màu nhấn</string>
     <string name="navigation_bar_manage">Quản lý thanh dưới</string>
@@ -1717,4 +1720,9 @@
     <string name="discovery_page_layout_grid">Lưới ba cột</string>
     <string name="source_option_selection">Chọn tùy chọn</string>
     <string name="source_option_numbers">Nhập số thứ tự</string>
+    <string name="bookshelf_search_current_group">Tìm trong nhóm này</string>
+    <string name="search_content_result_and_chapter">%1$d kết quả · Chương hiện tại: %2$s</string>
+    <string name="search_content_empty_cached">Không tìm thấy trong các chương đã tải. Tải thêm chương để tìm trong các chương đó.</string>
+    <string name="bookshelf_group_search_empty">Không tìm thấy sách phù hợp</string>
+    <string name="tts_engine_unresponsive">Bộ máy đọc thành tiếng không phản hồi. Nhấn Phát để thử lại.</string>
 </resources>

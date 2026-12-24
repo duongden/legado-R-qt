@@ -12,8 +12,12 @@ import io.legado.app.base.adapter.RecyclerAdapter
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.databinding.ItemSearchWaterfallBinding
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
+import io.legado.app.lib.theme.applyUiTitleTypeface
+import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.lib.theme.titleTextColor
 import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.uiTypeface
 import io.legado.app.ui.widget.WaterfallCardMetrics
@@ -46,7 +50,12 @@ class ExploreShowWaterfallAdapter(
                 height = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             root.minimumHeight = metrics.cardHeight
-            tvName.textSize = 16f
+            tvName.textSize = 15f
+            if (AppAppearance.isEditorial(context)) {
+                tvName.applyUiTitleTypeface(context)
+                tvName.setTextColor(context.titleTextColor)
+                listOf(tvAuthor, tvLasted, tvIntroduce).forEach { it.setTextColor(context.secondaryTextColor) }
+            }
             ivCover.layoutParams = ivCover.layoutParams.apply {
                 height = metrics.coverHeight
             }

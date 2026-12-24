@@ -3,7 +3,6 @@ package io.legado.app.help.storage
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
-import androidx.documentfile.provider.DocumentFile
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -69,22 +68,24 @@ import io.legado.app.utils.getFile
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefInt
 import io.legado.app.utils.getPrefString
-import io.legado.app.utils.getSharedPreferences
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isJsonArray
-import io.legado.app.utils.openInputStream
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
+import java.io.IOException
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import io.legado.app.help.storage.BackupPreferences.putValue
 
 /**
  * 恢复
@@ -109,32 +110,43 @@ object Restore {
         LogUtils.d(TAG, "开始恢复备份 uri:$uri")
         kotlin.runCatching {
             if (uri.isContentScheme()) {
-                val tempArchive = File(context.cacheDir, "restore_${UUID.randomUUID()}.zip")
-                try {
-                    DocumentFile.fromSingleUri(context, uri)!!.openInputStream()!!.use { input ->
-                        BackupArchiveExtractor.copyToTemporaryFile(input, tempArchive)
-                    }
-                    BackupArchiveExtractor.extract(tempArchive, File(Backup.backupPath))
-                } finally {
-                    tempArchive.delete()
+                restoreDownload { archive ->
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Cannot read backup document")
+                    input.use { BackupArchiveExtractor.copyToTemporaryFile(it, archive) }
                 }
             } else {
-                BackupArchiveExtractor.extract(File(uri.path!!), File(Backup.backupPath))
+                restoreArchive(File(requireNotNull(uri.path)))
             }
-        }.onFailure {
-            AppLog.put("复制解压文件出错\n${it.localizedMessage}", it)
-            return
-        }
-        kotlin.runCatching {
-            restoreLocked(Backup.backupPath)
             LocalConfig.lastBackup = System.currentTimeMillis()
         }.onFailure {
+            currentCoroutineContext().ensureActive()
             appCtx.toastOnUi("恢复备份出错\n${it.localizedMessage}")
             AppLog.put("恢复备份出错\n${it.localizedMessage}", it)
         }
     }
 
-    suspend fun restoreLocked(path: String) {
+    internal suspend fun restoreDownload(download: suspend (File) -> Unit) {
+        val archive = File.createTempFile("restore-", ".zip", appCtx.cacheDir)
+        try {
+            download(archive)
+            restoreArchive(archive)
+        } finally {
+            archive.delete()
+        }
+    }
+
+    private suspend fun restoreArchive(archive: File) {
+        val contents = File(appCtx.cacheDir, "restore-${UUID.randomUUID()}")
+        try {
+            BackupArchiveExtractor.extract(archive, contents)
+            restoreLocked(contents.absolutePath)
+        } finally {
+            contents.deleteRecursively()
+        }
+    }
+
+    private suspend fun restoreLocked(path: String) {
         mutex.withLock {
             val journalGeneration = RestoreJournal.begin(RestoreJournal.buildSnapshotTargets(path))
             try {
@@ -152,6 +164,8 @@ object Restore {
 
     private suspend fun restore(path: String) {
         val aes = BackupAES()
+        val config = BackupPreferences.read(File(path, "config.xml"))
+        val videoConfig = BackupPreferences.read(File(path, "videoConfig.xml"))
         restoreBooks(path)
         fileToListT<Bookmark>(path, "bookmark.json")?.let {
             insertRestored(it) { items -> appDb.bookmarkDao.insert(*items) }
@@ -273,10 +287,10 @@ object Restore {
         restoreCoverCollections(path)
         restoreVisualResourcePackages(path)
         restoreSourceRuntime(path, aes)
-        appCtx.getSharedPreferences(path, "config")?.all?.let { map ->
+        if (config.isNotEmpty()) {
             val edit = appCtx.defaultSharedPreferences.edit()
 
-            map.forEach { (key, value) ->
+            config.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key) &&
                     key != PreferKey.advancedTitleLottieJson &&
                     key != PreferKey.advancedTitleLottiePath
@@ -298,17 +312,11 @@ object Restore {
                             edit.putString(key, S3ContainerManager.restoreEncryptedBackupJson(value.toString(), aes))
                         }
 
-                        else -> when (value) {
-                            is Int -> edit.putInt(key, value)
-                            is Boolean -> edit.putBoolean(key, value)
-                            is Long -> edit.putLong(key, value)
-                            is Float -> edit.putFloat(key, value)
-                            is String -> edit.putString(key, value)
-                        }
+                        else -> edit.putValue(key, value)
                     }
                 }
             }
-            edit.commit()
+            check(edit.commit()) { "Cannot restore app settings" }
         }
         normalizeBackgroundPrefs()
         // The restored preferences can point at a different font folder, and any cached
@@ -319,19 +327,10 @@ object Restore {
         restoreReadConfigBackgrounds()
         ReaderDataRepair.repairAfterRestore()
         restoreAppliedUiPackages()
-        appCtx.getSharedPreferences(path, "videoConfig")?.all?.let { map ->
-            appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).edit().apply {
-                map.forEach { (key, value) ->
-                    when (value) {
-                        is Int -> putInt(key, value)
-                        is Boolean -> putBoolean(key, value)
-                        is Long -> putLong(key, value)
-                        is Float -> putFloat(key, value)
-                        is String -> putString(key, value)
-                    }
-                }
-                apply()
-            }
+        if (videoConfig.isNotEmpty()) {
+            val editor = appCtx.getSharedPreferences(VIDEO_PREF_NAME, Context.MODE_PRIVATE).edit()
+            videoConfig.forEach { (key, value) -> editor.putValue(key, value) }
+            check(editor.commit()) { "Cannot restore video settings" }
         }
         AutoTask.refreshSchedule()
         appCtx.toastOnUi(R.string.restore_success)
@@ -428,6 +427,18 @@ object Restore {
         if (BackupConfig.ignoreSourceRuntime) return
         File(path, "sourceRuntime.json").takeIf { it.exists() }?.runCatching {
             val backup = SourceRuntimeCodec.decode(readText(), aes)
+            if (backup.ruleData.isNotEmpty()) {
+                SourceRuleDataBackup.restore(
+                    index = backup.ruleData,
+                    source = File(path, SourceRuleDataBackup.directoryName),
+                    storage = appCtx.externalFiles.getFile("ruleData"),
+                    scope = SourceRuleDataBackup.scope(
+                        appDb.bookDao.all.map { it.bookUrl },
+                        appDb.rssSourceDao.all.map { it.getKey() }
+                    ),
+                    aes = aes
+                )
+            }
             backup.items.forEach { item ->
                 val source = when (item.sourceType) {
                     "bookSource" -> appDb.bookSourceDao.getBookSource(item.sourceKey)
@@ -439,6 +450,12 @@ object Restore {
                 SourceRuntimeTransfer.restore(source, item)
             }
             SourceCookieBackup.restore(backup)
+            if (backup.webLocalStorage.isNotEmpty() || backup.webIndexedDb.isNotEmpty()) {
+                val sources = appDb.bookSourceDao.all + appDb.rssSourceDao.all + appDb.httpTTSDao.all
+                val origins = SourceWebStorageBackup.sourceOrigins(sources)
+                SourceWebStorageBackup.restore(origins, backup.webLocalStorage)
+                SourceWebStorageBackup.restoreIndexedDb(origins, backup.webIndexedDb)
+            }
         }?.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
             // Parser/decryption messages can contain secrets; do not print the payload or exception.

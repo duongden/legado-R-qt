@@ -4,7 +4,9 @@ import io.legado.app.utils.setTranslatedUiLabel
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -16,12 +18,14 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.TopBarConfig
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.themeColorOrNull
 import io.legado.app.lib.theme.themeMutedColorOrDefault
 import io.legado.app.lib.theme.uiTypeface
 import io.legado.app.utils.ColorUtils
+import kotlin.math.ceil
 
 class RoundedTagBarView @JvmOverloads constructor(
     context: Context,
@@ -47,8 +51,6 @@ class RoundedTagBarView @JvmOverloads constructor(
         isHorizontalFadingEdgeEnabled = false
         isVerticalFadingEdgeEnabled = false
         setFadingEdgeLength(0)
-        val verticalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_recycler_padding_vertical)
-        setPadding(0, verticalPadding, 0, verticalPadding)
     }
     private var items = emptyList<Item>()
     private var selectedIndex = RecyclerView.NO_POSITION
@@ -59,13 +61,15 @@ class RoundedTagBarView @JvmOverloads constructor(
     private var labelTextSizeSp = 13f
     private var displayMode = DisplayMode.CHIP
     private var backgroundOverrideColor: Int? = null
+    private var neumorphism = false
+    private val labelPaint = Paint()
+    private val hasTabSurface get() = displayMode != DisplayMode.TEXT
+    private val neumorphismBarInset get() = if (hasTabSurface) 4.dp else 0
+    private val neumorphismLabelInset get() = if (hasTabSurface) 8.dp else 0
 
     init {
         clipToOutline = true
         applyTopBarStyle(force = true)
-        val horizontalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_horizontal)
-        val verticalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_vertical)
-        setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
         addView(
             recyclerView,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -78,9 +82,11 @@ class RoundedTagBarView @JvmOverloads constructor(
     }
 
     fun applyTopBarStyle(force: Boolean = false) {
-        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$displayMode|$backgroundOverrideColor"
+        val isNeumorphism = AppAppearance.isNeumorphism(context)
+        val signature = "${TopBarConfig.currentSignature(AppConfig.isNightTheme)}|$displayMode|$backgroundOverrideColor|$isNeumorphism"
         if (!force && styleSignature == signature) return
         styleSignature = signature
+        neumorphism = isNeumorphism
         val config = TopBarConfig.currentConfig(context, AppConfig.isNightTheme)
         val tagBarColor = config.tagBarColor
             ?: if (config.style == TopBarConfig.STYLE_REGULAR) {
@@ -98,18 +104,33 @@ class RoundedTagBarView @JvmOverloads constructor(
                 UiCorner.panelRadius(context)
             )
         }
-        val horizontalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_horizontal)
-        val verticalPadding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_vertical)
-        setPadding(
-            if (displayMode == DisplayMode.TEXT) 0 else horizontalPadding,
-            if (displayMode == DisplayMode.TEXT) 0 else verticalPadding,
-            if (displayMode == DisplayMode.TEXT) 0 else horizontalPadding,
-            if (displayMode == DisplayMode.TEXT) 0 else verticalPadding
-        )
+        val horizontalPadding = when {
+            !hasTabSurface -> 0
+            neumorphism -> 8.dp
+            else -> resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_horizontal)
+        }
+        val verticalPadding = when {
+            !hasTabSurface -> 0
+            neumorphism -> neumorphismBarInset
+            else -> resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_vertical)
+        }
+        val recyclerPadding = if (neumorphism) 0 else
+            resources.getDimensionPixelSize(R.dimen.bookshelf_tag_recycler_padding_vertical)
+        setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+        recyclerView.setPadding(0, recyclerPadding, 0, recyclerPadding)
         adapter.selectedBackgroundColor = TopBarConfig.withOpacity(selectedColor, config.tagSelectedAlpha)
         adapter.selectedTextColor = readableTagTextColor(context.accentColor, adapter.selectedBackgroundColor)
         adapter.normalTextColor = context.primaryTextColor
         adapter.notifyDataSetChanged()
+    }
+
+    internal fun neumorphismHeight(): Int {
+        labelPaint.textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, labelTextSizeSp, resources.displayMetrics
+        )
+        labelPaint.typeface = context.uiTypeface()
+        val labelHeight = ceil(labelPaint.fontSpacing).toInt() + neumorphismLabelInset * 2
+        return maxOf(48.dp, labelHeight) + neumorphismBarInset * 2
     }
 
     private fun readableTagTextColor(preferredColor: Int, backgroundColor: Int): Int {
@@ -264,13 +285,27 @@ class RoundedTagBarView @JvmOverloads constructor(
                 },
                 UiCorner.actionRadius(holder.textView.context)
             )
-            val verticalPadding = if (displayMode == DisplayMode.TEXT) 0 else resources.getDimensionPixelSize(R.dimen.bookshelf_tag_recycler_padding_vertical)
-            val horizontalPadding = if (displayMode == DisplayMode.TEXT) 8.dp else resources.getDimensionPixelSize(R.dimen.bookshelf_tag_item_padding_horizontal)
+            val verticalPadding = when {
+                !hasTabSurface -> 0
+                neumorphism -> neumorphismLabelInset
+                else -> resources.getDimensionPixelSize(R.dimen.bookshelf_tag_recycler_padding_vertical)
+            }
+            val horizontalPadding = when {
+                !hasTabSurface -> 8.dp
+                neumorphism -> 16.dp
+                else -> resources.getDimensionPixelSize(R.dimen.bookshelf_tag_item_padding_horizontal)
+            }
             holder.textView.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
             holder.textView.textSize = labelTextSizeSp
-            holder.textView.layoutParams = holder.textView.layoutParams.apply {
-                height = maxOf(resources.getDimensionPixelSize(R.dimen.bookshelf_tag_item_height),
-                    kotlin.math.ceil(holder.textView.paint.fontSpacing).toInt() + verticalPadding * 2)
+            holder.textView.typeface = holder.textView.context.uiTypeface()
+            val minHeight = if (neumorphism) 48.dp else
+                resources.getDimensionPixelSize(R.dimen.bookshelf_tag_item_height)
+            val margin = if (neumorphism && hasTabSurface) 4.dp else
+                resources.getDimensionPixelSize(R.dimen.bookshelf_tag_item_margin_horizontal)
+            holder.textView.layoutParams = (holder.textView.layoutParams as RecyclerView.LayoutParams).apply {
+                height = maxOf(minHeight, ceil(holder.textView.paint.fontSpacing).toInt() + verticalPadding * 2)
+                marginStart = margin
+                marginEnd = margin
             }
             holder.textView.setTextColor(
                 ColorStateList(
@@ -279,7 +314,6 @@ class RoundedTagBarView @JvmOverloads constructor(
                 )
             )
             holder.textView.setTranslatedUiLabel(item.text)
-            holder.textView.typeface = holder.textView.context.uiTypeface()
             holder.textView.alpha = item.alpha
             holder.textView.isSelected = position == selectedIndex
             holder.textView.setOnClickListener {

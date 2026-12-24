@@ -16,6 +16,7 @@ import io.legado.app.help.LauncherIconHelp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.EpubLoadingTemplateStore
 import io.legado.app.help.config.ThemeConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.config.compose.ComposeSettingFragment
 import io.legado.app.ui.config.compose.SettingActionSpec
 import io.legado.app.ui.config.compose.SettingChoiceOption
@@ -37,11 +38,47 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
     }
 
     override fun buildPageSpec(): SettingPageSpec {
+        val style = AppAppearance.Style.fromKey(stringSetting(PreferKey.appAppearanceStyle, ""))
+        val styleSummary = when (style) {
+            AppAppearance.Style.EDITORIAL -> R.string.app_appearance_editorial_summary
+            AppAppearance.Style.NEUMORPHISM -> R.string.app_appearance_neumorphism_summary
+            AppAppearance.Style.DEFAULT -> null
+        }
         return SettingPageSpec(
             titleRes = titleRes,
             sections = listOf(
                 SettingSectionSpec(
                     items = listOf(
+                        SettingChoiceSpec(
+                            key = PreferKey.appAppearanceStyle,
+                            title = uiString(R.string.app_appearance_style),
+                            summary = styleSummary?.let { uiString(it) },
+                            selectedValue = style.key,
+                            options = listOf(
+                                SettingChoiceOption(
+                                    AppAppearance.Style.DEFAULT.key,
+                                    uiString(R.string.app_appearance_default)
+                                ),
+                                SettingChoiceOption(
+                                    AppAppearance.Style.EDITORIAL.key,
+                                    uiString(R.string.app_appearance_editorial),
+                                    uiString(R.string.app_appearance_editorial_summary)
+                                ),
+                                SettingChoiceOption(
+                                    AppAppearance.Style.NEUMORPHISM.key,
+                                    uiString(R.string.app_appearance_neumorphism),
+                                    uiString(R.string.app_appearance_neumorphism_summary)
+                                )
+                            ),
+                            onSelected = { updateStringSetting(PreferKey.appAppearanceStyle, it) }
+                        ),
+                        SettingActionSpec(
+                            key = "appearancePreview",
+                            title = uiString(R.string.app_appearance_preview),
+                            onClick = {
+                                AppearancePreviewDialog().show(parentFragmentManager, "appearancePreview")
+                            }
+                        ),
                         SettingChoiceSpec(
                             key = PreferKey.launcherIcon,
                             title = uiString(R.string.change_icon),
@@ -160,6 +197,7 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
 
     override fun onSettingPreferenceChanged(key: String) {
         when (key) {
+            PreferKey.appAppearanceStyle -> ThemeConfig.applyAppAppearance(requireContext())
             PreferKey.launcherIcon -> LauncherIconHelp.changeIcon(
                 stringSetting(PreferKey.launcherIcon, DEFAULT_LAUNCHER_ICON)
             )

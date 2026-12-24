@@ -20,6 +20,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.databinding.FragmentRssArticlesBinding
 import io.legado.app.databinding.ViewLoadMoreBinding
+import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.webView.WebViewPool
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryColor
@@ -157,6 +158,7 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
                 }
             }
         })
+        if (viewModel.searchKey != null) return@run
         if (isPreload) {
             refreshLayout.post {
                 refreshLayout.isRefreshing = !embeddedInModernRss
@@ -198,10 +200,11 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
     }
 
     private fun initData() {
-        val rssUrl = activityViewModel.url ?: return
+        val rssUrl = activityViewModel.url.orEmpty()
+        if (rssUrl.isEmpty() && viewModel.searchKey == null) return
         articlesFlowJob?.cancel()
         articlesFlowJob = viewLifecycleOwner.lifecycleScope.launch {
-            appDb.rssArticleDao.flowByOriginSort(rssUrl, viewModel.sortName)
+            viewModel.articles(rssUrl)
                 .catch {
                     AppLog.put("订阅文章界面获取数据失败\n${it.localizedMessage}", it)
                 }.flowOn(IO).collect { newList ->
@@ -232,7 +235,7 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
                             }
                         }, true)
                     }
-                    delay(200) // 200毫秒防抖
+                    if (viewModel.searchKey == null) delay(200)
                 }
         }
     }
@@ -241,6 +244,12 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
         super.onResume()
         isResumed = true
         adapter.upResumed(isResumed)
+        if (viewModel.searchKey != null && activityViewModel.rssSource != null &&
+            !viewModel.isLoading && viewModel.needsSearchRefresh
+        ) {
+            binding.refreshLayout.isRefreshing = true
+            loadArticles()
+        }
     }
 
     override fun onPause() {
@@ -273,6 +282,10 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
         loadArticles(useDiff = true)
     }
 
+    internal fun clearSearchResults() {
+        viewModel.clearSearchResults()
+    }
+
     private fun finishExternalRefresh() {
         val onFinished = externalRefreshFinish ?: return
         externalRefreshFinish = null
@@ -299,12 +312,26 @@ class RssArticlesFragment() : VMBaseFragment<RssArticlesViewModel>(R.layout.frag
             finishExternalRefresh()
             if (!hasMore) {
                 loadMoreView.noMore()
+            } else if (viewModel.searchKey != null) {
+                loadMoreView.hasMore()
+                loadMoreView.stopLoad()
             }
         }
     }
 
     override fun readRss(rssArticle: RssArticle) {
         fullRefresh = false //read会触发数据库更新,此时进行差异化更新
-        ReadRss.readRss(this, rssArticle, activityViewModel.rssSource)
+        val source = activityViewModel.rssSource
+        if (viewModel.searchKey == null || rssArticle.type != 0) {
+            ReadRss.readRss(this, rssArticle, source)
+            return
+        }
+        Coroutine.async(viewLifecycleOwner.lifecycleScope) {
+            appDb.rssArticleDao.cacheOpenedSearchArticle(rssArticle)
+        }.onSuccess { cached ->
+            ReadRss.readRss(this@RssArticlesFragment, cached, source)
+        }.onError {
+            AppLog.put("Cannot cache opened RSS search article", it, true)
+        }
     }
 }

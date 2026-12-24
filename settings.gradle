@@ -52,5 +52,6 @@ rootProject.name = 'legado'
 
 include ':app'
 include ':modules:book'
+include ':modules:charset'
 include ':modules:rhino'
 include ':modules:rtmp'

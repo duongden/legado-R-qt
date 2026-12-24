@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_appearance_style">Phong cách giao diện</string>
+    <string name="app_appearance_default">Mặc định</string>
+    <string name="app_appearance_editorial">Tạp chí</string>
+    <string name="app_appearance_editorial_summary">Nền giấy dịu, tiêu đề chữ có chân và điểm nhấn màu đất. Áp dụng cho cả app và trình đọc.</string>
+    <string name="app_appearance_neumorphism">Neumorphism</string>
+    <string name="app_appearance_neumorphism_summary">Nền xanh xám dịu, nút nổi và ô nhập lõm. Áp dụng cho cả app và trình đọc.</string>
+</resources>

@@ -9,6 +9,8 @@ data class ReadAloudCue(
     val key: String
 )
 
+private val speakableCharacter = Regex("[\\p{L}\\p{N}]")
+
 fun TextChapter.buildReadAloudCues(pageSplit: Boolean): List<ReadAloudCue> {
     if (!isCompleted) return emptyList()
     val paragraphs = getParagraphs(pageSplit)
@@ -16,7 +18,7 @@ fun TextChapter.buildReadAloudCues(pageSplit: Boolean): List<ReadAloudCue> {
     val cues = ArrayList<ReadAloudCue>(paragraphs.size)
     paragraphs.forEach { paragraph ->
         val text = ReadAloudTextCleaner.cleanVisibleText(paragraph.text, keepLineBreaks = false)
-        if (text.isBlank()) return@forEach
+        if (!speakableCharacter.containsMatchIn(text)) return@forEach
         val chapterPosition = paragraph.chapterPosition.coerceAtLeast(0)
         val pageIndex = getPageIndexByCharIndex(chapterPosition)
         if (pageIndex < 0) return@forEach

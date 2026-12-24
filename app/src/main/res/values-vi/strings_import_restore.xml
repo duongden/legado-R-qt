@@ -1,0 +1,8 @@
+<resources>
+    <string name="remember_source_import_group">Nhớ nhóm này cho lần nhập sau</string>
+    <string name="choose_restore_location">Chọn bản sao lưu trên thiết bị hoặc đám mây</string>
+    <string name="restore_from_cloud">Khôi phục từ đám mây</string>
+    <string name="restore_from_local">Khôi phục từ tệp trên thiết bị</string>
+    <string name="cloud_restore_local_fallback">Không tải được danh sách bản sao lưu trên đám mây.\n%1$s\nBạn muốn khôi phục từ tệp trên thiết bị?</string>
+    <string name="no_cloud_backup_found">Không tìm thấy bản sao lưu trên đám mây</string>
+</resources>

@@ -54,8 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
@@ -121,14 +124,19 @@ fun rememberAppDialogStyle(): AppDialogStyle {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
     val accent = context.accentColor
-    val layoutAlpha = if (AppConfig.isEInkMode) {
+    val useAppPalette = AppAppearance.isEnabled(context)
+    val layoutAlpha = if (AppConfig.isEInkMode || useAppPalette) {
         1f
     } else {
         AppConfig.dialogAlpha.coerceIn(0, 100) / 100f
     }
     val themeUiPalette = rememberThemeUiPalette()
     val customSurface = themeUiPalette.cardColor.takeIf { themeUiPalette.hasCustomCardColor }
-    val customFieldSurface = themeUiPalette.mutedColor.takeIf { themeUiPalette.hasCustomMutedColor }
+    val customFieldSurface = when {
+        useAppPalette -> themeUiPalette.searchFieldBackgroundColor
+        themeUiPalette.hasCustomMutedColor -> themeUiPalette.mutedColor
+        else -> null
+    }
     val surfaceBase = customSurface ?: context.bottomBackground
     val fieldSurface = customFieldSurface ?: ColorUtils.blendColors(
         surfaceBase,
@@ -286,6 +294,9 @@ private fun AppDialogTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default
 ) {
     val style = rememberAppDialogStyle()
+    val recessed = AppAppearance.isNeumorphism(LocalContext.current)
+    val radiusPx = with(LocalDensity.current) { style.actionRadius.toPx() }
+    val fieldColor = if (recessed) Color.Transparent else style.fieldSurface
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -303,7 +314,10 @@ private fun AppDialogTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(
+                if (recessed) Modifier.softReliefBackground(style.fieldSurface.toArgb(), radiusPx, recessed = true)
+                else Modifier
+            ),
             minLines = minLines,
             maxLines = maxLines,
             singleLine = singleLine,
@@ -315,8 +329,8 @@ private fun AppDialogTextField(
                 focusedTextColor = style.primaryText,
                 unfocusedTextColor = style.primaryText,
                 disabledTextColor = style.secondaryText,
-                focusedContainerColor = style.fieldSurface,
-                unfocusedContainerColor = style.fieldSurface,
+                focusedContainerColor = fieldColor,
+                unfocusedContainerColor = fieldColor,
                 disabledContainerColor = style.fieldSurface.copy(alpha = 0.58f),
                 cursorColor = style.accent,
                 focusedBorderColor = style.accent.copy(alpha = 0.55f),

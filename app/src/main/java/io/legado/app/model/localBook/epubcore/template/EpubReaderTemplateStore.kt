@@ -12,9 +12,9 @@ object EpubReaderTemplateStore {
     const val fileName = "readerTemplates.json"
     const val singleTemplateFileName = "readerTemplate.json"
     val filePath: String get() = File(appCtx.filesDir, fileName).absolutePath
-    const val defaultId = "builtin.lord_of_mysteries"
+    const val defaultId = "builtin.minecraft_live"
     const val doraemonScrollId = "builtin.doraemon_scroll"
-    val builtinIds = listOf("builtin.minecraft_live", "builtin.asuka_sync", defaultId, doraemonScrollId, "builtin.vertical", "builtin.hong_dang")
+    val builtinIds = listOf(defaultId, "builtin.asuka_sync", "builtin.lord_of_mysteries", doraemonScrollId, "builtin.vertical", "builtin.hong_dang")
     private val retiredBuiltinIds = setOf("builtin.minecraft", "builtin.gilded", "builtin.flower", "builtin.night", "builtin.magazine", "builtin.clean", "builtin.garden", "builtin.cat")
 
     private fun loadBuiltIn(id: String): EpubReaderTemplate =
@@ -25,7 +25,7 @@ object EpubReaderTemplateStore {
     val defaultTemplate: EpubReaderTemplate by lazy { loadBuiltIn(defaultId) }
 
     private val reviewedFrameTemplates by lazy {
-        listOf(defaultTemplate, loadBuiltIn("builtin.minecraft_live"), loadBuiltIn("builtin.asuka_sync"))
+        listOf(defaultTemplate, loadBuiltIn("builtin.asuka_sync"), loadBuiltIn("builtin.lord_of_mysteries"))
     }
 
     /** A renamed copy is reproducible only when all rendering source still matches. */

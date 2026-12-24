@@ -329,7 +329,7 @@ class PageView(context: Context) : FrameLayout(context) {
                 it.footerPaddingBottom.dpToPx()
             )
             vwTopDivider.gone(llHeader.isGone || !it.showHeaderLine)
-            vwBottomDivider.gone(llFooter.isGone || !it.showFooterLine)
+            vwBottomDivider.gone(llFooter.isGone || !it.showFooterLine || ReadBookConfig.usesAppAppearance)
         }
         upTime()
         upBattery(battery)
@@ -361,14 +361,17 @@ class PageView(context: Context) : FrameLayout(context) {
             ViewCompat.setOnApplyWindowInsetsListener(binding.vwRoot, null)
             return
         }
-        if (AppConfig.paddingDisplayCutouts) {
+        if (AppConfig.paddingDisplayCutouts || ReadBookConfig.usesAppAppearance) {
             binding.vwRoot.setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
                 val insets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                val gestures = if (ReadBookConfig.usesAppAppearance && binding.vwNavigationBar.isGone) {
+                    windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures())
+                } else androidx.core.graphics.Insets.NONE
                 binding.vwRoot.setPadding(
                     insets.left,
                     if (binding.vwStatusBar.isGone) insets.top else 0,
                     insets.right,
-                    insets.bottom
+                    maxOf(insets.bottom, gestures.bottom)
                 )
                 windowInsets
             }
