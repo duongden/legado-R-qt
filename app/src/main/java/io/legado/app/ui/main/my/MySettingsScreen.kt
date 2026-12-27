@@ -1,5 +1,6 @@
 package io.legado.app.ui.main.my
 
+import io.legado.app.ui.main.mainBottomBarContentPadding
 import io.legado.app.ui.widget.compose.translatedUiText
 
 import androidx.compose.foundation.background
@@ -19,25 +20,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import io.legado.app.R
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.legado.app.R
-import io.legado.app.lib.theme.UiCorner
 import io.legado.app.ui.widget.compose.AppSettingPalette
 import io.legado.app.ui.widget.compose.AppSettingSectionTitle
-import io.legado.app.ui.widget.compose.appSettingGroup
 import io.legado.app.ui.widget.compose.LegadoMiuixPalette
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.appSettingRowDecoration
@@ -63,7 +68,7 @@ internal data class MySettingsSubSearchItem(
     val key: String,
     val ownerConfigTag: String
 ) {
-    val searchText: String = listOf(title, summary, key).joinToString(" ").lowercase()
+    val searchText: String = settingsSearchText(title, summary, key)
 }
 
 internal data class MySettingsRowModel(
@@ -114,6 +119,10 @@ internal fun MySettingsScreen(
 ) {
     val colors = rememberAppSettingPalette()
     val panelRadiusPx = colors.panelRadiusPx
+    val listState = rememberLazyListState()
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotBlank()) listState.scrollToItem(0)
+    }
     val visibleSections = buildVisibleSections(
         sections = sections,
         subSearchItems = subSearchItems,
@@ -132,15 +141,16 @@ internal fun MySettingsScreen(
                 .background(colors.page)
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = 8.dp,
-                    bottom = dimensionResource(R.dimen.main_content_bottom_bar_padding) + 24.dp
+                    bottom = mainBottomBarContentPadding() + 12.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(visibleSections, key = { it.title }) { section ->
-                    SettingsSectionCard(
+                    SettingsSection(
                         section = section,
                         colors = colors,
                         panelRadiusPx = panelRadiusPx,
@@ -157,9 +167,11 @@ internal fun MySettingsScreen(
                 }
                 if (visibleSections.isEmpty()) {
                     item("empty") {
-                        EmptySettingsFrame(
-                            colors = colors,
-                            panelRadiusPx = panelRadiusPx
+                        Text(
+                            text = stringResource(R.string.settings_no_results),
+                            color = colors.secondaryText,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp)
                         )
                     }
                 }
@@ -169,7 +181,7 @@ internal fun MySettingsScreen(
 }
 
 @Composable
-private fun SettingsSectionCard(
+private fun SettingsSection(
     section: VisibleSection,
     colors: AppSettingPalette,
     panelRadiusPx: Float,
@@ -183,15 +195,10 @@ private fun SettingsSectionCard(
     onAutoTaskServiceClick: () -> Unit,
     onRowClick: (String, MySettingsSubSearchItem?) -> Unit
 ) {
-    val context = LocalContext.current
-    val panelImage = remember(context, panelRadiusPx, colors.themeSignature) {
-        UiCorner.panelImageDrawable(context, panelRadiusPx)
-    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsHorizontalPadding)
-            .appSettingGroup(colors, panelImage, panelRadiusPx)
     ) {
         AppSettingSectionTitle(title = section.title, palette = colors)
         section.rows.forEachIndexed { index, item ->
@@ -199,11 +206,10 @@ private fun SettingsSectionCard(
             val showDivider = !isLastRowInSection
             when (item.row.kind) {
                 MySettingsRowKind.ThemeMode -> SettingsActionRow(
-                    item = item.copy(summary = themeModeLabel),
+                    item = item,
+                    valueLabel = themeModeLabel,
                     colors = colors,
                     panelRadiusPx = panelRadiusPx,
-                    isFirst = false,
-                    isLast = isLastRowInSection,
                     showDivider = showDivider,
                     onClick = onThemeModeClick
                 )
@@ -213,8 +219,6 @@ private fun SettingsSectionCard(
                     state = webServiceState,
                     colors = colors,
                     panelRadiusPx = panelRadiusPx,
-                    isFirst = false,
-                    isLast = isLastRowInSection,
                     showDivider = showDivider,
                     onCheckedChange = onWebServiceCheckedChange,
                     onClick = onWebServiceClick
@@ -225,8 +229,6 @@ private fun SettingsSectionCard(
                     state = autoTaskServiceState,
                     colors = colors,
                     panelRadiusPx = panelRadiusPx,
-                    isFirst = false,
-                    isLast = isLastRowInSection,
                     showDivider = showDivider,
                     onCheckedChange = onAutoTaskServiceCheckedChange,
                     onClick = onAutoTaskServiceClick
@@ -236,8 +238,6 @@ private fun SettingsSectionCard(
                     item = item,
                     colors = colors,
                     panelRadiusPx = panelRadiusPx,
-                    isFirst = false,
-                    isLast = isLastRowInSection,
                     showDivider = showDivider,
                     onClick = { onRowClick(item.row.key, item.searchTarget) }
                 )
@@ -251,9 +251,8 @@ private fun SettingsActionRow(
     item: VisibleRow,
     colors: AppSettingPalette,
     panelRadiusPx: Float,
-    isFirst: Boolean,
-    isLast: Boolean,
     showDivider: Boolean,
+    valueLabel: String? = null,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -263,21 +262,22 @@ private fun SettingsActionRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .appSettingRowDecoration(
                 pressed = pressed,
                 pressedColor = colors.rowPressed,
                 dividerColor = colors.divider,
                 showDivider = showDivider,
                 radiusPx = panelRadiusPx,
-                isFirst = isFirst,
-                isLast = isLast,
+                isFirst = true,
+                isLast = true,
                 danger = item.row.danger,
                 dangerColor = colors.danger
             )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
+                role = Role.Button,
                 onClick = onClick
             )
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -287,11 +287,11 @@ private fun SettingsActionRow(
                 text = translatedUiText(item.row.title),
                 color = textColor,
                 fontSize = 16.sp,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
             if (item.summary.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = translatedUiText(item.summary),
                     color = colors.secondaryText,
@@ -301,6 +301,23 @@ private fun SettingsActionRow(
                 )
             }
         }
+        valueLabel?.let {
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = translatedUiText(it),
+                color = colors.secondaryText,
+                fontSize = 13.sp,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(0.7f)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            tint = colors.secondaryText,
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -310,8 +327,6 @@ private fun ServiceSwitchRow(
     state: MyWebServiceUiState,
     colors: AppSettingPalette,
     panelRadiusPx: Float,
-    isFirst: Boolean,
-    isLast: Boolean,
     showDivider: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onClick: () -> Unit
@@ -322,15 +337,15 @@ private fun ServiceSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .appSettingRowDecoration(
                 pressed = pressed,
                 pressedColor = colors.rowPressed,
                 dividerColor = colors.divider,
                 showDivider = showDivider,
                 radiusPx = panelRadiusPx,
-                isFirst = isFirst,
-                isLast = isLast
+                isFirst = true,
+                isLast = true
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -344,10 +359,10 @@ private fun ServiceSwitchRow(
                 text = translatedUiText(item.row.title),
                 color = colors.primaryText,
                 fontSize = 16.sp,
-                maxLines = 1,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = translatedUiText(state.summary),
                 color = colors.secondaryText,
@@ -365,38 +380,6 @@ private fun ServiceSwitchRow(
     }
 }
 
-@Composable
-private fun EmptySettingsFrame(
-    colors: AppSettingPalette,
-    panelRadiusPx: Float
-) {
-    val context = LocalContext.current
-    val panelImage = remember(context, panelRadiusPx, colors.themeSignature) {
-        UiCorner.panelImageDrawable(context, panelRadiusPx)
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = SettingsHorizontalPadding)
-            .appSettingGroup(colors, panelImage, panelRadiusPx)
-    ) {
-        AppSettingSectionTitle(title = "搜索结果", palette = colors)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 60.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = translatedUiText("没有匹配的设置"),
-                color = colors.secondaryText,
-                fontSize = 14.sp
-            )
-        }
-    }
-}
-
 private fun buildVisibleSections(
     sections: List<MySettingsSectionModel>,
     subSearchItems: List<MySettingsSubSearchItem>,
@@ -405,34 +388,22 @@ private fun buildVisibleSections(
     autoTaskServiceState: MyWebServiceUiState,
     themeModeLabel: String
 ): List<VisibleSection> {
-    val query = searchQuery.trim().lowercase()
+    val search = SettingsSearch(searchQuery)
+    val subItemsByOwner = if (search.isEmpty) emptyMap() else subSearchItems.groupBy { it.ownerKey }
     return sections.mapNotNull { section ->
-        val rows = section.rows.mapNotNull { row ->
-            val summary = row.effectiveSummary(
-                webServiceState = webServiceState,
-                autoTaskServiceState = autoTaskServiceState,
-                themeModeLabel = themeModeLabel
-            )
-            val matchedSubItems = if (query.isBlank()) {
-                emptyList()
-            } else {
-                subSearchItems.filter { item ->
-                    item.ownerKey == row.key && item.searchText.contains(query)
+        val rows = section.rows.flatMap { row ->
+            if (search.isEmpty) return@flatMap listOf(VisibleRow(row, "", null))
+
+            val summary = row.effectiveSummary(webServiceState, autoTaskServiceState, themeModeLabel)
+            buildList {
+                if (search.matches(settingsSearchText(row.title, summary, row.key))) {
+                    add(VisibleRow(row, "", null))
                 }
-            }
-            val visible = query.isBlank()
-                || row.title.lowercase().contains(query)
-                || summary.lowercase().contains(query)
-                || row.key.lowercase().contains(query)
-                || matchedSubItems.isNotEmpty()
-            if (visible) {
-                VisibleRow(
-                    row = row,
-                    summary = matchedSubItems.firstOrNull()?.title ?: summary,
-                    searchTarget = matchedSubItems.firstOrNull()
-                )
-            } else {
-                null
+                subItemsByOwner[row.key].orEmpty()
+                    .filter { search.matches(it.searchText) }
+                    .forEach { item ->
+                        add(VisibleRow(row.copy(title = item.title), row.title, item))
+                    }
             }
         }
         rows.takeIf { it.isNotEmpty() }?.let { VisibleSection(section.title, it) }

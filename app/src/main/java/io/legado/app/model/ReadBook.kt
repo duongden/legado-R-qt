@@ -12,6 +12,7 @@ import io.legado.app.data.entities.BookSource
 import io.legado.app.data.entities.ReadRecord
 import io.legado.app.help.AppCloudStorage
 import io.legado.app.help.ReadRecordDailyHelper
+import io.legado.app.help.book.BookContent
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.ParagraphRuleProcessor
@@ -31,6 +32,7 @@ import io.legado.app.help.book.update
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.source.BackgroundSourceNavigation
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.model.localBook.epubcore.template.EpubBookTemplateSelection
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.globalExecutor
@@ -55,6 +57,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -905,6 +908,7 @@ object ReadBook : CoroutineScope by MainScope() {
             }.orEmpty()
         return buildString {
             append(currentBook?.usesDirectReader == true).append('|')
+            append(isScroll).append('|')
             append(io.legado.app.utils.TranslateUtils.revisionKey()).append('|')
             if (currentBook != null) append(BookNamesStore.revision(BookNamesStore.id(currentBook))).append('|')
             append(ChapterProvider.viewWidth).append('x').append(ChapterProvider.viewHeight)
@@ -1362,6 +1366,80 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
+    private suspend fun prepareChapterContent(
+        book: Book,
+        chapter: BookChapter,
+        content: String
+    ): BookContent = coroutineScope {
+        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val fallbackDisplayTitle = if (book.usesDirectReader || (io.legado.app.utils.TranslateUtils.isTranslateEnabled() &&
+            (book.isLocalTxt || book.isOnLineTxt))) chapter.presentationTitle(book.toReplaceBook()).trim() else chapter.getDisplayTitle(
+            contentProcessor.getTitleReplaceRules(),
+            book.getUseReplaceRule() && !book.usesDirectReader,
+            replaceBook = book.toReplaceBook()
+        )
+        val contents = paragraphRuleProcessingSemaphore.withPermit {
+            ParagraphRuleProcessor.process(
+                book,
+                chapter,
+                contentProcessor.getContent(book, chapter, content, includeTitle = false, checkActive = { ensureActive() })
+            )
+        }
+        if (contents.displayTitle == null) contents.copy(displayTitle = fallbackDisplayTitle) else contents
+    }
+
+    /** Build a complete replacement before changing the current view or its saved mode. */
+    internal suspend fun prepareNativePageMode(
+        book: Book,
+        current: TextChapter,
+        animation: Int
+    ): TextChapter {
+        val content = withContext(IO) {
+            val raw = checkNotNull(BookHelp.getContent(book, current.chapter)) {
+                "The displayed chapter is unavailable for relayout"
+            }
+            prepareChapterContent(book, current.chapter, raw)
+        }
+        val replacement = coroutineScope {
+            val chapter = withContext(Main.immediate) {
+                ChapterProvider.upLayout(animation)
+                try {
+                    ChapterProvider.getTextChapterAsync(
+                        this@coroutineScope, book, current.chapter,
+                        content.displayTitle.orEmpty(), content, simulatedChapterSize, animation
+                    )
+                } finally {
+                    ChapterProvider.upLayout()
+                }
+            }
+            for (page in chapter.layoutChannel) {
+                ensureActive()
+            }
+            chapter
+        }
+        check(replacement.isCompleted && replacement.pages.isNotEmpty()) {
+            "The new reading layout has no completed pages"
+        }
+        return replacement
+    }
+
+    internal fun installNativePageMode(chapter: TextChapter, position: Int) {
+        val lastPage = checkNotNull(chapter.lastPage)
+        val index = chapter.chapter.index
+        cancelChapterLoading(index)
+        cancelChapterLoading(index - 1)
+        cancelChapterLoading(index + 1)
+        prevTextChapter = null
+        nextTextChapter = null
+        curTextChapter = chapter
+        chapterLayoutKeys.clear()
+        durChapterPos = position.coerceIn(0, lastPage.chapterPosition + lastPage.charSize)
+        ChapterProvider.upLayout()
+        chapterLayoutKeys[index] = currentChapterLayoutKey()
+        loadContent(index + 1)
+        loadContent(index - 1)
+    }
+
     /**
      * 内容加载完成
      */
@@ -1404,21 +1482,8 @@ object ReadBook : CoroutineScope by MainScope() {
             ) {
                 return@async false
             }
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val fallbackDisplayTitle = if (book.usesDirectReader || (io.legado.app.utils.TranslateUtils.isTranslateEnabled() &&
-                (book.isLocalTxt || book.isOnLineTxt))) chapter.presentationTitle(book.toReplaceBook()).trim() else chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule() && !book.usesDirectReader,
-                replaceBook = book.toReplaceBook()
-            )
-            val contents = paragraphRuleProcessingSemaphore.withPermit {
-                ParagraphRuleProcessor.process(
-                    book,
-                    chapter,
-                    contentProcessor.getContent(book, chapter, content, includeTitle = false, checkActive = { ensureActive() })
-                )
-            }
-            val displayTitle = contents.displayTitle ?: fallbackDisplayTitle
+            val contents = prepareChapterContent(book, chapter, content)
+            val displayTitle = contents.displayTitle.orEmpty()
             ensureActive()
             if (!isChapterLoadRequestCurrent(
                     book.bookUrl,
@@ -1648,21 +1713,8 @@ object ReadBook : CoroutineScope by MainScope() {
         var textChapter: TextChapter? = null
         var applied = false
         try {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
-            val fallbackDisplayTitle = if (book.usesDirectReader || (io.legado.app.utils.TranslateUtils.isTranslateEnabled() &&
-                (book.isLocalTxt || book.isOnLineTxt))) chapter.presentationTitle(book.toReplaceBook()).trim() else chapter.getDisplayTitle(
-                contentProcessor.getTitleReplaceRules(),
-                book.getUseReplaceRule() && !book.usesDirectReader,
-                replaceBook = book.toReplaceBook()
-            )
-            val contents = paragraphRuleProcessingSemaphore.withPermit {
-                ParagraphRuleProcessor.process(
-                    book,
-                    chapter,
-                    contentProcessor.getContent(book, chapter, content, includeTitle = false, checkActive = { ensureActive() })
-                )
-            }
-            val displayTitle = contents.displayTitle ?: fallbackDisplayTitle
+            val contents = prepareChapterContent(book, chapter, content)
+            val displayTitle = contents.displayTitle.orEmpty()
             ensureActive()
             if (!isChapterLoadRequestCurrent(
                     book.bookUrl,
@@ -1894,17 +1946,25 @@ object ReadBook : CoroutineScope by MainScope() {
         }
     }
 
-    fun usesPageTemplate(): Boolean = !ReadBookConfig.usesAppAppearance && ReadBookConfig.usingEpubLayout && book?.let {
-        !it.isEpub || !it.readConfig?.epubReaderTemplateId.isNullOrBlank()
-    } == true
+    fun usesPageTemplate(): Boolean = EpubBookTemplateSelection.activeId(book) != null
 
     fun pageAnim(): Int {
-        if (usesPageTemplate()) {
-            EpubReaderTemplateStore.pageAnimation(
-                io.legado.app.model.localBook.epubcore.template.EpubBookTemplateSelection.selectedId(book)
-            )?.let { return it }
+        EpubBookTemplateSelection.activeId(book)?.let { templateId ->
+            EpubReaderTemplateStore.pageAnimation(templateId)?.let { return it }
         }
         return book?.getPageAnim() ?: ReadBookConfig.pageAnim
+    }
+
+    internal fun setBookPageAnimation(animation: Int) = synchronized(ReadProgressSync.lock) {
+        val currentBook = book ?: return@synchronized
+        if (currentBook.readConfig?.pageAnim == animation) return@synchronized
+        val bookUrl = currentBook.bookUrl
+        val updatedConfig = (currentBook.readConfig ?: Book.ReadConfig()).copy(pageAnim = animation)
+        currentBook.readConfig = updatedConfig
+        executor.execute {
+            runCatching { appDb.bookDao.updateReadConfig(bookUrl, updatedConfig) }
+                .onFailure { AppLog.put("Failed to save the book reading mode", it) }
+        }
     }
 
     fun setCharset(charset: String) {

@@ -5,10 +5,8 @@ import android.os.Build
 import io.legado.app.BuildConfig
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.AppLog
-import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
-import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.lib.theme.ThemeRuntimeKeys
 import io.legado.app.utils.GSON
 import io.legado.app.utils.canvasrecorder.CanvasRecorderFactory
@@ -21,7 +19,6 @@ import io.legado.app.utils.getPrefString
 import io.legado.app.utils.getPrefStringSet
 import io.legado.app.utils.isNightMode
 import io.legado.app.utils.parseIpsFromString
-import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
 import io.legado.app.utils.putPrefInt
 import io.legado.app.utils.putPrefLong
@@ -83,6 +80,10 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     var clickActionBC = appCtx.getPrefInt(PreferKey.clickActionBC, 1)
     var clickActionBR = appCtx.getPrefInt(PreferKey.clickActionBR, 1)
     var themeMode = appCtx.getPrefString(PreferKey.themeMode, "0")
+        set(value) {
+            field = value
+            isEInkMode = value == "3"
+        }
     var useDefaultCover = appCtx.getPrefBoolean(PreferKey.useDefaultCover, false)
     var loadCoverHighQuality = appCtx.getPrefBoolean(PreferKey.loadCoverHighQuality, false)
 
@@ -106,24 +107,6 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             PreferKey.editAutoComplete -> editAutoComplete = appCtx.getPrefBoolean(PreferKey.editAutoComplete, true)
             PreferKey.showBoardLine -> showBoardLine = appCtx.getPrefInt(PreferKey.showBoardLine, 1)
             PreferKey.adaptSpecialStyle -> adaptSpecialStyle = appCtx.getPrefBoolean(PreferKey.adaptSpecialStyle, true)
-
-            PreferKey.themeMode -> {
-                themeMode = appCtx.getPrefString(PreferKey.themeMode, "0")
-                isEInkMode = themeMode == "3"
-                val expectedNight = isNightTheme
-                Coroutine.async {
-                    runCatching {
-                        // 调用方在写入 themeMode 后会立刻同步 applyDayNight 重建界面，
-                        // 套件投影异步完成时界面可能已用旧偏好重建，需补发刷新事件。
-                        if (AppearanceKitManager.applyCurrentModeTheme(appCtx, expectedNight)) {
-                            postEvent(EventBus.MAIN_THEME_BACKGROUND_CHANGED, expectedNight)
-                            postEvent(EventBus.RECREATE, "")
-                        }
-                    }.onFailure {
-                        AppLog.put("apply current appearance kit theme failed\n${it.localizedMessage}", it)
-                    }
-                }
-            }
 
             PreferKey.clickActionTL -> clickActionTL =
                 appCtx.getPrefInt(PreferKey.clickActionTL, 2)
@@ -232,12 +215,14 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
                 ?.getOrNull()
         }
 
+    internal var appliedSystemNight = sysConfiguration.isNightMode
+
     var isNightTheme: Boolean
         get() = when (themeMode) {
             "1" -> false
             "2" -> true
             "3" -> false
-            else -> sysConfiguration.isNightMode
+            else -> appliedSystemNight
         }
         set(value) {
             if (isNightTheme != value) {
@@ -248,6 +233,15 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
                 }
             }
         }
+    fun toggleNightMode() {
+        val requestedNight = when (appCtx.getPrefString(PreferKey.themeMode, "0")) {
+            "2" -> true
+            "1", "3" -> false
+            else -> sysConfiguration.isNightMode
+        }
+        appCtx.putPrefString(PreferKey.themeMode, if (requestedNight) "1" else "2")
+    }
+
     var showBookname: Int
         get() = appCtx.getPrefInt(PreferKey.showBooknameLayout, 0)
         set(value) {

@@ -1,8 +1,5 @@
 <resources>
-    <style name="BookBrowseShelfTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
-        <item name="android:textSize">26sp</item>
-    </style>
     <style name="BookBrowseDiscoveryTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
-        <item name="android:textSize">22sp</item>
+        <item name="android:textSize">19sp</item>
     </style>
 </resources>

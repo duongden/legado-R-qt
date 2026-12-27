@@ -6,4 +6,5 @@
     <string name="app_appearance_editorial_summary">Nền giấy dịu, tiêu đề chữ có chân và điểm nhấn màu đất. Áp dụng cho cả app và trình đọc.</string>
     <string name="app_appearance_neumorphism">Neumorphism</string>
     <string name="app_appearance_neumorphism_summary">Nền xanh xám dịu, nút nổi và ô nhập lõm. Áp dụng cho cả app và trình đọc.</string>
+    <string name="app_appearance_apply_ink_colors">Áp dụng màu Xanh mực</string>
 </resources>

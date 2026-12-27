@@ -5,16 +5,18 @@ import android.view.ViewGroup
 import io.legado.app.base.adapter.ItemViewHolder
 import io.legado.app.base.adapter.RecyclerAdapter
 import io.legado.app.databinding.ItemSearchListBinding
+import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.primaryTextColor
-import io.legado.app.utils.hexString
+import io.legado.app.lib.theme.titleTypeface
+import io.legado.app.utils.TranslateUtils
+import io.legado.app.utils.setTranslatedBookText
+import androidx.core.view.isVisible
 
 
 class SearchContentAdapter(context: Context, val callback: Callback) :
     RecyclerAdapter<SearchResult, ItemSearchListBinding>(context) {
-
-    val textColor = context.primaryTextColor.hexString.substring(2)
-    val accentColor = context.accentColor.hexString.substring(2)
 
     override fun getViewBinding(parent: ViewGroup): ItemSearchListBinding {
         return ItemSearchListBinding.inflate(inflater, parent, false)
@@ -27,19 +29,22 @@ class SearchContentAdapter(context: Context, val callback: Callback) :
         payloads: MutableList<Any>
     ) {
         binding.run {
-            val isDur = callback.durChapterIndex() == item.chapterIndex
-            if (payloads.isEmpty()) {
-                tvSearchResult.text = item.getHtmlCompat(textColor, accentColor)
-                tvSearchResult.paint.isFakeBoldText = isDur
-            }
+            val rowContext = root.context
+            val isCurrent = callback.durChapterIndex() == item.chapterIndex
+            tvSearchChapter.isVisible = item.chapterTitle.isNotBlank()
+            tvSearchChapter.setTranslatedBookText(item.chapterTitle, TranslateUtils.Kind.TITLE)
+            tvSearchChapter.typeface = rowContext.titleTypeface()
+            tvSearchChapter.setTextColor(if (isCurrent) rowContext.accentColor else rowContext.secondaryTextColor)
+            tvSearchResult.setTextColor(rowContext.primaryTextColor)
+            tvSearchResult.text = item.highlightedSnippet(rowContext.accentColor, AppConfig.isEInkMode)
+            root.isSelected = isCurrent
         }
     }
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemSearchListBinding) {
         holder.itemView.setOnClickListener {
-            getItem(holder.layoutPosition)?.let {
-                if (it.query.isNotBlank()) callback.openSearchResult(it, holder.layoutPosition)
-            }
+            val index = holder.bindingAdapterPosition
+            if (index >= 0) getItem(index)?.let { callback.openSearchResult(it, index) }
         }
     }
 

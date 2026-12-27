@@ -18,6 +18,12 @@
 
         <io.legado.app.lib.prefs.SwitchPreference
             android:defaultValue="false"
+            android:key="blockBackgroundSourceNavigation"
+            android:summary="@string/block_background_source_navigation_summary"
+            android:title="@string/block_background_source_navigation" />
+
+        <io.legado.app.lib.prefs.SwitchPreference
+            android:defaultValue="false"
             android:key="auto_refresh"
             android:summary="@string/ps_auto_refresh"
             android:title="@string/pt_auto_refresh"
@@ -80,6 +86,13 @@
             app:entries="@array/epub_read_engine_entries"
             app:entryValues="@array/epub_read_engine_values"
             app:iconSpaceReserved="false" />
+
+        <io.legado.app.lib.prefs.NameListPreference
+            android:key="textReadEngine"
+            android:summary="@string/text_read_engine_summary"
+            android:title="@string/text_read_engine"
+            app:entries="@array/text_read_engine_entries"
+            app:entryValues="@array/text_read_engine_values" />
 
         <io.legado.app.lib.prefs.Preference
             android:key="localPassword"

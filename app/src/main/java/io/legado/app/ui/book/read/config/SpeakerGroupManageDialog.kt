@@ -22,13 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,12 +59,14 @@ import io.legado.app.help.readaloud.speech.SpeechVoiceEngineGroup
 import io.legado.app.help.readaloud.speech.SpeechVoiceGroupRepository
 import io.legado.app.help.readaloud.speech.SpeechVoiceOption
 import io.legado.app.help.readaloud.speech.SpeechRoute
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.ui.widget.compose.LegadoComposeTheme
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.toMiuixPalette
@@ -457,9 +457,7 @@ private fun SpeakerGroupManageScreen(
     val engineGroups = remember(httpTtsList) {
         SpeechVoiceCatalogRepository.allGroups(context, httpTtsList, includeSystem = true)
     }
-    CompositionLocalProvider(
-        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FontFamily(context.uiTypeface()))
-    ) {
+    LegadoComposeTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = colors.page,
@@ -912,7 +910,7 @@ private fun SpeakerOptionSelectRow(
         modifier = Modifier.fillMaxWidth(),
         color = when {
             exists -> colors.card.copy(alpha = 0.55f)
-            selected -> colors.accent.copy(alpha = 0.14f)
+            selected -> colors.selectionFill
             else -> colors.card
         },
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
@@ -976,7 +974,7 @@ private fun EngineChip(
 ) {
     Surface(
         onClick = onClick,
-        color = if (selected) colors.accent.copy(alpha = 0.14f) else colors.card,
+        color = if (selected) colors.selectionFill else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
@@ -1005,7 +1003,7 @@ private fun SpeakerActionButton(
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius())
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(fixedUiText(text), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(fixedUiText(text), color = colors.onAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -1038,8 +1036,10 @@ private data class SpeakerManageColors(
     val text: Color,
     val subText: Color,
     val stroke: Color,
+    val selectionFill: Color,
     val accent: Color,
-    val danger: Color
+    val danger: Color,
+    val onAccent: Color
 )
 
 @Composable
@@ -1047,6 +1047,7 @@ private fun rememberSpeakerManageColors(): SpeakerManageColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
     val appearance = ReaderSheetStyle.appearancePalette(context)
+    val defaultPalette = appearance?.takeIf { AppAppearance.current(context) == AppAppearance.Style.DEFAULT }
     val accent = context.accentColor
     return SpeakerManageColors(
         page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
@@ -1055,7 +1056,9 @@ private fun rememberSpeakerManageColors(): SpeakerManageColors {
         subText = Color(context.secondaryTextColor),
         stroke = Color.Transparent,
         accent = Color(accent),
-        danger = Color(ColorUtils.blendColors(0xffff4444.toInt(), accent, 0.08f))
+        onAccent = Color(context.onAppAccentColor(accent)),
+        selectionFill = defaultPalette?.let { Color(it.field) } ?: Color(accent).copy(alpha = 0.14f),
+        danger = if (defaultPalette != null) colorResource(ReaderSheetStyle.errorInkRes(night)) else Color(ColorUtils.blendColors(0xffff4444.toInt(), accent, 0.08f))
     )
 }
 

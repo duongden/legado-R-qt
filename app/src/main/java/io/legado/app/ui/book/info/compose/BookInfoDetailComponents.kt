@@ -18,20 +18,18 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.ImageView
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,16 +37,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -61,9 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,16 +69,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -99,10 +90,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import io.legado.app.ui.widget.compose.translatedUiString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
@@ -111,23 +106,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.legado.app.ui.widget.compose.AppManagementPalette
 import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.releaseComposeImage
-import androidx.compose.ui.zIndex
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BookInfoQuickActionConfig
-import io.legado.app.help.config.BookInfoComponentConfig
+import io.legado.app.help.config.BookInfoAccentPreset
 import io.legado.app.help.config.BookInfoQuickActionItem
 import io.legado.app.help.config.BookInfoQuickActionType
 import io.legado.app.help.book.BookCloudEntryMode
-import io.legado.app.help.glide.ImageLoader
 import io.legado.app.help.webView.WebJsExtensions.Companion.getInjectionString
-import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.composeActionRadius
-import io.legado.app.lib.theme.composePanelRadius
-import io.legado.app.lib.theme.primaryTextColor
-import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.themeTabBackgroundColorOrDefault
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.ui.association.OnLineImportActivity
 import io.legado.app.ui.book.info.BookInfoUseWebHost
 import io.legado.app.ui.book.info.BookInfoTocPhase
@@ -143,12 +135,7 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.setHtml
 import io.legado.app.utils.setMarkdown
-import com.bumptech.glide.Glide
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -187,7 +174,12 @@ data class BookInfoUiState(
     val hasCustomButton: Boolean = false,
     val hasSourceLogin: Boolean = false,
     val hasBookSource: Boolean = false,
+    val canChangeSource: Boolean = false,
     val canUpdate: Boolean = true,
+    val isLocal: Boolean = false,
+    val isLocalTxt: Boolean = false,
+    val splitLongChapters: Boolean = false,
+    val confirmRemoval: Boolean = true,
     val cloudEntryMode: BookCloudEntryMode = BookCloudEntryMode.CACHE_PACKAGE,
     val loading: Boolean = false
 ) {
@@ -199,6 +191,12 @@ data class BookInfoActions(
     val onBack: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onRefreshToc: () -> Unit = {},
+    val onShare: () -> Unit = {},
+    val onPin: () -> Unit = {},
+    val onUploadLocal: () -> Unit = {},
+    val onShowLog: () -> Unit = {},
+    val onSplitLongChapters: (Boolean) -> Unit = {},
+    val onConfirmRemovalChanged: (Boolean) -> Unit = {},
     val onRead: () -> Unit = {},
     val onShelf: () -> Unit = {},
     val onChangeCover: () -> Unit = {},
@@ -228,7 +226,6 @@ data class BookInfoActions(
     val onClearCache: () -> Unit = {},
     val onSetupWebIntro: (WebView) -> Unit = {},
     val onRefreshEnabledChanged: (Boolean) -> Unit = {},
-    val onQuickActionsChanged: () -> Unit = {},
     val onIntroButtonClick: (String, String) -> Unit = { _, _ -> },
     val onIntroImageClick: (String) -> Unit = {},
     val onIntroImageLongClick: (String) -> Unit = {}
@@ -236,22 +233,14 @@ data class BookInfoActions(
 
 @Immutable
 data class BookInfoComposeColors(
-    val background: Color,
     val contentBackground: Color,
-    val contentTop: Color,
     val surface: Color,
     val surfaceVariant: Color,
     val primaryText: Color,
     val secondaryText: Color,
     val accent: Color,
     val accentContainer: Color,
-    val metricTop: Color,
-    val metricBottom: Color,
-    val metricText: Color,
-    val metricSecondaryText: Color,
-    val metricHighlight: Color,
-    val actionText: Color,
-    val scrim: Color
+    val actionText: Color
 )
 
 @Immutable
@@ -266,313 +255,55 @@ data class BookInfoComposeStyle(
     val metrics: BookInfoComposeMetrics
 )
 
-private enum class BookInfoMetricPreviewType {
+internal enum class BookInfoMetricPreviewType {
     Source,
     Toc,
     Gallery
 }
 
-private data class BookInfoMetricPreview(
+internal data class BookInfoMetricPreview(
     val type: BookInfoMetricPreviewType,
     val anchorBounds: Rect
 )
 
-@Stable
-fun bookInfoComposeStyle(context: Context, coverColor: Int? = null): BookInfoComposeStyle {
-    val night = AppConfig.isNightTheme
-    val coverAccent = coverColor ?: context.accentColor
-    val accent = BookInfoComponentConfig.loadAccent().color(night) ?: if (night) {
-        coverAccent.coverTone(saturation = 0.58f, value = 0.72f)
-    } else {
-        coverAccent.coverTone(saturation = 0.50f, value = 0.62f)
+@Composable
+internal fun bookInfoPageStyle(
+    palette: AppManagementPalette,
+    preset: BookInfoAccentPreset
+): BookInfoComposeStyle {
+    val context = LocalContext.current
+    val colors = palette.settings
+    val override = if (AppAppearance.isEnabled(context) || AppConfig.isEInkMode) null else {
+        preset.color(AppConfig.isNightTheme)
     }
-    val pageBackground = if (night) {
-        coverAccent.coverTone(saturation = 0.34f, value = 0.09f)
-    } else {
-        coverAccent.coverTone(saturation = 0.24f, value = 0.86f)
+    val accent = override?.let { Color(it) } ?: colors.accent
+    val onAccent = when {
+        override == null -> colors.onAccent
+        ColorUtils.isColorLight(override) -> Color(0xff202124)
+        else -> Color.White
     }
-    val contentBackground = if (night) {
-        coverAccent.coverTone(saturation = 0.30f, value = 0.13f)
-    } else {
-        coverAccent.coverTone(saturation = 0.30f, value = 0.82f)
-    }
-    val contentTop = if (night) {
-        coverAccent.coverTone(saturation = 0.42f, value = 0.20f)
-    } else {
-        coverAccent.coverTone(saturation = 0.38f, value = 0.68f)
-    }
-    val surface = if (night) {
-        coverAccent.coverTone(saturation = 0.26f, value = 0.18f)
-    } else {
-        coverAccent.coverTone(saturation = 0.20f, value = 0.86f)
-    }
-    val variant = if (night) {
-        coverAccent.coverTone(saturation = 0.28f, value = 0.22f)
-    } else {
-        coverAccent.coverTone(saturation = 0.26f, value = 0.76f)
-    }
-    val accentContainer = if (night) {
-        coverAccent.coverTone(saturation = 0.38f, value = 0.24f)
-    } else {
-        coverAccent.coverTone(saturation = 0.32f, value = 0.72f)
-    }
-    val metricTop = if (night) {
-        coverAccent.coverTone(saturation = 0.34f, value = 0.24f)
-    } else {
-        coverAccent.coverTone(saturation = 0.30f, value = 0.80f)
-    }
-    val metricBottom = if (night) {
-        coverAccent.coverTone(saturation = 0.30f, value = 0.18f)
-    } else {
-        coverAccent.coverTone(saturation = 0.36f, value = 0.68f)
-    }
-    val actionText = if (ColorUtils.isColorLight(accent)) 0xff202124.toInt() else 0xffffffff.toInt()
-    val scrim = if (night) {
-        coverAccent.coverTone(saturation = 0.52f, value = 0.07f)
-    } else {
-        coverAccent.coverTone(saturation = 0.44f, value = 0.18f)
-    }
-    val primaryText = context.primaryTextColor
-    val secondaryText = context.secondaryTextColor
     return BookInfoComposeStyle(
         colors = BookInfoComposeColors(
-            background = Color(pageBackground),
-            contentBackground = Color(contentBackground),
-            contentTop = Color(contentTop),
-            surface = Color(surface),
-            surfaceVariant = Color(variant),
-            primaryText = Color(primaryText),
-            secondaryText = Color(secondaryText),
-            accent = Color(accent),
-            accentContainer = Color(accentContainer),
-            metricTop = Color(metricTop),
-            metricBottom = Color(metricBottom),
-            metricText = Color(primaryText),
-            metricSecondaryText = Color(secondaryText),
-            metricHighlight = Color(if (night) 0x3dffffff else 0x80ffffff),
-            actionText = Color(actionText),
-            scrim = Color(scrim)
+            contentBackground = colors.page,
+            surface = colors.page,
+            surfaceVariant = palette.miuix.surfaceVariant,
+            primaryText = colors.primaryText,
+            secondaryText = colors.secondaryText,
+            accent = accent,
+            accentContainer = if (override == null && context.usesDefaultAppColors()) {
+                Color(context.themeTabBackgroundColorOrDefault())
+            } else accent.copy(alpha = 0.10f),
+            actionText = onAccent
         ),
         metrics = BookInfoComposeMetrics(
-            panelRadius = context.composePanelRadius(),
-            actionRadius = context.composeActionRadius()
+            panelRadius = palette.miuix.panelRadius ?: 18.dp,
+            actionRadius = palette.miuix.actionRadius ?: 12.dp
         )
     )
 }
 
-private fun Int.coverTone(saturation: Float, value: Float): Int {
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(this, hsv)
-    hsv[1] = saturation.coerceIn(0f, 1f)
-    hsv[2] = value.coerceIn(0f, 1f)
-    return android.graphics.Color.HSVToColor(hsv)
-}
-
 @Composable
-fun BookInfoComposeRoute(
-    state: BookInfoUiState,
-    actions: BookInfoActions,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var coverColor by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(state.coverPath) {
-        coverColor = loadCoverThemeColor(context, state.coverPath)
-    }
-    val configuration = LocalConfiguration.current
-    val night = AppConfig.isNightTheme
-    val style = remember(context, coverColor, configuration, night) {
-        bookInfoComposeStyle(context, coverColor)
-    }
-    var showMoreMenu by remember { mutableStateOf(false) }
-    var showQuickActionEditor by remember { mutableStateOf(false) }
-    var showCloudEntrySelector by remember { mutableStateOf(false) }
-    var quickActionConfigVersion by remember { mutableStateOf(0) }
-    var metricPreview by remember { mutableStateOf<BookInfoMetricPreview?>(null) }
-    var metricPreviewVisible by remember { mutableStateOf(false) }
-    var rootSize by remember { mutableStateOf(IntSize.Zero) }
-    val pageScrollState = rememberScrollState()
-    val refreshAtTop by remember {
-        derivedStateOf { pageScrollState.value == 0 }
-    }
-    LaunchedEffect(refreshAtTop) {
-        actions.onRefreshEnabledChanged(refreshAtTop)
-    }
-    val hasWebIntro = state.intro.startsWith("<useweb>", ignoreCase = true)
-    var webIntroExpandPages by remember(state.bookUrl, state.intro) { mutableStateOf(2) }
-    val shouldExpandWebIntro by remember(hasWebIntro) {
-        derivedStateOf {
-            hasWebIntro &&
-                pageScrollState.maxValue > 0 &&
-                pageScrollState.value >= pageScrollState.maxValue - 96
-        }
-    }
-    LaunchedEffect(shouldExpandWebIntro) {
-        if (shouldExpandWebIntro && webIntroExpandPages < 36) {
-            webIntroExpandPages += 2
-        }
-    }
-    LaunchedEffect(metricPreviewVisible, metricPreview) {
-        if (!metricPreviewVisible && metricPreview != null) {
-            delay(190)
-            if (!metricPreviewVisible) {
-                metricPreview = null
-            }
-        }
-    }
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .onSizeChanged { rootSize = it }
-            .background(
-                Brush.verticalGradient(
-                    0f to style.colors.contentTop,
-                    0.34f to style.colors.contentBackground,
-                    1f to style.colors.background
-                )
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(pageScrollState),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 548.dp)
-            ) {
-                BookInfoCoverBackdrop(
-                    coverPath = state.coverPath,
-                    style = style,
-                    scrollState = pageScrollState,
-                    modifier = Modifier.matchParentSize()
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .statusBarsPadding()
-                        .padding(top = 72.dp)
-                        .padding(horizontal = 18.dp)
-                        .padding(bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    BookInfoPosterHero(state, actions, style)
-                    BookInfoStatusStrip(
-                        state = state,
-                        actions = actions,
-                        style = style,
-                        configVersion = quickActionConfigVersion,
-                        onSelectCloudEntry = { showCloudEntrySelector = true },
-                        onPreviewStart = {
-                            metricPreview = it
-                            metricPreviewVisible = true
-                        },
-                        onPreviewEnd = {
-                            metricPreviewVisible = false
-                        }
-                    )
-                }
-            }
-            BookInfoContentPanel(style = style) {
-                BookInfoIntroPanel(
-                    intro = state.intro,
-                    state = state,
-                    actions = actions,
-                    style = style,
-                    webIntroExpandPages = webIntroExpandPages
-                )
-            }
-            Spacer(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(116.dp)
-                    .background(style.colors.contentBackground)
-            )
-        }
-        BookInfoBottomActions(
-            state = state,
-            actions = actions,
-            style = style,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-        )
-        BookInfoTopGradient(
-            style = style,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        )
-        BookInfoFloatingTopBar(
-            style = style,
-            onBack = actions.onBack,
-            onMore = { showMoreMenu = true },
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-        )
-        if (state.loading) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .align(Alignment.TopEnd)
-                    .padding(top = 58.dp, end = 24.dp)
-                    .size(22.dp),
-                color = style.colors.accent,
-                strokeWidth = 2.dp
-            )
-        }
-        if (showMoreMenu) {
-            BookInfoMoreActionSheet(
-                state = state,
-                style = style,
-                actions = actions,
-                onEditQuickActions = {
-                    showMoreMenu = false
-                    showQuickActionEditor = true
-                },
-                onDismiss = { showMoreMenu = false }
-            )
-        }
-        if (showQuickActionEditor) {
-            BookInfoQuickActionEditDialog(
-                state = state,
-                style = style,
-                onDismiss = { showQuickActionEditor = false },
-                onSaved = {
-                    quickActionConfigVersion += 1
-                    actions.onQuickActionsChanged()
-                }
-            )
-        }
-        if (showCloudEntrySelector) {
-            BookInfoCloudEntrySelectorDialog(
-                state = state,
-                style = style,
-                actions = actions,
-                onDismiss = { showCloudEntrySelector = false }
-            )
-        }
-        metricPreview?.let { preview ->
-            BookInfoMetricPreviewOverlay(
-                preview = preview,
-                state = state,
-                style = style,
-                rootSize = rootSize,
-                visible = metricPreviewVisible,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(4f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun BookInfoStatusStrip(
+internal fun BookInfoStatusStrip(
     state: BookInfoUiState,
     actions: BookInfoActions,
     style: BookInfoComposeStyle,
@@ -581,54 +312,32 @@ private fun BookInfoStatusStrip(
     onPreviewStart: (BookInfoMetricPreview) -> Unit,
     onPreviewEnd: () -> Unit
 ) {
-    val configuredItems = remember(configVersion) {
-        BookInfoQuickActionConfig.load()
+    val configuredItems = remember(configVersion) { BookInfoQuickActionConfig.load() }
+    val configuredActions = configuredItems.mapNotNull { item ->
+        item.toQuickActionUi(state, actions, onSelectCloudEntry)
     }
-    val configuredActions = mutableListOf<BookInfoQuickActionUi>()
-    configuredItems.forEach { item ->
-        item.toQuickActionUi(
-            state = state,
-            actions = actions,
-            onSelectCloudEntry = onSelectCloudEntry
-        )?.let(configuredActions::add)
-    }
-    val quickActions = configuredActions.takeIf { it.isNotEmpty() }
-        ?: defaultBookInfoQuickActions(state, actions, onSelectCloudEntry)
-    val rows = quickActions.chunked(3)
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        rows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                row.forEach { quickAction ->
-                    BookInfoMetricBox(
-                        label = quickAction.label,
-                        value = quickAction.value,
-                        suffix = quickAction.suffix,
-                        modifier = Modifier.weight(1f),
-                        style = style,
-                        onLongPressStart = { bounds ->
-                            quickAction.previewType?.let {
-                                onPreviewStart(BookInfoMetricPreview(it, bounds))
-                            }
-                        },
-                        onPressEnd = onPreviewEnd,
-                        onClick = quickAction.onClick
-                    )
-                }
-            }
+    val quickActions = configuredActions.ifEmpty {
+        BookInfoQuickActionConfig.defaults().mapNotNull { item ->
+            item.toQuickActionUi(state, actions, onSelectCloudEntry)
         }
+    }
+    BookInfoUtilityGrid(quickActions.size) { index, modifier ->
+        val action = quickActions[index]
+        BookInfoUtilityButton(
+            action = action,
+            modifier = modifier,
+            style = style,
+            onLongPressStart = { bounds ->
+                action.previewType?.let { onPreviewStart(BookInfoMetricPreview(it, bounds)) }
+            },
+            onPressEnd = onPreviewEnd
+        )
     }
 }
 
 private data class BookInfoQuickActionUi(
+    val icon: Int,
     val label: String,
-    val value: String,
-    val suffix: String = "",
     val previewType: BookInfoMetricPreviewType? = null,
     val onClick: () -> Unit
 )
@@ -640,162 +349,83 @@ private fun BookInfoQuickActionItem.toQuickActionUi(
     onSelectCloudEntry: () -> Unit
 ): BookInfoQuickActionUi? {
     if (!enabled) return null
+    val label = alias.ifBlank { type.editorTitle() }
     return when (type) {
-        BookInfoQuickActionType.SOURCE -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.book_source) },
-            value = translatedText(state.originName.cleanBookInfoValue()),
-            previewType = BookInfoMetricPreviewType.Source,
-            onClick = actions.onChangeSource
-        )
-        BookInfoQuickActionType.TOC -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.book_info_toc_label) },
-            value = if (state.chapterCount > 0) "${state.chapterCount}" else translatedUiString(R.string.view_toc),
-            suffix = if (state.chapterCount > 0) translatedUiString(R.string.chapter) else "",
-            previewType = BookInfoMetricPreviewType.Toc,
-            onClick = actions.onOpenToc
-        )
-        BookInfoQuickActionType.GALLERY -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.book_info_gallery_label) },
-            value = if (state.aiImageCount > 0) "${state.aiImageCount}" else translatedUiString(R.string.ai_image_gallery_empty),
-            previewType = BookInfoMetricPreviewType.Gallery,
-            onClick = actions.onOpenAiGallery
-        )
-        BookInfoQuickActionType.GROUP -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.group) },
-            value = state.groupText.cleanBookInfoValue().ifBlank { translatedUiString(R.string.no_group) },
-            onClick = actions.onChangeGroup
-        )
-        BookInfoQuickActionType.CLOUD -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.book_cloud_entry_mode) },
-            value = when (state.cloudEntryMode) {
-                BookCloudEntryMode.CACHE_PACKAGE -> translatedUiString(R.string.book_cloud_cache_package_mode)
-                BookCloudEntryMode.LIBRARY_CHAPTER -> translatedUiString(R.string.book_cloud_library_chapter_mode)
-            },
-            onClick = onSelectCloudEntry
-        )
-        BookInfoQuickActionType.CUSTOM_BUTTON -> {
-            if (!state.hasCustomButton) return null
-            val customAlias = BookInfoQuickActionConfig.customButtonAlias(state.sourceUrl)
-            BookInfoQuickActionUi(
-                label = translatedUiString(R.string.custom_button),
-                value = customAlias.ifBlank { alias.ifBlank { translatedUiString(R.string.custom_button) } },
-                onClick = actions.onCustomButton
-            )
-        }
-        BookInfoQuickActionType.EDIT_INFO -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.edit) },
-            value = translatedUiString(R.string.book_info_edit),
-            onClick = actions.onEditBookInfo
-        )
-        BookInfoQuickActionType.SHELF -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.bookshelf) },
-            value = if (state.inBookshelf) {
-                translatedUiString(R.string.remove_from_bookshelf)
-            } else {
-                translatedUiString(R.string.add_to_bookshelf)
-            },
-            onClick = actions.onShelf
-        )
-        BookInfoQuickActionType.READ -> BookInfoQuickActionUi(
-            label = alias.ifBlank { translatedUiString(R.string.reading) },
-            value = translatedUiString(R.string.reading),
-            onClick = actions.onRead
-        )
+        BookInfoQuickActionType.SOURCE -> if (state.canChangeSource) {
+            BookInfoQuickActionUi(R.drawable.ic_cfg_source, label, BookInfoMetricPreviewType.Source, actions.onChangeSource)
+        } else null
+        BookInfoQuickActionType.TOC ->
+            BookInfoQuickActionUi(R.drawable.ic_toc, label, BookInfoMetricPreviewType.Toc, actions.onOpenToc)
+        BookInfoQuickActionType.GALLERY ->
+            BookInfoQuickActionUi(R.drawable.ic_image, label, BookInfoMetricPreviewType.Gallery, actions.onOpenAiGallery)
+        BookInfoQuickActionType.GROUP ->
+            BookInfoQuickActionUi(R.drawable.ic_groups, label, onClick = actions.onChangeGroup)
+        BookInfoQuickActionType.CLOUD ->
+            BookInfoQuickActionUi(R.drawable.ic_outline_cloud_24, label, onClick = onSelectCloudEntry)
+        BookInfoQuickActionType.CUSTOM_BUTTON -> if (state.hasCustomButton) {
+            val customLabel = BookInfoQuickActionConfig.customButtonAlias(state.sourceUrl).ifBlank { label }
+            BookInfoQuickActionUi(R.drawable.ic_menu, customLabel, onClick = actions.onCustomButton)
+        } else null
+        BookInfoQuickActionType.EDIT_INFO ->
+            BookInfoQuickActionUi(R.drawable.ic_edit, label, onClick = actions.onEditBookInfo)
+        BookInfoQuickActionType.SHELF ->
+            BookInfoQuickActionUi(R.drawable.ic_book_last, label, onClick = actions.onShelf)
+        BookInfoQuickActionType.READ ->
+            BookInfoQuickActionUi(R.drawable.ic_book_last, label, onClick = actions.onRead)
+        BookInfoQuickActionType.REFRESH ->
+            BookInfoQuickActionUi(R.drawable.ic_refresh_black_24dp, label, onClick = actions.onRefresh)
     }
 }
 
 @Composable
-private fun defaultBookInfoQuickActions(
-    state: BookInfoUiState,
-    actions: BookInfoActions,
-    onSelectCloudEntry: () -> Unit
-): List<BookInfoQuickActionUi> {
-    return listOfNotNull(
-        BookInfoQuickActionItem(BookInfoQuickActionType.SOURCE).toQuickActionUi(state, actions, onSelectCloudEntry),
-        BookInfoQuickActionItem(BookInfoQuickActionType.TOC).toQuickActionUi(state, actions, onSelectCloudEntry),
-        BookInfoQuickActionItem(BookInfoQuickActionType.GALLERY).toQuickActionUi(state, actions, onSelectCloudEntry)
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookInfoMetricBox(
-    label: String,
-    value: String,
-    suffix: String = "",
-    modifier: Modifier = Modifier,
+private fun BookInfoUtilityButton(
+    action: BookInfoQuickActionUi,
+    modifier: Modifier,
     style: BookInfoComposeStyle,
     onLongPressStart: (Rect) -> Unit,
-    onPressEnd: () -> Unit,
-    onClick: () -> Unit
+    onPressEnd: () -> Unit
 ) {
-    val shape = RoundedCornerShape(style.metrics.actionRadius)
     var bounds by remember { mutableStateOf<Rect?>(null) }
-    Box(
-        modifier = modifier
-            .height(74.dp)
-            .shadow(2.dp, shape, clip = false)
-            .clip(shape)
-            .background(style.colors.metricTop.copy(alpha = 0.96f))
+    val button = modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(style.metrics.actionRadius))
+    val interaction = if (action.previewType == null) {
+        Modifier.clickable(role = Role.Button, onClick = action.onClick)
+    } else {
+        val activate by rememberUpdatedState(action.onClick)
+        val onStart by rememberUpdatedState(onLongPressStart)
+        val onEnd by rememberUpdatedState(onPressEnd)
+        Modifier
             .onGloballyPositioned { bounds = it.boundsInRoot() }
-            .pointerInput(onClick, onLongPressStart, onPressEnd) {
+            .pointerInput(action.previewType) {
                 detectTapGestures(
-                    onTap = { onClick() },
-                    onLongPress = { bounds?.let(onLongPressStart) },
+                    onTap = { activate() },
+                    onLongPress = { bounds?.let(onStart) },
                     onPress = {
                         try {
                             awaitRelease()
                         } finally {
-                            onPressEnd()
+                            onEnd()
                         }
                     }
                 )
             }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = value,
-                    color = style.colors.metricText,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (suffix.isNotBlank()) {
-                    Text(
-                        text = translatedUiText(suffix),
-                        color = style.colors.metricSecondaryText,
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
-                }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick { activate(); true }
             }
-            Text(
-                text = translatedUiText(label),
-                color = style.colors.metricSecondaryText,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
+    }
+    Column(
+        modifier = button.then(interaction).padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(painterResource(action.icon), null, tint = style.colors.accent, modifier = Modifier.size(20.dp))
+        Text(action.label, color = style.colors.primaryText, fontSize = 12.sp,
+            lineHeight = 16.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun BookInfoMetricPreviewOverlay(
+internal fun BookInfoMetricPreviewOverlay(
     preview: BookInfoMetricPreview,
     state: BookInfoUiState,
     style: BookInfoComposeStyle,
@@ -1109,6 +739,37 @@ internal fun BookInfoMoreActionSheet(
                     onDismiss()
                     context.startActivity(Intent(context, io.legado.app.ui.config.BookInfoManageActivity::class.java))
                 }
+                BookInfoMoreActionItem(translatedUiString(R.string.share), style) {
+                    onDismiss()
+                    actions.onShare()
+                }
+                if (state.inBookshelf) {
+                    BookInfoMoreActionItem(translatedUiString(R.string.to_top), style) {
+                        onDismiss()
+                        actions.onPin()
+                    }
+                }
+                if (state.isLocal) {
+                    BookInfoMoreActionItem(translatedUiString(R.string.upload_to_remote), style) {
+                        onDismiss()
+                        actions.onUploadLocal()
+                    }
+                }
+                if (state.isLocalTxt) {
+                    BookInfoToggleActionItem(translatedUiString(R.string.split_long_chapter), state.splitLongChapters, style) {
+                        onDismiss()
+                        actions.onSplitLongChapters(!state.splitLongChapters)
+                    }
+                }
+                if (state.inBookshelf) {
+                    BookInfoToggleActionItem(translatedUiString(R.string.delete_alert), state.confirmRemoval, style) {
+                        actions.onConfirmRemovalChanged(!state.confirmRemoval)
+                    }
+                }
+                BookInfoMoreActionItem(translatedUiString(R.string.log), style) {
+                    onDismiss()
+                    actions.onShowLog()
+                }
                 if (state.hasSourceLogin) {
                     BookInfoMoreActionItem(translatedUiString(R.string.login), style) {
                         onDismiss()
@@ -1130,6 +791,10 @@ internal fun BookInfoMoreActionSheet(
                     }
                 }
                 if (state.hasBookSource) {
+                    BookInfoMoreActionItem(translatedUiString(R.string.edit_source), style) {
+                        onDismiss()
+                        actions.onEditSource()
+                    }
                     BookInfoToggleActionItem(
                         text = translatedUiString(R.string.allow_update),
                         checked = state.canUpdate,
@@ -1252,7 +917,7 @@ private fun BookInfoToggleActionItem(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.94f))
+                        .background(style.colors.actionText)
                 )
             }
         }
@@ -1376,7 +1041,7 @@ private fun BookInfoCenterDialog(
 }
 
 @Composable
-private fun BookInfoQuickActionEditDialog(
+internal fun BookInfoQuickActionEditDialog(
     state: BookInfoUiState,
     style: BookInfoComposeStyle,
     onDismiss: () -> Unit,
@@ -1528,7 +1193,7 @@ private fun BookInfoQuickActionEditRow(
             onValueChange = onAliasChange,
             singleLine = true,
             label = { Text(translatedUiString(R.string.book_info_quick_action_alias)) },
-            placeholder = { Text(item.type.defaultAliasPlaceholder()) },
+            placeholder = { Text(item.type.editorTitle()) },
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = style.colors.accent,
@@ -1546,469 +1211,17 @@ private fun BookInfoQuickActionEditRow(
 @Composable
 private fun BookInfoQuickActionType.editorTitle(): String {
     return when (this) {
-        BookInfoQuickActionType.SOURCE -> translatedUiString(R.string.book_source)
+        BookInfoQuickActionType.SOURCE -> translatedUiString(R.string.change_origin)
         BookInfoQuickActionType.TOC -> translatedUiString(R.string.book_info_toc_label)
         BookInfoQuickActionType.GALLERY -> translatedUiString(R.string.book_info_gallery_label)
-        BookInfoQuickActionType.GROUP -> translatedUiString(R.string.group)
+        BookInfoQuickActionType.GROUP -> translatedUiString(R.string.group_select)
         BookInfoQuickActionType.CLOUD -> translatedUiString(R.string.book_cloud_entry_mode)
         BookInfoQuickActionType.CUSTOM_BUTTON -> translatedUiString(R.string.custom_button)
         BookInfoQuickActionType.EDIT_INFO -> translatedUiString(R.string.book_info_edit)
         BookInfoQuickActionType.SHELF -> translatedUiString(R.string.bookshelf)
         BookInfoQuickActionType.READ -> translatedUiString(R.string.reading)
+        BookInfoQuickActionType.REFRESH -> translatedUiString(R.string.refresh)
     }
-}
-
-@Composable
-private fun BookInfoQuickActionType.defaultAliasPlaceholder(): String {
-    return when (this) {
-        BookInfoQuickActionType.SOURCE -> translatedUiString(R.string.book_source)
-        BookInfoQuickActionType.TOC -> translatedUiString(R.string.book_info_toc_label)
-        BookInfoQuickActionType.GALLERY -> translatedUiString(R.string.book_info_gallery_label)
-        BookInfoQuickActionType.GROUP -> translatedUiString(R.string.group)
-        BookInfoQuickActionType.CLOUD -> translatedUiString(R.string.book_cloud_entry_mode)
-        BookInfoQuickActionType.CUSTOM_BUTTON -> translatedUiString(R.string.custom_button)
-        BookInfoQuickActionType.EDIT_INFO -> translatedUiString(R.string.book_info_edit)
-        BookInfoQuickActionType.SHELF -> translatedUiString(R.string.bookshelf)
-        BookInfoQuickActionType.READ -> translatedUiString(R.string.reading)
-    }
-}
-
-@Composable
-private fun BookInfoFloatingTopBar(
-    style: BookInfoComposeStyle,
-    onBack: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        BookInfoTopIcon(
-            iconRes = R.drawable.ic_back,
-            contentDescription = translatedUiString(R.string.back),
-            style = style,
-            onClick = onBack
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        BookInfoTopIcon(
-            iconRes = R.drawable.ic_more_vert,
-            contentDescription = translatedUiString(R.string.more),
-            style = style,
-            onClick = onMore
-        )
-    }
-}
-
-@Composable
-private fun BookInfoTopGradient(
-    style: BookInfoComposeStyle,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .height(132.dp)
-            .background(
-                Brush.verticalGradient(
-                    0f to style.colors.scrim.copy(alpha = 0.38f),
-                    0.58f to style.colors.scrim.copy(alpha = 0.10f),
-                    1f to Color.Transparent
-                )
-            )
-    )
-}
-
-@Composable
-private fun BookInfoTopIcon(
-    iconRes: Int,
-    contentDescription: String,
-    style: BookInfoComposeStyle,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(style.colors.scrim.copy(alpha = 0.30f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(21.dp)
-        )
-    }
-}
-
-@Composable
-private fun BookInfoCoverBackdrop(
-    coverPath: String?,
-    style: BookInfoComposeStyle,
-    scrollState: ScrollState,
-    modifier: Modifier = Modifier
-) {
-    val density = LocalDensity.current.density
-    val blurEffects = remember(density) {
-        List(41) { step ->
-            if (step == 0) null else {
-                val radius = step * 0.25f * density
-                BlurEffect(radius, radius, TileMode.Decal)
-            }
-        }
-    }
-    Box(modifier = modifier.background(style.colors.contentTop)) {
-        BookInfoBackdropImage(
-            path = coverPath,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = scrollState.value * 0.22f
-                    scaleX = 1.06f
-                    scaleY = 1.06f
-                }
-                .graphicsLayer {
-                    val blurStep = (scrollState.value / 72f * 4f).roundToInt().coerceIn(0, 40)
-                    renderEffect = blurEffects[blurStep]
-                    clip = true
-                }
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val alpha = (0.15f + scrollState.value / 1800f).coerceIn(0.15f, 0.34f)
-                    drawRect(style.colors.scrim.copy(alpha = alpha))
-                }
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to style.colors.scrim.copy(alpha = 0.22f),
-                        0.36f to style.colors.scrim.copy(alpha = 0.04f),
-                        0.70f to style.colors.contentTop.copy(alpha = 0.62f),
-                        0.90f to style.colors.contentTop.copy(alpha = 0.90f),
-                        1f to style.colors.contentTop
-                    )
-                )
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
-@Composable
-private fun BookInfoPosterHero(
-    state: BookInfoUiState,
-    actions: BookInfoActions,
-    style: BookInfoComposeStyle
-) {
-    val textShadow = with(LocalDensity.current) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.95f),
-            offset = Offset(0f, 1.dp.toPx()),
-            blurRadius = 3.dp.toPx()
-        )
-    }
-    val heroTextStyle = TextStyle(shadow = textShadow)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 232.dp)
-            .padding(top = 22.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        BookCoverImage(
-            path = state.coverPath,
-            name = state.name,
-            author = state.author,
-            sourceOrigin = null,
-            modifier = Modifier
-                .width(126.dp)
-                .aspectRatio(0.75f)
-                .combinedClickable(
-                    onClick = actions.onChangeCover,
-                    onLongClick = actions.onPreviewCover
-                ),
-            style = CoverImageView.CoverStyle.DETAIL,
-            fillBounds = true
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = translatedText(state.name).ifBlank { translatedUiString(R.string.book_name) },
-                style = heroTextStyle,
-                color = Color.White,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.combinedClickable(
-                    onClick = actions.onNameClick,
-                    onLongClick = actions.onNameLongClick
-                )
-            )
-            Text(
-                text = translatedText(state.author).ifBlank { translatedUiString(R.string.author) },
-                style = heroTextStyle,
-                color = Color.White.copy(alpha = 0.82f),
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.combinedClickable(
-                    onClick = actions.onAuthorClick,
-                    onLongClick = actions.onAuthorLongClick
-                )
-            )
-            if (state.latestChapterTitle.isNotBlank()) {
-                Text(
-                    text = translatedText(state.latestChapterTitle, io.legado.app.utils.TranslateUtils.Kind.TITLE),
-                    style = heroTextStyle,
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.5.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (state.readTimeText.isNotBlank()) {
-                Text(
-                    text = state.readTimeText,
-                    style = heroTextStyle,
-                    color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 12.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            val tags = remember(state.kinds, state.customTags) {
-                (state.kinds + state.customTags)
-                    .map(String::trim)
-                    .filter(String::isNotEmpty)
-                    .distinctBy { it.lowercase(Locale.ROOT) }
-            }
-            if (tags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    tags.forEach { tag ->
-                        BookInfoPosterChip(if (tag in state.kinds) translatedText(tag) else tag, style)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BookInfoPosterChip(
-    text: String,
-    style: BookInfoComposeStyle
-) {
-    Text(
-        text = text,
-        color = Color.White,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(style.metrics.actionRadius))
-            .background(style.colors.scrim.copy(alpha = 0.64f))
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-    )
-}
-
-@Composable
-private fun BookInfoContentPanel(
-    style: BookInfoComposeStyle,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to style.colors.contentTop,
-                    0.24f to style.colors.contentBackground,
-                    1f to style.colors.contentBackground
-                )
-            )
-            .padding(top = 10.dp)
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun BookInfoIntroPanel(
-    intro: String,
-    state: BookInfoUiState,
-    actions: BookInfoActions,
-    style: BookInfoComposeStyle,
-    webIntroExpandPages: Int
-) {
-    val displayIntro = translatedText(intro).ifBlank { translatedUiString(R.string.intro_show_null) }
-    val isWebIntro = intro.startsWith("<useweb>", ignoreCase = true)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = if (isWebIntro) 0.dp else 22.dp,
-                end = if (isWebIntro) 0.dp else 22.dp,
-                bottom = 12.dp
-            ),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
-    ) {
-        if (isWebIntro) {
-            BookInfoIntroContent(
-                rawIntro = translatedText(intro),
-                state = state,
-                actions = actions,
-                style = style,
-                webIntroExpandPages = webIntroExpandPages
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(style.metrics.panelRadius))
-                    .background(style.colors.surface.copy(alpha = 0.28f))
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                BookInfoIntroContent(
-                    rawIntro = displayIntro,
-                    state = state,
-                    actions = actions,
-                    style = style,
-                    webIntroExpandPages = webIntroExpandPages
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BookInfoBottomActions(
-    state: BookInfoUiState,
-    actions: BookInfoActions,
-    style: BookInfoComposeStyle,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.45f to style.colors.contentBackground.copy(alpha = 0.90f),
-                    1f to style.colors.contentBackground
-                )
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BookInfoActionButton(
-                text = translatedUiString(if (state.inBookshelf) R.string.continue_read else R.string.start_read),
-                primary = true,
-                style = style,
-                onClick = actions.onRead,
-                modifier = Modifier.weight(1.25f)
-            )
-            BookInfoActionButton(
-                text = if (state.inBookshelf) {
-                    translatedUiString(R.string.remove_from_bookshelf)
-                } else {
-                    translatedUiString(R.string.add_to_bookshelf)
-                },
-                primary = false,
-                style = style,
-                onClick = actions.onShelf,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun BookInfoActionButton(
-    text: String,
-    primary: Boolean,
-    style: BookInfoComposeStyle,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val background = if (primary) style.colors.accent else style.colors.accentContainer
-    val textColor = if (primary) style.colors.actionText else style.colors.primaryText
-    Box(
-        modifier = modifier
-            .height(52.dp)
-            .shadow(if (primary) 7.dp else 4.dp, RoundedCornerShape(style.metrics.actionRadius), clip = false)
-            .clip(RoundedCornerShape(style.metrics.actionRadius))
-            .background(background)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = textColor,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun BookInfoBackdropImage(
-    path: String?,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    AndroidView(
-        modifier = modifier.background(Color.Transparent),
-        factory = {
-            ImageView(it).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            }
-        },
-        update = { imageView ->
-            val target = path?.takeIf { it.isNotBlank() }
-            val tag = target ?: R.drawable.image_cover_default
-            if (imageView.tag != tag) {
-                imageView.tag = tag
-                if (target == null) {
-                    ImageLoader.load(context, R.drawable.image_cover_default)
-                        .centerCrop()
-                        .into(imageView)
-                } else {
-                    val request = ImageLoader.load(context, target)
-                        .error(R.drawable.image_cover_default)
-                    val currentDrawable = imageView.drawable
-                    if (currentDrawable != null) {
-                        request.placeholder(currentDrawable)
-                    } else {
-                        request.placeholder(R.drawable.image_cover_default)
-                    }
-                    request.centerCrop().into(imageView)
-                }
-            }
-        },
-        onRelease = { it.releaseComposeImage() }
-    )
 }
 
 @Composable
@@ -2531,77 +1744,6 @@ private fun bookInfoUseWebThemeCss(style: BookInfoComposeStyle): String {
           background: transparent !important;
         }
     """.trimIndent()
-}
-
-private suspend fun loadCoverThemeColor(context: Context, coverPath: String?): Int? {
-    if (coverPath.isNullOrBlank()) return null
-    return withContext(Dispatchers.IO) {
-        runCatching {
-            val target = ImageLoader.loadBitmap(context, coverPath)
-                .submit(48, 72)
-            try {
-                runInterruptible { target.get() }.extractThemeColor()
-            } finally {
-                Glide.with(context).clear(target)
-            }
-        }.getOrElse {
-            if (it is CancellationException) throw it
-            null
-        }
-    }
-}
-
-private fun Bitmap.extractThemeColor(): Int? {
-    if (width <= 0 || height <= 0) return null
-    var red = 0L
-    var green = 0L
-    var blue = 0L
-    var weightSum = 0L
-    val stepX = (width / 12).coerceAtLeast(1)
-    val stepY = (height / 16).coerceAtLeast(1)
-    val centerLeft = width * 0.18f
-    val centerRight = width * 0.82f
-    val centerTop = height * 0.12f
-    val centerBottom = height * 0.88f
-    var y = 0
-    while (y < height) {
-        var x = 0
-        while (x < width) {
-            val pixel = getPixel(x, y)
-            val alpha = android.graphics.Color.alpha(pixel)
-            val r = android.graphics.Color.red(pixel)
-            val g = android.graphics.Color.green(pixel)
-            val b = android.graphics.Color.blue(pixel)
-            val max = maxOf(r, g, b)
-            val min = minOf(r, g, b)
-            val brightness = (r + g + b) / 3
-            val chroma = max - min
-            if (alpha > 180 && brightness in 34..232 && chroma > 12) {
-                val centerWeight = if (
-                    x in centerLeft.toInt()..centerRight.toInt() &&
-                    y in centerTop.toInt()..centerBottom.toInt()
-                ) 3L else 1L
-                val colorWeight = centerWeight * (1L + chroma / 36L)
-                red += r * colorWeight
-                green += g * colorWeight
-                blue += b * colorWeight
-                weightSum += colorWeight
-            }
-            x += stepX
-        }
-        y += stepY
-    }
-    if (weightSum <= 0L) return null
-    val avg = android.graphics.Color.rgb(
-        (red / weightSum).toInt().coerceIn(0, 255),
-        (green / weightSum).toInt().coerceIn(0, 255),
-        (blue / weightSum).toInt().coerceIn(0, 255)
-    )
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(avg, hsv)
-    hsv[1] = hsv[1].coerceAtLeast(0.28f).coerceAtMost(0.72f)
-    hsv[2] = hsv[2].coerceIn(0.34f, 0.76f)
-    return android.graphics.Color.HSVToColor(hsv)
 }
 
 private fun String.cleanBookInfoValue(): String {

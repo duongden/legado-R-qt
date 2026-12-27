@@ -16,6 +16,7 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.databinding.ActivityAllBookmarkBinding
 import io.legado.app.ui.file.HandleFileContract
+import io.legado.app.ui.widget.compose.LegadoComposeTheme
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivityForBook
 import io.legado.app.utils.viewbindingdelegate.viewBinding
@@ -32,7 +33,7 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
 
     override val viewModel by viewModels<AllBookmarkViewModel>()
     override val binding by viewBinding(ActivityAllBookmarkBinding::inflate)
-    private val bookmarksState = mutableStateOf<List<Bookmark>>(emptyList())
+    private val bookmarksState = mutableStateOf<List<Bookmark>?>(null)
     private val exportDir = registerForActivityResult(HandleFileContract()) {
         it.uri?.let { uri ->
             when (it.requestCode) {
@@ -47,6 +48,7 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
         lifecycleScope.launch {
             appDb.bookmarkDao.flowAll().catch {
                 AppLog.put("所有书签界面获取数据失败\n${it.localizedMessage}", it)
+                emit(emptyList())
             }.flowOn(IO).collect { bookmarks ->
                 bookmarksState.value = bookmarks
             }
@@ -62,11 +64,13 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             layoutParams = params
             setContent {
-                AllBookmarkScreen(
-                    bookmarks = bookmarksState.value,
-                    onItemClick = ::onItemClick,
-                    onItemLongClick = ::onItemLongClick
-                )
+                LegadoComposeTheme {
+                    AllBookmarkScreen(
+                        bookmarks = bookmarksState.value,
+                        onItemClick = ::onItemClick,
+                        onItemLongClick = ::onItemLongClick
+                    )
+                }
             }
         }
         container.addView(cv, index)

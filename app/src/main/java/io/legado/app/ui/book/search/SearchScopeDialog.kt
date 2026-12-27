@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import io.legado.app.constant.AppLog
 import io.legado.app.data.AppDatabase
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.BookSourcePart
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.ui.widget.compose.AppDialogFrame
 import io.legado.app.ui.widget.compose.AppDialogStyle
 import io.legado.app.ui.widget.compose.ComposeDialogFragment
@@ -283,16 +285,28 @@ private fun ModeChip(
     onClick: () -> Unit,
     style: AppDialogStyle
 ) {
+    val stockColors = LocalContext.current.usesDefaultAppColors()
+    val fill = if (stockColors) {
+        if (selected) style.fieldSurface else Color.Transparent
+    } else {
+        if (selected) style.accent else style.fieldSurface
+    }
+    val labelColor = when {
+        stockColors && selected -> style.accent
+        stockColors -> style.secondaryText
+        selected -> style.onAccent
+        else -> style.primaryText
+    }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(style.actionRadius))
-            .background(if (selected) style.accent else style.fieldSurface)
+            .background(fill)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else style.primaryText,
+            color = labelColor,
             fontFamily = style.bodyFontFamily
         )
     }

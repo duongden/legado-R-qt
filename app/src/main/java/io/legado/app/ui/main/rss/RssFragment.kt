@@ -51,7 +51,9 @@ import io.legado.app.utils.dpToPx
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChange
 import io.legado.app.utils.gone
 import io.legado.app.utils.openUrl
-import io.legado.app.utils.navigationBarHeight
+import io.legado.app.utils.mainBottomBarContentPaddingRes
+import io.legado.app.utils.mainBottomBarInset
+import io.legado.app.utils.usesGestureNavigation
 import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.showDialogFragment
@@ -683,16 +685,15 @@ class RssFragment() : VMBaseFragment<RssViewModel>(R.layout.fragment_rss), MainF
 
     private fun applyWebContainerBottomPadding() {
         val initialPadding = binding.rssWebContainer.paddingBottom
-        val webBottomSpace =
-            resources.getDimensionPixelSize(R.dimen.main_bottom_controls_bottom_padding) +
-                resources.getDimensionPixelSize(R.dimen.main_bottom_bar_height) +
-                5.dpToPx()
         binding.rssWebContainer.setOnApplyWindowInsetsListenerCompat { view, windowInsets ->
+            val webBottomSpace = resources.getDimensionPixelSize(
+                mainBottomBarContentPaddingRes(windowInsets.usesGestureNavigation)
+            )
             view.setPadding(
                 view.paddingLeft,
                 view.paddingTop,
                 view.paddingRight,
-                initialPadding + windowInsets.navigationBarHeight + webBottomSpace
+                initialPadding + windowInsets.mainBottomBarInset + webBottomSpace
             )
             windowInsets
         }

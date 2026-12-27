@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -54,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
@@ -68,16 +68,15 @@ import io.legado.app.help.book.isEpub
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
-import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.getSourceType
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.theme.UiCorner
-import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.rememberThemeUiPalette
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.titleFontFamily
+import io.legado.app.lib.theme.uiFontFamily
 import io.legado.app.ui.book.read.config.rememberReaderMenuDialogStyle
+import io.legado.app.ui.book.read.epub.EpubTemplateSafeAreaPolicy
 import io.legado.app.model.ReadBook
 import io.legado.app.model.SourceCallBack
 import io.legado.app.ui.browser.WebViewActivity
@@ -89,6 +88,7 @@ import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.putPrefBoolean
+import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.startActivity
 
 class ReadMenu @JvmOverloads constructor(
@@ -289,9 +289,6 @@ class ReadMenu @JvmOverloads constructor(
     private var onMenuOutEnd: (() -> Unit)? = null
     private var contentObserver: ContentObserver? = null
 
-    private val immersiveMenu: Boolean
-        get() = AppConfig.readBarStyleFollowPage && !ReadBookConfig.pageHasImageBackground
-
     private val showBrightnessView: Boolean
         get() = context.getPrefBoolean(PreferKey.showBrightnessView, true)
 
@@ -314,6 +311,7 @@ class ReadMenu @JvmOverloads constructor(
     private var replaceRulesSupported by mutableStateOf(false)
     private var customButtonMetadata by mutableStateOf(emptyMap<Long, ReadMenuCustomButton>())
     private var bottomMenuBounds by mutableStateOf<RectF?>(null)
+    private var remainingMenuInsets by mutableStateOf(EpubTemplateSafeAreaPolicy.Insets())
     private var colorTick by mutableIntStateOf(0)
     // endregion
 
@@ -327,6 +325,15 @@ class ReadMenu @JvmOverloads constructor(
         addView(composeView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         upBrightnessState()
         updateButtonLayout()
+        setOnApplyWindowInsetsListenerCompat { _, insets ->
+            remainingMenuInsets = readerViewportInsets(insets, compactGestureBottom = true)
+            insets
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        remainingMenuInsets = readerViewportInsets(compactGestureBottom = true)
     }
 
     override fun onDetachedFromWindow() {
@@ -342,12 +349,12 @@ class ReadMenu @JvmOverloads constructor(
     private fun ReadMenuContent() {
         colorTick
         val themeSignature = rememberThemeUiPalette().signature
-        val style = rememberReadMenuStyle()
+        val style = rememberReaderMenuDialogStyle()
         val bodyFontFamily = remember(context, themeSignature) {
-            androidx.compose.ui.text.font.FontFamily(context.uiTypeface())
+            context.uiFontFamily()
         }
         val titleFontFamily = remember(context, themeSignature) {
-            androidx.compose.ui.text.font.FontFamily(context.titleTypeface())
+            context.titleFontFamily()
         }
 
         CompositionLocalProvider(
@@ -363,6 +370,10 @@ class ReadMenu @JvmOverloads constructor(
                         detectTapGestures { runMenuOut() }
                     }
             )
+
+            val menuLayout = readerMenuLayout()
+            val isStockLayout = buttonLayout == ReadMenuButtonConfig.defaultLayout()
+            val visibleLayout = ReadMenuButtonConfig.visibleLayout(menuLayout, isStockLayout)
 
             // 顶栏（带状态栏 padding）
             AnimatedVisibility(
@@ -394,12 +405,14 @@ class ReadMenu @JvmOverloads constructor(
                     ReadMenuTitleBar(
                         state = ReadMenuTitleBarState(
                             bookName = currentBookName,
+                            showSearch = ReadMenuButtonConfig.stockSearchAvailable(menuLayout, isStockLayout),
                             isLocalBook = ReadBook.isLocalBook,
                             isEpub = directReader,
                             supportsReplaceRules = replaceRulesSupported
                         ),
                         actions = ReadMenuTitleBarActions(
                             onBackClick = { callBack.returnToBookshelf() },
+                            onSearchClick = { handleBuiltinButtonClick(ReadMenuButtonConfig.Builtin.SEARCH) },
                             onBookClick = { callBack.openBookInfoActivity() },
                             onChangeSourceClick = { callBack.changeSource() },
                             onChangeSourceLongClick = { callBack.changeSourceSingle() },
@@ -425,47 +438,44 @@ class ReadMenu @JvmOverloads constructor(
                             onLogClick = { callBack.showLog() },
                             onHelpClick = { callBack.showHelp() }
                         ),
+                        chapterState = if (AppConfig.showReadTitleBarAddition) ReadMenuActionBarState(
+                            chapterName = currentChapterName,
+                            canOpenChapter = !ReadBook.isLocalBook && !currentChapterUrl.isNullOrBlank(),
+                            sourceName = ReadBook.bookSource?.bookSourceName,
+                            showCustomButton = ReadBook.bookSource?.customButton == true,
+                            showCloudIcon = showCloudIcon,
+                            cloudState = cloudState,
+                            hasLogin = !ReadBook.bookSource?.loginUrl.isNullOrEmpty(),
+                            hasVipChapter = !ReadBook.bookSource?.loginUrl.isNullOrEmpty()
+                                    && ReadBook.curTextChapter?.isVip == true
+                                    && ReadBook.curTextChapter?.isPay != true
+                        ) else null,
+                        chapterActions = ReadMenuActionBarActions(
+                            onChapterClick = { handleChapterClick() },
+                            onChapterLongClick = { handleChapterLongClick() },
+                            onLoginClick = { callBack.showLogin() },
+                            onPayClick = { callBack.payAction() },
+                            onEditSourceClick = { callBack.openSourceEditActivity() },
+                            onDisableSourceClick = { callBack.disableSource() },
+                            onCustomButtonClick = { handleCustomButtonClick() },
+                            onCustomButtonLongClick = { handleCustomButtonLongClick() },
+                            onCloudClick = { callBack.showLibraryCloudChapters(refresh = false) },
+                            onCloudLongClick = {
+                                if (io.legado.app.BuildConfig.DEBUG) {
+                                    callBack.showLibraryCloudDebug()
+                                } else {
+                                    callBack.showLibraryCloudChapters(refresh = true)
+                                }
+                            }
+                        ),
                         style = style,
+                        stockOverflow = ReadMenuButtonConfig.stockOverflow(
+                            menuLayout, visibleLayout, isStockLayout
+                        ),
+                        isNightTheme = AppConfig.isNightTheme,
+                        onStockOverflowClick = ::handleMenuButtonClick,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (AppConfig.showReadTitleBarAddition) {
-                        // 操作栏（章节信息 + 操作按钮）
-                        ReadMenuActionBar(
-                            state = ReadMenuActionBarState(
-                                chapterName = currentChapterName,
-                                isLocalBook = ReadBook.isLocalBook,
-                                sourceName = ReadBook.bookSource?.bookSourceName,
-                                showCustomButton = ReadBook.bookSource?.customButton == true,
-                                showCloudIcon = showCloudIcon,
-                                cloudState = cloudState,
-                                hasLogin = !ReadBook.bookSource?.loginUrl.isNullOrEmpty(),
-                                hasVipChapter = !ReadBook.bookSource?.loginUrl.isNullOrEmpty()
-                                        && ReadBook.curTextChapter?.isVip == true
-                                        && ReadBook.curTextChapter?.isPay != true
-                            ),
-                            actions = ReadMenuActionBarActions(
-                                onChapterClick = { handleChapterClick() },
-                                onChapterLongClick = { handleChapterLongClick() },
-                                onLoginClick = { callBack.showLogin() },
-                                onPayClick = { callBack.payAction() },
-                                onEditSourceClick = { callBack.openSourceEditActivity() },
-                                onDisableSourceClick = { callBack.disableSource() },
-                                onCustomButtonClick = { handleCustomButtonClick() },
-                                onCustomButtonLongClick = { handleCustomButtonLongClick() },
-                                onCloudClick = { callBack.showLibraryCloudChapters(refresh = false) },
-                                onCloudLongClick = {
-                                    if (io.legado.app.BuildConfig.DEBUG) {
-                                        callBack.showLibraryCloudDebug()
-                                    } else {
-                                        callBack.showLibraryCloudChapters(refresh = true)
-                                    }
-                                    true
-                                }
-                            ),
-                            style = style,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
                 }
             }
 
@@ -482,28 +492,43 @@ class ReadMenu @JvmOverloads constructor(
                     animationSpec = if (AppConfig.isEInkMode) snap() else tween(150)
                 )
             ) {
-                ReadMenuBottomPanel(style = style)
+                ReadMenuBottomPanel(
+                    style = style,
+                    layout = visibleLayout,
+                    wrapActions = isStockLayout
+                )
             }
         }
         } // CompositionLocalProvider
     }
 
+    private fun readerMenuLayout(): ReadMenuButtonConfig.ButtonLayout {
+        if (!directReader) return buttonLayout
+        return ReadMenuButtonConfig.forDirectReader(
+            buttonLayout,
+            allowReplaceRules = replaceRulesSupported,
+            templateOnly = ReadBook.usesPageTemplate()
+        )
+    }
+
     @Composable
-    private fun ReadMenuBottomPanel(style: AppDialogStyle) {
-        val layout = if (directReader) {
-            ReadMenuButtonConfig.forDirectReader(
-                buttonLayout,
-                allowReplaceRules = replaceRulesSupported,
-                templateOnly = ReadBook.usesPageTemplate()
-            )
-        } else {
-            buttonLayout
-        }
+    private fun ReadMenuBottomPanel(
+        style: AppDialogStyle,
+        layout: ReadMenuButtonConfig.ButtonLayout,
+        wrapActions: Boolean
+    ) {
         val hasButtons = layout.firstRow.isNotEmpty() || layout.secondRow.isNotEmpty()
         val showBrightness = showBrightnessView && hasButtons
-        val navigationBarBottom = WindowInsets.safeDrawing
-            .asPaddingValues()
-            .calculateBottomPadding()
+        val collapsibleBrightness = showBrightness && wrapActions &&
+            LocalConfiguration.current.screenWidthDp >= 340
+        var brightnessExpanded by remember { mutableStateOf(false) }
+        val safeInsets = with(LocalDensity.current) {
+            androidx.compose.foundation.layout.PaddingValues.Absolute(
+                left = remainingMenuInsets.left.toDp(),
+                right = remainingMenuInsets.right.toDp(),
+                bottom = remainingMenuInsets.bottom.toDp()
+            )
+        }
         val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
 
         Surface(
@@ -521,21 +546,16 @@ class ReadMenu @JvmOverloads constructor(
             color = style.surface,
             contentColor = style.primaryText,
             tonalElevation = 0.dp,
-            shadowElevation = 8.dp
+            shadowElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                    .padding(
-                        start = 14.dp,
-                        top = 10.dp,
-                        end = 14.dp,
-                        bottom = 10.dp + navigationBarBottom
-                    )
                     .heightIn(max = panelHeight)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(safeInsets)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 // SeekBar 区域
                 ReadMenuSeekBarRow(
@@ -558,9 +578,10 @@ class ReadMenu @JvmOverloads constructor(
                             ReadBook.moveToNextChapter(true)
                         }
                     },
-                    onSeekStart = {
-                        // 拖拽开始时禁用遮罩点击
-                    },
+                    brightnessExpanded = brightnessExpanded,
+                    onToggleBrightness = if (collapsibleBrightness) {
+                        { brightnessExpanded = !brightnessExpanded }
+                    } else null,
                     onSeekStop = { progress ->
                         when (AppConfig.progressBarBehavior) {
                             "page" -> {
@@ -586,8 +607,20 @@ class ReadMenu @JvmOverloads constructor(
                     }
                 )
 
+                ReadMenuButtonGrid(
+                    firstRow = layout.firstRow,
+                    secondRow = layout.secondRow,
+                    customButtonMetadata = customButtonMetadata,
+                    autoPageActive = autoPageActive,
+                    isNightTheme = AppConfig.isNightTheme,
+                    style = style,
+                    wrapActions = wrapActions,
+                    onClick = ::handleMenuButtonClick,
+                    onLongClick = ::handleMenuButtonLongClick
+                )
+
                 // 亮度区
-                if (showBrightness) {
+                if (showBrightness && (!collapsibleBrightness || brightnessExpanded)) {
                     ReadMenuBrightnessRow(
                         brightness = AppConfig.readBrightness,
                         isAuto = brightnessAuto,
@@ -601,30 +634,10 @@ class ReadMenu @JvmOverloads constructor(
                         onBrightnessStop = { AppConfig.readBrightness = it }
                     )
                 }
-
-                ReadMenuButtonGrid(
-                    firstRow = layout.firstRow,
-                    secondRow = layout.secondRow,
-                    customButtonMetadata = customButtonMetadata,
-                    autoPageActive = autoPageActive,
-                    isNightTheme = AppConfig.isNightTheme,
-                    style = style,
-                    onClick = ::handleMenuButtonClick,
-                    onLongClick = ::handleMenuButtonLongClick
-                )
             }
         }
     }
 
-    @Composable
-    private fun rememberReadMenuStyle(): AppDialogStyle {
-        val bgColor = if (immersiveMenu && !ReadBook.usesPageTemplate()) {
-            ReadBookConfig.solidPageBackgroundColor() ?: context.bottomBackground
-        } else {
-            context.bottomBackground
-        }
-        return rememberReaderMenuDialogStyle(bgColor)
-    }
     // endregion
 
     // region Button handling
@@ -664,9 +677,7 @@ class ReadMenu @JvmOverloads constructor(
             }
             ReadMenuButtonConfig.Builtin.REPLACE_RULE -> callBack.openReplaceRule()
             ReadMenuButtonConfig.Builtin.NIGHT_THEME -> {
-                AppConfig.isNightTheme = !AppConfig.isNightTheme
-                ThemeConfig.applyDayNight(context)
-                callBack.onNightThemeChanged()
+                AppConfig.toggleNightMode()
             }
             ReadMenuButtonConfig.Builtin.CATALOG -> runMenuOut {
                 callBack.openChapterList()
@@ -828,7 +839,6 @@ class ReadMenu @JvmOverloads constructor(
         fun epubCoreChapterUrl(): String? = null
         fun openPreviousEpubCoreChapter() = Unit
         fun openNextEpubCoreChapter() = Unit
-        fun onNightThemeChanged() = Unit
         fun isLibraryCloudEnabled(): Boolean = false
         fun libraryCloudState(): LibraryCloudState = LibraryCloudState.DISABLED
         fun showLibraryCloudChapters(refresh: Boolean) = Unit

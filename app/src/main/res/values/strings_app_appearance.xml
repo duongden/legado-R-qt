@@ -6,4 +6,5 @@
     <string name="app_appearance_editorial_summary">Warm paper tones, serif headlines and quiet accents. Applies to the app and reader.</string>
     <string name="app_appearance_neumorphism">Neumorphism</string>
     <string name="app_appearance_neumorphism_summary">Soft sculpted controls and cool tones. Applies to the app and reader.</string>
+    <string name="app_appearance_apply_ink_colors">Apply Ink Teal colors</string>
 </resources>

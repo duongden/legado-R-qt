@@ -11,6 +11,7 @@ import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.compress.SafeZipExtractor
 import io.legado.app.utils.compress.SafeZipLimits
 import io.legado.app.utils.compress.readTextLimited
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
@@ -24,11 +25,11 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
@@ -48,7 +49,6 @@ object AppearanceKitManager {
         maxCompressionRatio = 500L
     )
     private val currentModeThemeMutex = Mutex()
-    private val currentModeThemeGeneration = AtomicLong()
 
     private val rootDir: File
         get() = appCtx.externalFiles.getFile("appThemeKits").apply { mkdirs() }
@@ -143,7 +143,6 @@ object AppearanceKitManager {
     suspend fun apply(context: Context, kit: AppearanceKit) {
         currentModeThemeMutex.lock()
         try {
-            currentModeThemeGeneration.incrementAndGet()
             val binding = kit.binding ?: loadIndex().firstOrNull { it.id == kit.id }?.binding
             applyBinding(context, binding ?: KitBinding(preset = MainLayoutPresetConfig.PRESET_DEFAULT))
             context.putPrefString(PreferKey.currentAppearanceKitId, kit.id)
@@ -154,28 +153,13 @@ object AppearanceKitManager {
         }
     }
 
-    suspend fun applyCurrentModeTheme(
-        context: Context,
-        isNightTheme: Boolean = AppConfig.isNightTheme
-    ): Boolean {
-        val generation = currentModeThemeGeneration.incrementAndGet()
-        currentModeThemeMutex.lock()
-        try {
-            currentCoroutineContext().ensureActive()
-            if (generation != currentModeThemeGeneration.get()) return false
+    suspend fun prepareCurrentModeTheme(context: Context, isNightTheme: Boolean) {
+        currentModeThemeMutex.withLock {
             val binding = loadIndex().firstOrNull { it.id == currentKitId() }?.binding
             currentCoroutineContext().ensureActive()
-            if (generation != currentModeThemeGeneration.get()) return false
             if (binding != null) {
-                applyCurrentThemeRef(context, binding, isNightTheme)
+                applyCurrentThemeRef(context, binding, isNightTheme, preserveColorChoice = true)
             }
-            currentCoroutineContext().ensureActive()
-            if (generation != currentModeThemeGeneration.get()) return false
-            ThemeConfig.applyTheme(context, isNightTheme)
-            BookCover.upDefaultCover()
-            return true
-        } finally {
-            currentModeThemeMutex.unlock()
         }
     }
 
@@ -249,10 +233,12 @@ object AppearanceKitManager {
             updatedAt = System.currentTimeMillis()
         )
         saveIndex(kits.map { if (it.id == target.id) next else it })
-        if (appCtx.getPrefString(PreferKey.currentAppearanceKitId, "") == target.id) {
-            applyBinding(context, next.binding)
-            postEvent(EventBus.MAIN_APPEARANCE_KIT_CHANGED, true)
-            postEvent(EventBus.RECREATE, "")
+        currentModeThemeMutex.withLock {
+            if (currentKitId() == target.id) {
+                applyBinding(context, next.binding, previousBinding = target.binding)
+                postEvent(EventBus.MAIN_APPEARANCE_KIT_CHANGED, true)
+                postEvent(EventBus.RECREATE, "")
+            }
         }
         true
     }
@@ -481,22 +467,25 @@ object AppearanceKitManager {
         ).firstOrNull { it.isFile && it.isSameOrSubFileOf(unzipRoot) }
     }
 
-    private suspend fun applyBinding(context: Context, binding: KitBinding) {
+    private suspend fun applyBinding(context: Context, binding: KitBinding, previousBinding: KitBinding? = null) {
         val currentNight = AppConfig.isNightTheme
         val resolvedPreset = binding.preset?.takeIf { it.isNotBlank() } ?: MainLayoutPresetConfig.PRESET_REGULAR
         MainLayoutPresetConfig.apply(context, resolvedPreset, notify = false)
         // Apply only the active mode. The other mode remains an independent
         // theme reference and is projected when day/night mode switches.
-        applyCurrentThemeRef(context, binding, currentNight)
+        val keepDayColors = previousBinding != null && previousBinding.dayTheme == binding.dayTheme
+        val keepNightColors = previousBinding != null && previousBinding.nightTheme == binding.nightTheme
+        applyCurrentThemeRef(context, binding, currentNight, if (currentNight) keepNightColors else keepDayColors)
+        if (currentNight && !keepDayColors || !currentNight && !keepNightColors) {
+            val inactiveChoice = if (currentNight) PreferKey.useInkPalette else PreferKey.useInkPaletteNight
+            context.defaultSharedPreferences.edit().remove(inactiveChoice).apply()
+        }
         applyTopBarRef(false, binding.dayTopBar)
         applyTopBarRef(true, binding.nightTopBar)
         applyNavigationRef(false, binding.dayNavigationBar)
         applyNavigationRef(true, binding.nightNavigationBar)
         CoverCollectionManager.setSelected(false, binding.dayCoverCollection?.dirName)
         CoverCollectionManager.setSelected(true, binding.nightCoverCollection?.dirName)
-        if (AppConfig.isNightTheme != currentNight) {
-            AppConfig.isNightTheme = currentNight
-        }
         NavigationBarIconConfig.applyCurrentBottomConfig(currentNight)
         // 主题包显式携带的"底栏隐藏悬浮搜索"覆盖在底栏配置之后生效(隐藏时顶栏会自动显示搜索)。
         binding.floatingBottomBarHideSearch?.let { AppConfig.floatingBottomBarHideSearch = it }
@@ -504,13 +493,15 @@ object AppearanceKitManager {
         BookCover.upDefaultCover()
     }
 
-    private suspend fun applyThemeRef(context: Context, isNight: Boolean, ref: ComponentRef?) {
+    private suspend fun applyCurrentThemeRef(
+        context: Context,
+        binding: KitBinding,
+        isNight: Boolean,
+        preserveColorChoice: Boolean = false
+    ) {
+        val ref = if (isNight) binding.nightTheme else binding.dayTheme
         val entry = ref?.let { findThemeEntry(isNight, it) } ?: ThemePackageManager.builtinEntryForKit(isNight)
-        ThemePackageManager.apply(context, entry, switchNightMode = false, notify = false)
-    }
-
-    private suspend fun applyCurrentThemeRef(context: Context, binding: KitBinding, isNight: Boolean) {
-        applyThemeRef(context, isNight, if (isNight) binding.nightTheme else binding.dayTheme)
+        ThemePackageManager.apply(context, entry, switchNightMode = false, notify = false, preserveColorChoice = preserveColorChoice)
     }
 
     private suspend fun applyTopBarRef(isNight: Boolean, ref: ComponentRef?) {

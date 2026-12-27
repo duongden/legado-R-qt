@@ -328,8 +328,8 @@
     <string name="auto_next_page_speed">Velocidad de deslizamiento automático</string>
     <string name="book_info">Información sobre libro</string>
     <string name="book_info_edit">Editar información del libro</string>
-    <string name="ps_default_read">Establecer la estantería como página de inicio</string>
-    <string name="pt_default_read">Ir automáticamente a la lista de Recientes</string>
+    <string name="ps_default_read">Continúa con el último libro leído al abrir la aplicación.</string>
+    <string name="pt_default_read">Reabrir el último libro</string>
     <string name="replace_scope">Objeto sustituto. El nombre del libro o la URL de origen están disponibles</string>
     <string name="menu_action_group">Grupos</string>
     <string name="download_path">Carpeta de caché</string>
@@ -1220,4 +1220,5 @@
     <string name="auto_check_new_backup_t">自动检查新备份</string>
     <string name="auto_check_new_backup_s">打开软件时检查是否有新备份，有新备份时提示是否更新</string>
     <string name="sys_image_picker">系统图片选择器</string>
+    <string name="reader_use_app_colors">Usar los colores predeterminados de la apariencia</string>
 </resources>

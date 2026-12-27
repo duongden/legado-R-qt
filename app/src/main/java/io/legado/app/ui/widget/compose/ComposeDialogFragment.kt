@@ -86,7 +86,10 @@ abstract class ComposeDialogFragment : DialogFragment() {
         }
     }
 
+    protected open fun onDialogBack(): Boolean = false
+
     private fun handleDialogBack(): Boolean {
+        if (onDialogBack()) return true
         if (isCancelable) {
             dismissAllowingStateLoss()
         }

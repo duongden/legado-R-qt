@@ -2,4 +2,5 @@
 <resources>
     <string name="book_list_no_cover">Danh sách không ảnh bìa</string>
     <string name="book_list_hide_covers">Ẩn ảnh bìa</string>
+    <string name="book_list_in_shelf">Đã trong tủ sách</string>
 </resources>

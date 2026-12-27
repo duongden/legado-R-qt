@@ -164,15 +164,21 @@ private constructor(private val mContext: Context) : ThemeStoreInterface {
     // Commit method
 
     override fun apply() {
-        mEditor.putLong(ThemeStorePrefKeys.VALUES_CHANGED, System.currentTimeMillis())
-            .putBoolean(ThemeStorePrefKeys.IS_CONFIGURED_KEY, true)
-            .apply()
-        accentColor = accentColor()
+        synchronized(publicationLock) {
+            // Listeners compare this revision to decide whether to repaint, including
+            // when two updates land within a millisecond or the device clock moves back.
+            val revision = maxOf(System.currentTimeMillis(), valuesChanged(mContext) + 1)
+            mEditor.putLong(ThemeStorePrefKeys.VALUES_CHANGED, revision)
+                .putBoolean(ThemeStorePrefKeys.IS_CONFIGURED_KEY, true)
+                .apply()
+        }
     }
 
     companion object {
 
-        var accentColor = accentColor()
+        private val publicationLock = Any()
+
+        val accentColor: Int get() = accentColor()
 
         fun editTheme(context: Context): ThemeStore {
             return ThemeStore(context)

@@ -39,7 +39,9 @@ class TocChapterTreeTest {
         val physical = EpubChapterMetadata.markPhysicalContinuation(
             BookChapter(index = 6, title = "physical", url = "extra", bookUrl = "book"), "chapter-2", "Needle chapter")
         val tree = TocChapterTree(chapters + physical)
+        assertEquals(2, tree.logicalIndex(6))
         assertEquals(setOf(3), tree.initiallyCollapsed(6))
+        assertEquals(setOf(3), tree.reveal(6, setOf(0, 1, 3)))
         assertFalse(tree.visible("", emptySet()).any { it.index == 6 })
     }
 

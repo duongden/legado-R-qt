@@ -115,7 +115,7 @@ fun ExploreShowComposeScreen(
                 end = 8.dp,
                 bottom = bottomInset + 16.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(if (rounded) 4.dp else 2.dp)
+            verticalArrangement = Arrangement.spacedBy(renderConfig.rowSpacing())
         ) {
             if (isLoadingPrevious || previousErrorMessage != null) {
                 item(key = "explore_show_previous_status", contentType = "status") {
@@ -138,6 +138,7 @@ fun ExploreShowComposeScreen(
                     inBookshelf = inBookshelf,
                     rounded = rounded,
                     showCover = showCover,
+                    discovery = true,
                     renderConfig = renderConfig,
                     lifecycle = lifecycle,
                     onClick = { onBookClick(book) },

@@ -3,46 +3,68 @@ package io.legado.app.ui.book.bookmark
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.legado.app.R
 import io.legado.app.data.entities.Bookmark
-import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.ui.book.read.config.ReaderSheetDefaults
 import io.legado.app.ui.widget.compose.rememberAppSettingPalette
+import io.legado.app.ui.widget.compose.translatedText
+import io.legado.app.utils.TranslateUtils
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AllBookmarkScreen(
-    bookmarks: List<Bookmark>,
+    bookmarks: List<Bookmark>?,
     onItemClick: (Bookmark, Int) -> Unit,
     onItemLongClick: (Bookmark, Int) -> Unit
 ) {
-    val context = LocalContext.current
     val palette = rememberAppSettingPalette()
-    val headerBg = Color(context.backgroundColor)
-    val headerTextColor = Color(context.accentColor)
+    val listInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    if (bookmarks.isNullOrEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(listInsets).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bookmarks == null) {
+                CircularProgressIndicator(color = palette.accent)
+            } else {
+                Text(
+                    stringResource(R.string.reader_no_bookmarks),
+                    color = palette.secondaryText,
+                    fontFamily = palette.bodyFontFamily,
+                    fontSize = 14.sp
+                )
+            }
+        }
+        return
+    }
 
     val grouped = remember(bookmarks) {
         bookmarks.groupBy { "${it.bookName}\u0000${it.bookAuthor}" }
@@ -55,31 +77,30 @@ internal fun AllBookmarkScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.page)
-            .windowInsetsPadding(WindowInsets.navigationBars),
+            .windowInsetsPadding(listInsets),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        grouped.forEach { (_, items) ->
-            val headerText = items.firstOrNull()
-                ?.let { "${it.bookName}(${it.bookAuthor})" }
-                .orEmpty()
-            val groupKey = items.firstOrNull()
-                ?.let { "${it.bookName}\u0000${it.bookAuthor}" }
-                .orEmpty()
+        grouped.forEach { (groupKey, items) ->
+            val sample = items.first()
+            val headerText = listOf(sample.bookName, sample.bookAuthor)
+                .filter(String::isNotBlank)
+                .joinToString(" · ")
 
             stickyHeader(key = "header_$groupKey") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(headerBg)
+                        .background(palette.page.copy(alpha = 1f))
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = headerText,
-                        color = headerTextColor,
+                        color = palette.secondaryText,
+                        fontFamily = palette.titleFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -89,7 +110,7 @@ internal fun AllBookmarkScreen(
                 "${item.time}_${item.bookName}_${item.chapterIndex}_${item.chapterPos}"
             }) { _, bookmark ->
                 val globalIndex = indexMap[bookmark.time] ?: 0
-                BookmarkItemRow(
+                BookmarkListRow(
                     bookmark = bookmark,
                     onClick = { onItemClick(bookmark, globalIndex) },
                     onLongClick = { onItemLongClick(bookmark, globalIndex) }
@@ -100,7 +121,7 @@ internal fun AllBookmarkScreen(
 }
 
 @Composable
-private fun BookmarkItemRow(
+internal fun BookmarkListRow(
     bookmark: Bookmark,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -109,37 +130,38 @@ private fun BookmarkItemRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(palette.row))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = bookmark.chapterName,
+            text = translatedText(bookmark.chapterName, TranslateUtils.Kind.TITLE)
+                .ifBlank { stringResource(R.string.bookmark) },
             color = palette.primaryText,
             fontSize = 15.sp,
-            maxLines = 1,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = palette.bodyFontFamily,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         if (bookmark.bookText.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = bookmark.bookText,
-                color = palette.secondaryText,
-                fontSize = 12.sp,
-                maxLines = 1,
+                text = translatedText(bookmark.bookText, TranslateUtils.Kind.CONTENT),
+                color = palette.primaryText,
+                fontSize = 14.sp,
+                fontFamily = palette.bodyFontFamily,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (bookmark.content.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
+        if (bookmark.content.isNotBlank() && bookmark.content.trim() != bookmark.bookText.trim()) {
             Text(
-                text = bookmark.content,
+                text = translatedText(bookmark.content, TranslateUtils.Kind.CONTENT),
                 color = palette.secondaryText,
-                fontSize = 12.sp,
-                maxLines = 1,
+                fontSize = 13.sp,
+                fontFamily = palette.bodyFontFamily,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

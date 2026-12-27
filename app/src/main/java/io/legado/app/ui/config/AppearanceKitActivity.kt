@@ -12,7 +12,6 @@ import android.graphics.drawable.ColorDrawable
 import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -22,9 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,19 +35,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,16 +60,12 @@ import io.legado.app.help.config.AppearanceKitManager
 import io.legado.app.help.config.AppearanceKitType
 import io.legado.app.help.config.ThemePackageManager
 import io.legado.app.help.glide.ImageLoader
-import io.legado.app.lib.theme.UiCorner
 import io.legado.app.ui.book.cache.WebDavTaskType
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.compose.AppManagementPalette
 import io.legado.app.ui.widget.compose.LegadoComposeTheme
-import io.legado.app.ui.widget.compose.AppSettingPalette
 import io.legado.app.ui.widget.compose.AppSettingSectionTitle
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
-import io.legado.app.ui.widget.compose.appSettingPanelBackground
-import io.legado.app.ui.widget.compose.appSettingRowDecoration
 import io.legado.app.ui.widget.compose.releaseComposeImage
 import io.legado.app.ui.widget.compose.showComposeConfirmDialog
 import io.legado.app.ui.widget.compose.showComposeTextInputDialog
@@ -443,131 +432,6 @@ private fun KitSection(
 @Composable
 private fun stringResourceCompat(id: Int): String {
     return translatedUiString(id)
-}
-
-@Composable
-private fun ActionRow(
-    title: String,
-    summary: String,
-    trailing: String,
-    secondaryTrailing: String = "",
-    tertiaryTrailing: String = "",
-    previewSeed: String? = null,
-    palette: AppSettingPalette,
-    isLast: Boolean,
-    onClick: () -> Unit,
-    onSecondaryClick: (() -> Unit)? = null,
-    onTertiaryClick: (() -> Unit)? = null
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 62.dp)
-            .appSettingRowDecoration(
-                pressed = pressed,
-                pressedColor = palette.rowPressed,
-                dividerColor = palette.divider,
-                showDivider = !isLast,
-                radiusPx = palette.panelRadiusPx,
-                isFirst = false,
-                isLast = isLast
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-    ) {
-        previewSeed?.let {
-            KitPreview(seed = it, palette = palette)
-            Spacer(modifier = Modifier.width(12.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = translatedUiText(title),
-                color = palette.primaryText,
-                fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = translatedUiText(summary),
-                color = palette.secondaryText,
-                fontSize = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (trailing.isNotBlank()) {
-            Text(
-                text = translatedUiText(trailing),
-                color = palette.accent,
-                fontSize = 14.sp,
-                maxLines = 1
-            )
-        }
-        if (secondaryTrailing.isNotBlank() && onSecondaryClick != null) {
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = translatedUiText(secondaryTrailing),
-                color = palette.accent,
-                fontSize = 14.sp,
-                maxLines = 1,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onSecondaryClick
-                )
-            )
-        }
-        if (tertiaryTrailing.isNotBlank() && onTertiaryClick != null) {
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = translatedUiText(tertiaryTrailing),
-                color = palette.accent,
-                fontSize = 14.sp,
-                maxLines = 1,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onTertiaryClick
-                )
-            )
-        }
-    }
-}
-
-@Composable
-private fun KitPreview(seed: String, palette: AppSettingPalette) {
-    val colors = remember(seed) { legacyPreviewColors(seed) }
-    Box(
-        modifier = Modifier
-            .size(width = 56.dp, height = 42.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Brush.linearGradient(colors))
-            .padding(6.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth(0.66f)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(palette.row).copy(alpha = 0.72f))
-        )
-    }
-}
-
-private fun legacyPreviewColors(seed: String): List<Color> {
-    val hash = seed.hashCode()
-    val first = Color(0xFF000000 or (hash and 0x00FFFFFF).toLong())
-    val second = Color(0xFF000000 or ((hash * 31) and 0x00FFFFFF).toLong())
-    return listOf(first, second)
 }
 
 private data class KitPreviewData(

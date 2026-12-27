@@ -57,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.toColorInt
 import androidx.appcompat.widget.AppCompatImageView
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import io.legado.app.R
@@ -80,7 +79,6 @@ import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.ui.widget.compose.AppDialogStyle
-import io.legado.app.ui.widget.compose.AppThemedStepperSlider
 import io.legado.app.ui.widget.compose.LegadoMiuixCard
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
@@ -284,7 +282,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
     private fun ToggleSection(style: AppDialogStyle) {
         ReaderSectionCard(style = style, title = null, contentPadding = PaddingValues(6.dp)) {
             var darkStatusIcon by rememberSaveable(refreshTick) {
-                mutableStateOf(ReadBookConfig.durConfig.curStatusIconDark())
+                mutableStateOf(ReadBookConfig.pageStatusIconDark)
             }
             var scrollFollowBg by rememberSaveable(refreshTick) {
                 mutableStateOf(ReadBookConfig.durConfig.curReadScrollFollowBackground())
@@ -295,7 +293,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
                 style = style
             ) {
                 darkStatusIcon = it
-                ReadBookConfig.durConfig.setCurStatusIconDark(it)
+                ReadBookConfig.setPageStatusIconDark(it)
                 (activity as? ReadBookActivity)?.upSystemUiVisibility()
             }
             ReaderSwitchRow(
@@ -381,7 +379,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
             ) {
                 ColorAction(
                     text = stringResource(R.string.text_color),
-                    color = Color(ReadBookConfig.durConfig.curTextColor()),
+                    color = Color(ReadBookConfig.textColor),
                     style = style,
                     modifier = Modifier.weight(1f)
                 ) { showTextColorPicker() }
@@ -393,10 +391,18 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
                 ) { showBgColorPicker() }
                 ColorAction(
                     text = stringResource(R.string.text_accent_color),
-                    color = Color(ReadBookConfig.durConfig.curTextAccentColor()),
+                    color = Color(ReadBookConfig.textAccentColor),
                     style = style,
                     modifier = Modifier.weight(1f)
                 ) { showTextAccentColorPicker() }
+            }
+            if (ReadBookConfig.canFollowAppPalette && ReadBookConfig.hasPagePaletteOverrides) {
+                Spacer(Modifier.height(8.dp))
+                ReaderTextAction(stringResource(R.string.reader_use_app_colors), style) {
+                    ReadBookConfig.useAppPagePalette()
+                    postReadConfigChanged(1, 2, 6, 9, 11)
+                    refreshTick++
+                }
             }
         }
     }
@@ -553,37 +559,15 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
         valueText: String = "$value%",
         onValueChange: (Int) -> Unit
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    color = style.primaryText,
-                    fontSize = 13.sp,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = valueText,
-                    color = style.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            AppThemedStepperSlider(
-                value = value,
-                range = range,
-                onValueChange = onValueChange,
-                palette = style.toMiuixPalette(),
-                trackHeight = 32.dp,
-                thumbSize = 24.dp,
-                endpointWidth = 28.dp
-            )
-        }
+        ReaderDisplayStepper(
+            label = title,
+            value = value,
+            valueText = valueText,
+            range = range,
+            style = style,
+            modifier = Modifier.padding(vertical = 4.dp),
+            onValueChange = onValueChange
+        )
     }
 
     @Composable
@@ -659,7 +643,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
                 .width(82.dp)
                 .height(82.dp)
                 .clickable {
-                    ReadBookConfig.durConfig.setCurBg(1, imageName)
+                    ReadBookConfig.setPageBackground(1, imageName)
                     postReadConfigChanged(1)
                     refreshTick++
                 },
@@ -727,7 +711,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
     private fun restorePreset() {
         val defaultConfigs = DefaultData.readConfigs
         val layoutNames = defaultConfigs.map { it.name }
-        showComposeChoiceListDialog("选择预设布局", layoutNames) { i ->
+        showComposeChoiceListDialog("选择预设布局", layoutNames, bottomSheet = true) { i ->
             if (i >= 0) {
                 ReadBookConfig.durConfig = defaultConfigs[i].copy()
                 refreshTick++
@@ -738,7 +722,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
 
     private fun showTextColorPicker() {
         ColorPickerDialog.newBuilder()
-            .setColor(ReadBookConfig.durConfig.curTextColor())
+            .setColor(ReadBookConfig.textColor)
             .setShowAlphaSlider(false)
             .setDialogType(ColorPickerDialog.TYPE_CUSTOM)
             .setDialogId(TEXT_COLOR)
@@ -747,7 +731,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
 
     private fun showTextAccentColorPicker() {
         ColorPickerDialog.newBuilder()
-            .setColor(ReadBookConfig.durConfig.curTextAccentColor())
+            .setColor(ReadBookConfig.textAccentColor)
             .setShowAlphaSlider(false)
             .setDialogType(ColorPickerDialog.TYPE_CUSTOM)
             .setDialogId(TEXT_ACCENT_COLOR)
@@ -755,9 +739,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
     }
 
     private fun showBgColorPicker() {
-        val bgColor =
-            if (ReadBookConfig.durConfig.curBgType() == 0) ReadBookConfig.durConfig.curBgStr().toColorInt()
-            else "#015A86".toColorInt()
+        val bgColor = ReadBookConfig.solidPageBackgroundColor() ?: ReadBookConfig.bgMeanColor
         ColorPickerDialog.newBuilder()
             .setColor(bgColor)
             .setShowAlphaSlider(false)
@@ -766,14 +748,8 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
             .show(requireActivity())
     }
 
-    private fun currentBackgroundSwatch(): Color {
-        return if (ReadBookConfig.durConfig.curBgType() == 0) {
-            runCatching { Color(ReadBookConfig.durConfig.curBgStr().toColorInt()) }
-                .getOrDefault(Color(0xFF015A86))
-        } else {
-            Color(0xFF015A86)
-        }
-    }
+    private fun currentBackgroundSwatch(): Color =
+        Color(ReadBookConfig.solidPageBackgroundColor() ?: ReadBookConfig.bgMeanColor)
 
     private fun postReadConfigChanged(vararg configKeys: Int) {
         pendingSelfConfigEvents++
@@ -953,7 +929,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
                             inputStream.copyTo(outputStream)
                         }
                     }
-                    ReadBookConfig.durConfig.setCurBg(2, fileName)
+                    ReadBookConfig.setPageBackground(2, fileName)
                     postReadConfigChanged(1)
                     refreshTick++
                 }.onSuccess {
@@ -979,7 +955,7 @@ class BgTextConfigDialog : BaseDialogFragment(0) {
                 FileOutputStream(file).use { outputStream ->
                     inputStream.copyTo(outputStream)
                 }
-                ReadBookConfig.durConfig.setCurBg(2, fileName)
+                ReadBookConfig.setPageBackground(2, fileName)
                 postReadConfigChanged(1)
                 refreshTick++
             }.onFailure {

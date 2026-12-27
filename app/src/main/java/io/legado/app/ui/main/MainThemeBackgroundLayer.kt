@@ -9,6 +9,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.constant.Theme
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ThemeConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.ComposeThemeImageLayer
 import io.legado.app.ui.widget.compose.ComposeThemeImageCrop
 import io.legado.app.ui.widget.compose.ComposeThemeImageState
@@ -54,7 +55,7 @@ data class MainThemeBackgroundState(
         fun signature(context: Context): MainThemeBackgroundSignature {
             val fallbackColor = ThemeConfig.getFallbackBackgroundColor(context)
             val themeMode = ThemeConfig.getTheme()
-            if (AppConfig.isEInkMode) {
+            if (AppConfig.isEInkMode || AppAppearance.isEnabled(context)) {
                 return MainThemeBackgroundSignature(
                     themeMode = themeMode,
                     rawPath = null,
@@ -64,7 +65,7 @@ data class MainThemeBackgroundState(
                     blur = 0,
                     crop = null,
                     fallbackColor = fallbackColor,
-                    eInkMode = true
+                    eInkMode = AppConfig.isEInkMode
                 )
             }
             val imageKey = when (themeMode) {

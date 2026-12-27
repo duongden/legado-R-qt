@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -31,6 +32,7 @@ import io.legado.app.model.localBook.epubcore.direct.EpubDirectResource
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectSession
 import io.legado.app.model.localBook.epubcore.direct.TextReaderDocument
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
+import io.legado.app.model.localBook.epubcore.layout.EpubReaderWallpaper
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -59,6 +61,7 @@ class EpubDirectImageBoundaryVisualTest {
     private var activity: EpubDirectWebResourceTestActivity? = null
     private var layer: EpubDirectWebLayer? = null
     private lateinit var config: EpubCoreLayoutConfig
+    private lateinit var nextChapterConfig: EpubCoreLayoutConfig
     private lateinit var chapters: List<EpubDirectChapter>
     private lateinit var session: EpubDirectSession
     private var savedBook: Book? = null
@@ -89,7 +92,7 @@ class EpubDirectImageBoundaryVisualTest {
     @Test
     fun cancelledTransparentBoundaryPreviewRestoresBothViewsAndWindowPixels() {
         gates.forEach(CountDownLatch::countDown)
-        startReader()
+        startReader(distinctWallpapers = true)
         val original = currentView()
         val target = awaitPreparedChapter(1)
         val originalTargetState = onMain { viewState(target) }
@@ -112,6 +115,7 @@ class EpubDirectImageBoundaryVisualTest {
             assertTrue("old source was still composited below transparent target",
                 original.visibility != View.VISIBLE || original.alpha == 0f)
             assertEquals(1f, target.alpha, 0.0001f)
+            assertEquals(TARGET_WALLPAPER, wallpaperColor())
         }
         capture("live-preview").recycle()
         gesture.send(MotionEvent.ACTION_CANCEL, 0.18f)
@@ -125,6 +129,7 @@ class EpubDirectImageBoundaryVisualTest {
             assertEquals("cancelled target background", originalTargetState.background, viewState(target).background)
             assertEquals(0f, target.translationX, 0.01f)
             assertEquals(1f, original.alpha, 0.0001f)
+            assertEquals(SOURCE_WALLPAPER, wallpaperColor())
         }
         val after = capture("after-cancel")
         try {
@@ -215,7 +220,7 @@ class EpubDirectImageBoundaryVisualTest {
         record("new-chapter-after-images", afterImage)
     }
 
-    private fun startReader() {
+    private fun startReader(distinctWallpapers: Boolean = false) {
         onMain {
             savedBook = ReadBook.book
             savedPageAnim = ReadBookConfig.pageAnim
@@ -233,8 +238,12 @@ class EpubDirectImageBoundaryVisualTest {
             readerPaddingTopPx = 12, readerPaddingBottomPx = 12,
             lineHeightPx = 28f, paragraphSpacingPx = 8f,
             textPaint = TextPaint().apply { textSize = 18f; color = Color.BLACK },
-            backgroundColor = BACKGROUND, readerBackgroundImage = true
+            backgroundColor = BACKGROUND, readerBackgroundImage = true,
+            readerWallpaper = if (distinctWallpapers) fixtureWallpaper("source", SOURCE_WALLPAPER) else null
         )
+        nextChapterConfig = if (distinctWallpapers) {
+            config.copy(readerWallpaper = fixtureWallpaper("target", TARGET_WALLPAPER))
+        } else config
         chapters = (0..2).map { index ->
             val image = """<img src='https://fixture.invalid/image-$index.png,{"width":"96px"}'>"""
             val prose = (1..36).joinToString("\n") { paragraph ->
@@ -274,7 +283,7 @@ class EpubDirectImageBoundaryVisualTest {
                         val current = layer!!.position ?: return
                         val next = current.chapterIndex + direction
                         if (next !in chapters.indices) return
-                        layer!!.showChapter(chapters[next], config, initialPageIndex = 0,
+                        layer!!.showChapter(chapters[next], if (next == 1) nextChapterConfig else config, initialPageIndex = 0,
                             openAtEnd = direction < 0, boundaryTransition = true)
                     }
                     override fun onError(message: String, throwable: Throwable?) {
@@ -293,9 +302,15 @@ class EpubDirectImageBoundaryVisualTest {
         assertTrue("fixture has no predecessor page", onMain { layer!!.position!!.pageCount > 2 })
         onMain {
             assertTrue("device's selected budget has no chapter preload slot", layer!!.preloadCapacity > 0)
-            layer!!.preloadChapter(session, chapters[1], config)
+            layer!!.preloadChapter(session, chapters[1], nextChapterConfig)
         }
     }
+
+    private fun fixtureWallpaper(name: String, color: Int) =
+        EpubReaderWallpaper(name, checkNotNull(ColorDrawable(color).constantState), 255)
+
+    private fun wallpaperColor(): Int =
+        ((layer!!.background as LayerDrawable).getDrawable(1) as ColorDrawable).color
 
     private fun awaitPreparedChapter(index: Int): WebView {
         var result: WebView? = null
@@ -519,5 +534,7 @@ class EpubDirectImageBoundaryVisualTest {
         const val WIDTH = 320
         const val HEIGHT = 480
         val BACKGROUND = Color.rgb(246, 246, 246)
+        val SOURCE_WALLPAPER = Color.rgb(213, 225, 217)
+        val TARGET_WALLPAPER = Color.rgb(213, 213, 235)
     }
 }

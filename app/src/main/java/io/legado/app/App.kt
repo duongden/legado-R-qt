@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.SharedPreferences
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
@@ -41,7 +42,9 @@ import io.legado.app.help.LifecycleHelp
 import io.legado.app.help.RuleBigDataHelp
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.ThemePackageManager
 import io.legado.app.help.config.AppearanceKitManager
+import io.legado.app.help.config.DisplayModeTransition
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig.applyDayNight
 import io.legado.app.help.config.ThemeConfig.applyDayNightInit
@@ -62,31 +65,47 @@ import io.legado.app.utils.LogUtils
 import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.isDebuggable
+import io.legado.app.utils.getPrefString
+import io.legado.app.utils.isNightMode
+import io.legado.app.utils.sysConfiguration
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.chromium.base.ThreadUtils
 import splitties.init.appCtx
 import splitties.systemservices.notificationManager
 import java.net.URL
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 
 class App : Application() {
 
     private lateinit var oldConfig: Configuration
-    private val themeConfigurationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var themeConfigurationJob: Job? = null
-    private val themeConfigurationMutex = Mutex()
-    private val themeConfigurationGeneration = AtomicLong()
+    private val displayModeTransition = DisplayModeTransition(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        prepare = { night ->
+            withContext(Dispatchers.IO) { AppearanceKitManager.prepareCurrentModeTheme(this@App, night) }
+        },
+        onPrepareFailure = { error -> AppLog.put("Loading appearance kit failed", error) },
+        publish = { mode, night ->
+            AppConfig.themeMode = mode
+            if (mode == "0") AppConfig.appliedSystemNight = night
+            applyDayNight(this, night)
+        }
+    )
+    private val modePreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PreferKey.themeMode) {
+            val mode = getPrefString(PreferKey.themeMode, "0") ?: "0"
+            val night = when (mode) {
+                "1", "3" -> false
+                "2" -> true
+                else -> sysConfiguration.isNightMode
+            }
+            displayModeTransition.request(mode, night)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -96,9 +115,11 @@ class App : Application() {
         }
         repairReaderDataBeforeUi()
         oldConfig = Configuration(resources.configuration)
+        ThemePackageManager.migrateBuiltinColors(this)
         applyDayNightInit(this)
         registerActivityLifecycleCallbacks(LifecycleHelp)
         defaultSharedPreferences.registerOnSharedPreferenceChangeListener(AppConfig)
+        defaultSharedPreferences.registerOnSharedPreferenceChangeListener(modePreferenceListener)
         Coroutine.async {
             RestoreJournal.recoverIfNeeded("应用启动检测到上次恢复未完成")
             RestoreJournal.markStableIfPending()
@@ -173,37 +194,8 @@ class App : Application() {
         //只处理真正的亮暗切换，忽略车载/底座等 uiMode 类型变化，避免无谓重建
         val nightChanged = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) !=
             (oldConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK)
-        if (nightChanged && AppConfig.themeMode == "0") {
-            val expectedNight = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
-            val generation = themeConfigurationGeneration.incrementAndGet()
-            themeConfigurationJob?.cancel()
-            themeConfigurationJob = themeConfigurationScope.launch {
-                try {
-                    themeConfigurationMutex.lock()
-                    try {
-                        currentCoroutineContext().ensureActive()
-                        if (generation != themeConfigurationGeneration.get()) return@launch
-                        val applied = AppearanceKitManager.applyCurrentModeTheme(this@App, expectedNight)
-                        currentCoroutineContext().ensureActive()
-                        if (!applied || generation != themeConfigurationGeneration.get()) return@launch
-                    } finally {
-                        themeConfigurationMutex.unlock()
-                    }
-                    withContext(Dispatchers.Main.immediate) {
-                        //必须用 newConfig 的 expectedNight，resources.configuration 被包装上下文固定为启动模式，跟随系统切换后不更新，否则会跳过 applyDayNight
-                        if (generation == themeConfigurationGeneration.get() &&
-                            AppConfig.themeMode == "0"
-                        ) {
-                            applyDayNight(this@App, expectedNight)
-                        }
-                    }
-                } catch (_: CancellationException) {
-                    // A newer system theme request superseded this one.
-                } catch (e: Throwable) {
-                    AppLog.put("apply system theme failed\n${e.localizedMessage}", e)
-                }
-            }
+        if (nightChanged && getPrefString(PreferKey.themeMode, "0") == "0") {
+            displayModeTransition.request("0", newConfig.isNightMode)
         }
         oldConfig = Configuration(newConfig)
     }

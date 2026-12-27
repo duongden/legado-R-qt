@@ -40,6 +40,11 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.source.clearExploreKindsCache
 import io.legado.app.help.source.exploreKinds
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.UiCorner
+import io.legado.app.lib.theme.primaryTextColor
+import io.legado.app.lib.theme.secondaryTextColor
+import io.legado.app.lib.theme.themeMutedColorOrDefault
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.ui.login.SourceLoginActivity
 import io.legado.app.ui.login.SourceLoginJsExtensions
 import io.legado.app.ui.widget.ModernActionPopup
@@ -83,7 +88,13 @@ class ExploreAdapter(context: Context, val callBack: CallBack) :
     private var saveInfoMapJob: Job? = null
 
     override fun getViewBinding(parent: ViewGroup): ItemFindBookBinding {
-        return ItemFindBookBinding.inflate(inflater, parent, false)
+        return ItemFindBookBinding.inflate(inflater, parent, false).apply {
+            if (context.usesDefaultAppColors()) {
+                tvName.setTextColor(context.primaryTextColor)
+                ivStatus.setColorFilter(context.secondaryTextColor)
+                llTitle.background = UiCorner.opaqueRounded(context.themeMutedColorOrDefault(), UiCorner.panelRadius(context))
+            }
+        }
     }
 
     override fun convert(

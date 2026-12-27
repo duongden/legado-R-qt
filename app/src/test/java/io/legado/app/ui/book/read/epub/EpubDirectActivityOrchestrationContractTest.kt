@@ -86,55 +86,42 @@ class EpubDirectActivityOrchestrationContractTest {
 
     @Test
     fun `page animation changes preserve a live horizontal direct document`() {
-        val body = activityFunctionBody("applyPageAnimationChange")
-        val directMode = body.indexOf("if (!isEpubCoreMode())")
-        val layoutDecision = body.indexOf("EpubDirectPageAnimationPolicy.requiresLayoutReload(")
-        val inPlaceRefresh = body.indexOf("binding.epubReadView.refreshDirectPageAnimationStyle()")
-        val inactiveLoad = body.indexOf("loadEpubCoreContent(", inPlaceRefresh)
-        val inPlaceReturn = body.indexOf("return@runOnUiThread", inPlaceRefresh)
-        val preloadCancellation = body.indexOf("cancelEpubCorePrefetch()")
-        val loadingRestart = body.indexOf("epubCoreLoading -> loadEpubCoreContent(")
-        val layoutReload = body.indexOf("applyEpubRendererStyleOnly()")
+        val body = activityFunctionBody("changeReaderPageMode")
+        assertTrue("EpubDirectPageAnimationPolicy.requiresLayoutReload(" in body)
+        assertTrue("if (needsRelayout && displayed != null)" in body)
+        assertTrue("pageModeChange = ReaderPageModeChange(animation, commit)" in body)
+        assertTrue("binding.epubReadView.refreshDirectPageAnimationStyle()" in body)
+        assertFalse("applyEpubRendererStyleOnly()" in body)
+    }
 
-        assertTrue(directMode >= 0)
-        assertTrue(layoutDecision > directMode)
-        assertTrue(inPlaceRefresh > layoutDecision)
-        assertTrue(inactiveLoad > inPlaceRefresh)
-        assertTrue(inPlaceReturn > inactiveLoad)
-        assertTrue(preloadCancellation > inPlaceReturn)
-        assertTrue(loadingRestart > preloadCancellation)
-        assertTrue(layoutReload > loadingRestart)
-        assertEquals(3, body.countOccurrences("loadEpubCoreContent("))
+    @Test
+    fun `page mode and progress commit only after direct activation is verified`() {
+        val ready = activityFunctionBody("onDirectChapterReady")
+        val failed = activityFunctionBody("finishDirectEpubFailure")
+        val edit = ready.indexOf("pageModeChange?.commit?.invoke()")
+        assertTrue(edit > ready.indexOf("EPUB direct ready ignored"))
+        assertTrue(ready.indexOf("commitEpubCoreDisplayedChapter(", edit) > edit)
+        assertFalse("commit?.invoke()" in failed)
+        assertTrue("restoreCommittedLayoutConfig()" in failed)
     }
 
     @Test
     fun `every page animation picker delegates without reloading content itself`() {
-        val activity = activitySource()
-        assertEquals(
-            2,
-            activity.countOccurrences("showPageAnimConfig(::applyPageAnimationChange)")
+        assertEquals(2, activitySource().countOccurrences("showPageAnimConfig()"))
+        val stylePicker = functionBody(
+            sourceFile("io/legado/app/ui/book/read/config/ReadStyleDialog.kt"), "PageMotionSection"
         )
+        assertTrue("callBack?.changeReaderPageMode(anim)" in stylePicker)
+        assertFalse("ReadBook.loadContent(" in stylePicker)
 
-        val styleDialog = sourceFile(
-            "io/legado/app/ui/book/read/config/ReadStyleDialog.kt"
-        )
-        val stylePicker = functionBody(styleDialog, "AnimAndToolsSection")
-        assertTrue("callBack?.applyPageAnimationChange(previousPageAnim)" in stylePicker)
-        assertFalse("ReadBook.loadContent(false)" in stylePicker)
+        val autoReadDialog = sourceFile("io/legado/app/ui/book/read/config/AutoReadDialog.kt")
+        assertTrue("?.showPageAnimConfig()" in autoReadDialog)
+        assertFalse("ReadBook.loadContent(" in autoReadDialog)
 
-        val autoReadDialog = sourceFile(
-            "io/legado/app/ui/book/read/config/AutoReadDialog.kt"
+        val selector = functionBody(
+            sourceFile("io/legado/app/ui/book/read/BaseReadBookActivity.kt"), "showPageAnimConfig"
         )
-        assertTrue("?.applyPageAnimationChange(previousPageAnim)" in autoReadDialog)
-        assertFalse("ReadBook.loadContent(false)" in autoReadDialog)
-
-        val baseActivity = sourceFile(
-            "io/legado/app/ui/book/read/BaseReadBookActivity.kt"
-        )
-        val selector = functionBody(baseActivity, "showPageAnimConfig")
-        assertTrue("val previousPageAnim = ReadBook.pageAnim()" in selector)
-        assertTrue("if (ReadBook.pageAnim() != previousPageAnim)" in selector)
-        assertTrue("success(previousPageAnim)" in selector)
+        assertTrue("changeReaderPageMode(effectiveAnimation)" in selector)
     }
 
     @Test

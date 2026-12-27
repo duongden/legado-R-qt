@@ -6,10 +6,6 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.SearchBook
-import io.legado.app.help.config.BookInfoComponentConfig
-import io.legado.app.help.config.BookInfoPageStyle
-import io.legado.app.lib.theme.appearance.AppAppearance
-import splitties.init.appCtx
 
 object BookInfoNavigator {
 
@@ -59,13 +55,7 @@ object BookInfoNavigator {
         }
     }
 
-    fun targetClass(): Class<*> {
-        return if (AppAppearance.isEnabled(appCtx) || BookInfoComponentConfig.loadStyle() != BookInfoPageStyle.CLASSIC) {
-            BookInfoComposeActivity::class.java
-        } else {
-            BookInfoActivity::class.java
-        }
-    }
+    fun targetClass() = BookInfoComposeActivity::class.java
 
     private fun baseIntent(context: Context): Intent {
         return Intent(context, targetClass())

@@ -39,16 +39,16 @@ import io.legado.app.help.book.BookCloudEntryMode
 import io.legado.app.help.book.BookCloudEntryModeStore
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.book.addType
+import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isAudio
 import io.legado.app.help.book.isImage
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.book.isVideo
 import io.legado.app.help.book.isWebFile
 import io.legado.app.help.book.removeType
 import io.legado.app.help.config.BookInfoComponentConfig
-import io.legado.app.help.config.BookInfoPageStyle
-import io.legado.app.ui.book.info.compose.BookInfoFlatRoute
-import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.help.config.BookInfoAccentPreset
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.lib.dialogs.alert
@@ -60,8 +60,9 @@ import io.legado.app.ui.book.cache.CacheManageActivity
 import io.legado.app.ui.book.changecover.ChangeCoverDialog
 import io.legado.app.ui.book.changesource.ChangeBookSourceDialog
 import io.legado.app.ui.book.group.GroupSelectDialog
+import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.info.compose.BookInfoActions
-import io.legado.app.ui.book.info.compose.BookInfoComposeRoute
+import io.legado.app.ui.book.info.compose.BookInfoDetailRoute
 import io.legado.app.ui.book.info.compose.BookInfoUiState
 import io.legado.app.ui.autoTask.showBookAutoTaskDialog
 import io.legado.app.ui.book.info.edit.BookInfoEditActivity
@@ -77,7 +78,9 @@ import io.legado.app.ui.main.ai.AiImageGalleryActivity
 import io.legado.app.ui.widget.dialog.PhotoDialog
 import io.legado.app.ui.widget.dialog.VariableDialog
 import io.legado.app.ui.widget.dialog.WaitDialog
+import io.legado.app.utils.GSON
 import io.legado.app.utils.StartActivityContract
+import io.legado.app.utils.longToastOnUi
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.observeEvent
 import io.legado.app.utils.openFileUri
@@ -124,6 +127,7 @@ class BookInfoComposeActivity :
     private val bookNamesEditor = BookNamesEditor(this)
 
     private var uiState by mutableStateOf(BookInfoUiState(loading = true))
+    private var detailAccent by mutableStateOf(BookInfoAccentPreset.THEME)
     private var readTimeText = ""
     private var groupText = ""
     private var aiImageCount = 0
@@ -210,11 +214,7 @@ class BookInfoComposeActivity :
         )
         composeView.setContent {
             val actions = remember { composeActions() }
-            if (AppAppearance.isEnabled(this) || BookInfoComponentConfig.loadStyle() == BookInfoPageStyle.FLAT) {
-                BookInfoFlatRoute(state = uiState, actions = actions)
-            } else {
-                BookInfoComposeRoute(state = uiState, actions = actions)
-            }
+            BookInfoDetailRoute(state = uiState, actions = actions, accentPreset = detailAccent)
         }
         viewModel.bookData.observe(this) { book ->
             showBook(book)
@@ -232,6 +232,7 @@ class BookInfoComposeActivity :
 
     override fun onResume() {
         super.onResume()
+        detailAccent = BookInfoComponentConfig.loadAccent()
         viewModel.getBook(false)?.let { updateAiImages(it, forceRefresh = true) }
     }
 
@@ -260,6 +261,15 @@ class BookInfoComposeActivity :
             onBack = ::finish,
             onRefresh = ::refreshBook,
             onRefreshToc = ::refreshToc,
+            onShare = ::shareBook,
+            onPin = viewModel::topBook,
+            onUploadLocal = ::uploadLocalBook,
+            onShowLog = { showDialogFragment<AppLogDialog>() },
+            onSplitLongChapters = ::setSplitLongChapters,
+            onConfirmRemovalChanged = { enabled ->
+                LocalConfig.bookInfoDeleteAlert = enabled
+                updateUiState()
+            },
             onRead = {
                 viewModel.getBook()?.let { book ->
                     if (book.isWebFile) {
@@ -432,6 +442,40 @@ class BookInfoComposeActivity :
         )
     }
 
+    private fun shareBook() {
+        val book = viewModel.getBook() ?: return
+        val shareText = "${book.bookUrl}#${GSON.toJson(book)}"
+        SourceCallBack.callBackBtn(
+            this, SourceCallBack.CLICK_SHARE_BOOK, viewModel.bookSource, book, null, result = shareText
+        ) {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            startActivity(Intent.createChooser(send, book.name))
+        }
+    }
+
+    private fun uploadLocalBook() {
+        val book = viewModel.getBook()?.takeIf { it.isLocal } ?: return
+        if (book.getRemoteUrl() == null) {
+            upLoadBook(book)
+            return
+        }
+        alert(R.string.draw, R.string.sure_upload) {
+            okButton { upLoadBook(book) }
+            cancelButton()
+        }
+    }
+
+    private fun setSplitLongChapters(enabled: Boolean) {
+        val book = viewModel.getBook()?.takeIf { it.isLocalTxt } ?: return
+        book.setSplitLongChapter(enabled)
+        uiState = uiState.copy(loading = true, splitLongChapters = enabled)
+        viewModel.loadBookInfo(book, false)
+        if (!enabled) longToastOnUi(R.string.need_more_time_load_content)
+    }
+
     private fun setBookCanUpdate(enabled: Boolean) {
         viewModel.getBook()?.let { book ->
             book.canUpdate = enabled
@@ -566,7 +610,12 @@ class BookInfoComposeActivity :
             hasCustomButton = viewModel.hasCustomBtn,
             hasSourceLogin = !viewModel.bookSource?.loginUrl.isNullOrBlank(),
             hasBookSource = viewModel.bookSource != null,
+            canChangeSource = !book.isLocal && !book.isWebFile,
             canUpdate = book.canUpdate,
+            isLocal = book.isLocal,
+            isLocalTxt = book.isLocalTxt,
+            splitLongChapters = book.getSplitLongChapter(),
+            confirmRemoval = LocalConfig.bookInfoDeleteAlert,
             cloudEntryMode = BookCloudEntryModeStore.get(book.bookUrl),
             loading = tocPhase.isLoading
         )

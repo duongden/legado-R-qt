@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_list_no_matches">找不到相符結果</string>
+    <string name="reader_no_bookmarks">暫無書籤</string>
+    <string name="reader_search_failed">無法搜尋此書</string>
+    <string name="reader_search_invalid_regex">規則運算式無效</string>
+    <string name="reader_previous_result">上一個結果</string>
+    <string name="reader_next_result">下一個結果</string>
+    <string name="reader_search_results">搜尋結果</string>
+    <plurals name="reader_search_matches">
+        <item quantity="other">%d 個結果</item>
+    </plurals>
+</resources>

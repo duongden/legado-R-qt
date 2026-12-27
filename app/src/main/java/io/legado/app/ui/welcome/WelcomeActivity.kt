@@ -2,7 +2,6 @@ package io.legado.app.ui.welcome
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,7 +11,7 @@ import io.legado.app.base.BaseActivity
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.databinding.ActivityWelcomeBinding
-import io.legado.app.lib.theme.backgroundColor
+import io.legado.app.help.config.ThemeConfig
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.utils.fullScreen
@@ -27,6 +26,7 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>(imageBg = fals
 
     override fun initTheme() {
         setTheme(R.style.AppTheme_Welcome)
+        applyWindowBackgroundColor()
     }
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
@@ -36,22 +36,12 @@ open class WelcomeActivity : BaseActivity<ActivityWelcomeBinding>(imageBg = fals
         } else {
             startMainActivity()
         }
-        binding.tvLegado.visibility = View.GONE
-        binding.ivBook.visibility = View.GONE
-        binding.tvGzh.visibility = View.GONE
     }
 
     override fun setupSystemBar() {
         fullScreen()
-        setStatusBarColorAuto(backgroundColor, true, fullScreen)
+        setStatusBarColorAuto(ThemeConfig.getFallbackBackgroundColor(this), true, fullScreen)
         upNavigationBarColor()
-    }
-
-    override fun upBackgroundImage() {
-        // Keep the launcher hand-off visually neutral. The welcome activity is
-        // still used for default-to-read routing, but it must not flash the old
-        // branded splash artwork before MainActivity is ready.
-        window.decorView.setBackgroundColor(backgroundColor)
     }
 
     private fun startMainActivity() {

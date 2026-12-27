@@ -290,6 +290,7 @@ object Restore {
         if (config.isNotEmpty()) {
             val edit = appCtx.defaultSharedPreferences.edit()
 
+            BackupConfig.prepareRestoredPaletteChoices(edit, config)
             config.forEach { (key, value) ->
                 if (BackupConfig.keyIsNotIgnore(key) &&
                     key != PreferKey.advancedTitleLottieJson &&

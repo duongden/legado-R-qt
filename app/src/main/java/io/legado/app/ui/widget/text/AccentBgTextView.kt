@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatTextView
 import io.legado.app.R
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.UiCorner
@@ -47,12 +48,6 @@ class AccentBgTextView @JvmOverloads constructor(
             .setDefaultBgColor(accentColor)
             .setPressedBgColor(ColorUtils.darkenColor(accentColor))
             .create()
-        setTextColor(
-            if (ColorUtils.isColorLight(accentColor)) {
-                Color.BLACK
-            } else {
-                Color.WHITE
-            }
-        )
+        setTextColor(if (isInEditMode) Color.WHITE else context.onAppAccentColor(accentColor))
     }
 }

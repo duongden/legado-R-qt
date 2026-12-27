@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">Reading mode</string>
+    <string name="reader_page_mode_book">Reading mode for this book</string>
+    <string name="reader_page_mode_template">Reading mode for this template</string>
+    <string name="reader_page_mode_vertical">Vertical scroll</string>
+    <string name="reader_page_mode_horizontal">Horizontal paging</string>
+    <string name="reader_page_mode_no_effect">No effect</string>
+    <string name="reader_page_mode_follow_global">Follow general settings</string>
+    <string name="reader_page_mode_follow_reader">Follow reading settings</string>
+    <string name="reader_page_mode_paragraph_locked">Vertical scroll in paragraph mode</string>
+    <string name="reader_page_mode_template_locked">Vertical scroll set by this template</string>
+    <string name="reader_page_mode_change_failed">Could not change the page mode. The previous mode is still active.</string>
+</resources>

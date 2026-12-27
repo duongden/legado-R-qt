@@ -1,6 +1,7 @@
 package io.legado.app.ui.widget.compose
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.MaterialTheme
@@ -12,10 +13,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.ThemeConfig
+import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.onAppAccentColor
+import io.legado.app.lib.theme.primaryTextColor
+import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.rememberThemeUiPalette
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.titleFontFamily
+import io.legado.app.lib.theme.uiFontFamily
 
 /**
  * 统一的 Compose 主题字体下发。
@@ -28,33 +36,28 @@ import io.legado.app.lib.theme.uiTypeface
 @Composable
 fun LegadoComposeTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val themeSignature = rememberThemeUiPalette().signature
-    val bodyFamily = remember(context, themeSignature) { FontFamily(context.uiTypeface()) }
-    val titleFamily = remember(context, themeSignature) { FontFamily(context.titleTypeface()) }
+    val ui = rememberThemeUiPalette()
+    val themeSignature = ui.signature
+    val bodyFamily = remember(context, themeSignature) { context.uiFontFamily() }
+    val titleFamily = remember(context, themeSignature) { context.titleFontFamily() }
     val appearance = AppAppearance.current(context)
     val baseColors = MaterialTheme.colorScheme
-    val colors = if (appearance != AppAppearance.Style.DEFAULT) {
-        val palette = AppAppearance.palette(context)
-        baseColors.copy(
-            primary = Color(palette.accent),
-            onPrimary = Color(palette.onAccent),
-            primaryContainer = Color(palette.field),
-            onPrimaryContainer = Color(palette.ink),
-            background = Color(palette.canvas),
-            onBackground = Color(palette.ink),
-            surface = Color(palette.paper),
-            onSurface = Color(palette.ink),
-            surfaceVariant = Color(palette.panel),
-            onSurfaceVariant = Color(palette.mutedInk),
-            outline = Color(palette.mutedInk),
-            outlineVariant = Color(palette.rule),
-            surfaceTint = Color(palette.accent),
-            surfaceContainerLow = Color(palette.paper),
-            surfaceContainer = Color(palette.panel),
-            surfaceContainerHigh = Color(palette.field)
-        )
-    } else {
-        baseColors
+    val night = AppConfig.isNightTheme
+    val colors = remember(context, baseColors, themeSignature, appearance, night) {
+        val palette = if (appearance == AppAppearance.Style.DEFAULT) {
+            AppAppearance.Palette(
+                canvas = ThemeConfig.getFallbackBackgroundColor(context),
+                paper = ui.cardColor,
+                panel = ui.mutedColor,
+                field = ui.searchFieldBackgroundColor,
+                ink = context.primaryTextColor,
+                mutedInk = context.secondaryTextColor,
+                accent = context.accentColor,
+                onAccent = context.onAppAccentColor(),
+                rule = ui.dividerColor
+            )
+        } else AppAppearance.palette(appearance, night)
+        baseColors.withAppearanceColors(palette)
     }
     MaterialTheme(
         colorScheme = colors,
@@ -83,6 +86,29 @@ fun LegadoComposeTheme(content: @Composable () -> Unit) {
             content()
         }
     }
+}
+
+internal fun ColorScheme.withAppearanceColors(palette: AppAppearance.Palette): ColorScheme {
+    val opaqueCanvas = palette.canvas or 0xff000000.toInt()
+    val tint = ColorUtils.compositeColors(palette.field, opaqueCanvas)
+    val onTint = listOf(palette.accent, palette.ink, android.graphics.Color.BLACK)
+        .firstOrNull { ColorUtils.calculateContrast(it, tint) >= 4.5 } ?: android.graphics.Color.WHITE
+    return copy(
+        primary = Color(palette.accent), onPrimary = Color(palette.onAccent),
+        primaryContainer = Color(palette.field), onPrimaryContainer = Color(onTint),
+        secondary = Color(palette.accent), onSecondary = Color(palette.onAccent),
+        secondaryContainer = Color(palette.field), onSecondaryContainer = Color(onTint),
+        tertiary = Color(palette.accent), onTertiary = Color(palette.onAccent),
+        tertiaryContainer = Color(palette.field), onTertiaryContainer = Color(onTint),
+        background = Color(palette.canvas), onBackground = Color(palette.ink),
+        surface = Color(palette.paper), onSurface = Color(palette.ink),
+        surfaceVariant = Color(palette.panel), onSurfaceVariant = Color(palette.mutedInk),
+        outline = Color(palette.mutedInk), outlineVariant = Color(palette.rule),
+        surfaceTint = Color(palette.accent), surfaceDim = Color(palette.panel),
+        surfaceBright = Color(palette.paper), surfaceContainerLowest = Color(palette.paper),
+        surfaceContainerLow = Color(palette.paper), surfaceContainer = Color(palette.panel),
+        surfaceContainerHigh = Color(palette.field), surfaceContainerHighest = Color(palette.field)
+    )
 }
 
 /** 把界面字体设为正文/标签默认，标题字体设为 display/headline/titleLarge。 */

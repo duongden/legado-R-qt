@@ -6,8 +6,8 @@ import android.webkit.WebView
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.mozilla.javascript.Context
-import org.mozilla.javascript.Scriptable
+import com.script.ScriptBindings
+import com.script.rhino.RhinoScriptEngine
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -79,42 +79,39 @@ class BookInfoWebIntroDocumentTest {
         assertEquals(listOf(2L), f.applied)
     }
 
-    private fun inDocument(block: (Context, Scriptable) -> Unit) {
-        val context = Context.enter()
-        try {
-            context.optimizationLevel = -1
-            val scope = context.initStandardObjects()
-            context.evaluateString(scope, """
-                var owner = { content: '7' };
-                var base = { textContent: 'old-base' };
-                var theme = { textContent: 'old-theme' };
-                var sourceButton = { expanded: true, clicks: 4 };
-                var document = { getElementById: function(id) {
-                  if (id === 'legado-book-info-document') return owner;
-                  if (id === 'legado-book-info-base') return base;
-                  if (id === 'legado-book-info-theme') return theme;
-                  return null;
-                }};
-            """.trimIndent(), "intro-fixture", 1, null)
-            block(context, scope)
-        } finally { Context.exit() }
+    private fun inDocument(block: ((String) -> Any?) -> Unit) {
+        val scope = RhinoScriptEngine.getRuntimeScope(ScriptBindings())
+        val evaluate = { script: String -> RhinoScriptEngine.eval(script, scope) }
+        evaluate("""
+            var owner = { content: '7' };
+            var base = { textContent: 'old-base' };
+            var theme = { textContent: 'old-theme' };
+            var sourceButton = { expanded: true, clicks: 4 };
+            var document = { getElementById: function(id) {
+              if (id === 'legado-book-info-document') return owner;
+              if (id === 'legado-book-info-base') return base;
+              if (id === 'legado-book-info-theme') return theme;
+              return null;
+            }};
+        """.trimIndent())
+        block(evaluate)
     }
 
-    @Test fun `theme script preserves source state and safely transfers CSS strings`() = inDocument { context, scope ->
+    @Test fun `theme script preserves source state and safely transfers CSS strings`() = inDocument { evaluate ->
         val css = "body::after { content: '\"quoted\" \\ text'; }\n:root { --accent: red; }"
         val theme = BookInfoWebIntroDocument.Theme("#abcdef", css)
-        val result = context.evaluateString(scope, BookInfoWebIntroDocument.themeScript(theme, 7), "theme", 1, null)
+        val result = evaluate(BookInfoWebIntroDocument.themeScript(theme, 7))
         assertEquals(true, result)
-        assertEquals(css, context.evaluateString(scope, "theme.textContent", "check", 1, null))
-        assertEquals(true, context.evaluateString(scope, "sourceButton.expanded && sourceButton.clicks === 4", "check", 1, null))
-        assertTrue(Context.toString(context.evaluateString(scope, "base.textContent", "check", 1, null)).contains("#abcdef"))
+        assertEquals(css, evaluate("theme.textContent"))
+        assertEquals(true, evaluate("sourceButton.expanded && sourceButton.clicks === 4"))
+        assertTrue(evaluate("base.textContent").toString().contains("#abcdef"))
     }
 
-    @Test fun `queued styles cannot modify another document or a followed link`() = inDocument { context, scope ->
+    @Test fun `queued styles cannot modify another document or a followed link`() = inDocument { evaluate ->
         val script = BookInfoWebIntroDocument.themeScript(BookInfoWebIntroDocument.Theme("red", "new-theme"), 8)
-        assertEquals(false, context.evaluateString(scope, script, "old-token", 1, null))
-        context.evaluateString(scope, "owner = null", "navigation", 1, null)
-        assertEquals(false, context.evaluateString(scope, script, "followed-link", 1, null))
-        assertEquals("old-theme", context.evaluateString(scope, "theme.textContent", "check", 1, null))
+        assertEquals(false, evaluate(script))
+        evaluate("owner = null")
+        assertEquals(false, evaluate(script))
+        assertEquals("old-theme", evaluate("theme.textContent"))
     }
 }

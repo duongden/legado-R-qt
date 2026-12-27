@@ -326,8 +326,8 @@
     <string name="auto_next_page_speed">Tốc độ tự động cuộn</string>
     <string name="book_info">Thông tin sách</string>
     <string name="book_info_edit">Sửa thông tin sách</string>
-    <string name="ps_default_read">Sử dụng Tủ sách làm trang bắt đầu</string>
-    <string name="pt_default_read">Tự động chuyển đến danh sách Gần đây</string>
+    <string name="ps_default_read">Tiếp tục sách đọc gần nhất khi mở ứng dụng.</string>
+    <string name="pt_default_read">Mở lại sách đang đọc</string>
     <string name="replace_scope">Đối tượng thay thế. Tên sách hoặc URL nguồn có sẵn</string>
     <string name="menu_action_group">Nhóm</string>
     <string name="download_path">Đường dẫn bộ đệm</string>
@@ -642,8 +642,8 @@
     <string name="app_folder_picker">Bộ chọn thư mục ứng dụng</string>
     <string name="app_file_picker">Bộ chọn tệp ứng dụng</string>
     <string name="a10_permission_toast">Android 10+ không thể đọc và ghi tệp do hạn chế quyền</string>
-    <string name="add_to_text_context_menu_s">Nhấn giữ để hiển thị 阅读Archive·Tìm kiếm trong menu thao tác</string>
-    <string name="add_to_text_context_menu_t">Thao tác văn bản hiển thị Tìm kiếm</string>
+    <string name="add_to_text_context_menu_s">Hiện lối tắt tìm kiếm trong menu chọn văn bản.</string>
+    <string name="add_to_text_context_menu_t">Tìm từ văn bản được chọn</string>
     <string name="record_log">Ghi nhật ký</string>
     <string name="log">Nhật ký</string>
     <string name="chinese_converter">Chuyển đổi Giản thể</string>
@@ -1525,7 +1525,7 @@
     <string name="top_bar_filter_toggle_hide_when_expanded">Ẩn khi mở rộng</string>
     <string name="top_bar_follow_theme">Theo chủ đề</string>
     <string name="book_info_manage">Quản lý chi tiết sách</string>
-    <string name="book_info_manage_summary">Quản lý thành phần và thứ tự trang chi tiết sách</string>
+    <string name="book_info_manage_summary">Chọn màu nhấn cho trang chi tiết sách</string>
     <string name="bubble_manage">Quản lý bong bóng</string>
     <string name="bubble_manage_summary">Quản lý SVG, màu, kích thước và đồng bộ bong bóng bình luận đoạn văn</string>
     <string name="book_info_components_hint">Bật thành phần và kéo để đổi thứ tự. Thay đổi áp dụng khi mở lại trang chi tiết.</string>
@@ -1725,4 +1725,5 @@
     <string name="search_content_empty_cached">Không tìm thấy trong các chương đã tải. Tải thêm chương để tìm trong các chương đó.</string>
     <string name="bookshelf_group_search_empty">Không tìm thấy sách phù hợp</string>
     <string name="tts_engine_unresponsive">Bộ máy đọc thành tiếng không phản hồi. Nhấn Phát để thử lại.</string>
+    <string name="reader_use_app_colors">Dùng màu mặc định của giao diện</string>
 </resources>

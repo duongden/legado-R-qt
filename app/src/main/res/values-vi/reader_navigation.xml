@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_toc_chapters">Chương</string>
+    <string name="reader_close_list_search">Đóng tìm kiếm</string>
+    <string name="reader_current_chapter">Chương đang đọc</string>
+    <string name="reader_chapter_online">Chương chưa tải xuống</string>
+    <string name="reader_list_no_matches">Không tìm thấy kết quả</string>
+    <string name="reader_no_bookmarks">Chưa có dấu trang</string>
+    <string name="reader_search_failed">Không thể tìm trong sách này</string>
+    <string name="reader_search_invalid_regex">Biểu thức chính quy không hợp lệ</string>
+    <string name="reader_previous_result">Kết quả trước</string>
+    <string name="reader_next_result">Kết quả sau</string>
+    <string name="reader_search_results">Kết quả</string>
+    <plurals name="reader_search_matches">
+        <item quantity="other">%d kết quả</item>
+    </plurals>
+    <string name="reader_toolbar_add_bookmark">Thêm dấu trang</string>
+    <string name="reader_toolbar_refresh_options">Tùy chọn làm mới</string>
+    <string name="reader_toolbar_switch_source">Đổi nguồn sách</string>
+    <string name="reader_toolbar_switch_chapter_source">Đổi nguồn chương hiện tại</string>
+    <string name="reader_toolbar_open_chapter">Mở chương trên nguồn</string>
+    <string name="reader_toolbar_open_external">Mở bằng trình duyệt ngoài</string>
+    <string name="reader_toolbar_cloud_error">Lỗi kết nối</string>
+    <string name="reader_toolbar_cloud_debug">Chẩn đoán thư viện đám mây</string>
+    <string name="reader_toolbar_refresh_cloud">Làm mới thư viện đám mây</string>
+    <string name="reader_toolbar_custom_secondary">Thao tác phụ của nguồn</string>
+    <string name="reader_toolbar_auto_page">Tự động lật trang</string>
+    <string name="reader_toolbar_assistant">Trợ lý đọc</string>
+    <string name="reader_toolbar_ai_summary">Tóm tắt bằng AI</string>
+    <string name="reader_layout_settings">Bố cục đọc</string>
+    <string name="reader_layout_text">Chữ và đoạn</string>
+    <string name="reader_layout_margins">Lề trang</string>
+    <string name="reader_layout_chrome">Đầu và chân trang</string>
+    <string name="reader_layout_chinese">Chuyển đổi chữ Hán</string>
+    <string name="reader_profile_weread">WeRead</string>
+    <string name="reader_profile_preset">Mẫu %1$d</string>
+</resources>

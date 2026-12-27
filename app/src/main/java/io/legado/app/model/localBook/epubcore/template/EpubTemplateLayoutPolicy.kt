@@ -8,6 +8,9 @@ import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeConfig
 
 /** A template owns its page; only viewport, safe insets and navigation come from the reader. */
 object EpubTemplateLayoutPolicy {
+    internal fun surfaceColor(nightMode: Boolean): Int =
+        if (nightMode) 0xff121212.toInt() else Color.WHITE
+
     fun isolate(config: EpubCoreLayoutConfig, density: Float): EpubCoreLayoutConfig {
         if (config.readerTemplate == null) return config
         val scale = density.coerceAtLeast(1f)
@@ -21,8 +24,9 @@ object EpubTemplateLayoutPolicy {
             readerFontFamily = null, readerFontUrl = null, readerFontPath = null, readerFontRevision = null,
             readerFontMimeType = null, readerFontLength = null, readerFontOverridePublisher = false,
             alignment = Layout.Alignment.ALIGN_NORMAL, textFullJustify = false, textBottomJustify = false,
-            lineHeightPx = 30.6f * scale, backgroundColor = Color.WHITE,
+            lineHeightPx = 30.6f * scale, backgroundColor = surfaceColor(config.readerTemplateNightMode),
             selectionColor = 0x33468aff, readerBackgroundImage = false,
+            readerWallpaper = null,
             readerChrome = EpubReaderChromeConfig.DISABLED
         )
     }

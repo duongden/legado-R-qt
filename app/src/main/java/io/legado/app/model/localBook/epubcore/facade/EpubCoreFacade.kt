@@ -334,7 +334,8 @@ class EpubCoreFacade private constructor(
             scripted = profile.scripted,
             publisherPageBackground = profile.publisherPageBackground,
             resourceHost = directResourceHost,
-            pageProgressionDirection = pkg.pageProgressionDirection
+            pageProgressionDirection = pkg.pageProgressionDirection,
+            bookLanguage = pkg.metadata.language
         )
         return config.readerTemplate?.let { template ->
             io.legado.app.model.localBook.epubcore.template.EpubPublicationTemplateDocument.prepare(prepared, template)

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -10,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:contentLayout="@layout/view_search"
-        app:contentInsetRight="24dp"
+        app:fitStatusBar="false"
         app:layout_constraintTop_toTopOf="parent" />
 
     <io.legado.app.ui.widget.anima.RefreshProgressBar
@@ -25,81 +24,72 @@
         android:layout_height="0dp"
         android:clipToPadding="false"
         android:overScrollMode="never"
-        android:paddingTop="8dp"
-        android:paddingBottom="10dp"
+        android:paddingVertical="8dp"
         app:layout_constraintBottom_toTopOf="@+id/ll_search_base_info"
-        app:layout_constraintTop_toBottomOf="@id/refresh_progress_bar"
-        tools:ignore="SpeakableTextPresentCheck" />
+        app:layout_constraintTop_toBottomOf="@id/refresh_progress_bar" />
+
+    <TextView
+        android:id="@+id/search_message"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:accessibilityLiveRegion="polite"
+        android:gravity="center"
+        android:paddingHorizontal="24dp"
+        android:textSize="14sp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/recycler_view"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/recycler_view" />
 
     <LinearLayout
         android:id="@+id/ll_search_base_info"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginStart="16dp"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_search_glass_panel"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
         android:gravity="center_vertical"
+        android:minHeight="48dp"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingEnd="6dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
         app:layout_constraintBottom_toBottomOf="parent">
 
         <TextView
             android:id="@+id/tv_current_search_info"
-            android:focusable="true"
             android:accessibilityLiveRegion="polite"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/bg_popup_action_item"
-            android:ellipsize="middle"
-            android:gravity="center_vertical"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:singleLine="true"
-            android:textColor="@color/primaryText"
+            android:paddingVertical="8dp"
             android:textSize="13sp" />
 
-        <Space
-            android:layout_width="10dp"
-            android:layout_height="1dp" />
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/fb_stop"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/stop"
+            android:scaleType="center"
+            android:src="@drawable/ic_stop_black_24dp"
+            android:visibility="gone" />
 
-        <androidx.appcompat.widget.AppCompatImageView
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/iv_search_content_top"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="@drawable/bg_popup_action_item"
-            android:focusable="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/go_to_top"
-            android:src="@drawable/ic_arrow_drop_up"
-            android:tooltipText="@string/go_to_top"
-            app:tint="@color/primaryText"
-            tools:ignore="UnusedAttribute" />
+            android:scaleType="center"
+            android:src="@drawable/ic_arrow_drop_up" />
 
-        <androidx.appcompat.widget.AppCompatImageView
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/iv_search_content_bottom"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="@drawable/bg_popup_action_item"
-            android:focusable="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/go_to_bottom"
-            android:src="@drawable/ic_arrow_drop_down"
-            android:tooltipText="@string/go_to_bottom"
-            app:tint="@color/primaryText"
-            tools:ignore="UnusedAttribute" />
+            android:scaleType="center"
+            android:src="@drawable/ic_arrow_drop_down" />
     </LinearLayout>
-
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fb_stop"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_margin="16dp"
-        android:src="@drawable/ic_stop_black_24dp"
-        android:visibility="invisible"
-        android:contentDescription="@string/stop"
-        app:fabSize="normal"
-        app:layout_constraintBottom_toTopOf="@+id/ll_search_base_info"
-        app:layout_constraintRight_toRightOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

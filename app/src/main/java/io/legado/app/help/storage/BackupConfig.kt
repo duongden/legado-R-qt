@@ -1,7 +1,9 @@
 package io.legado.app.help.storage
 
+import android.content.SharedPreferences
 import io.legado.app.R
 import io.legado.app.constant.PreferKey
+import io.legado.app.lib.theme.ThemeRuntimeKeys
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonObject
@@ -76,6 +78,8 @@ object BackupConfig {
     )
 
     private val themePrefKeys = arrayOf(
+        PreferKey.useInkPalette,
+        PreferKey.useInkPaletteNight,
         PreferKey.cPrimary,
         PreferKey.cAccent,
         PreferKey.cBackground,
@@ -146,6 +150,31 @@ object BackupConfig {
         PreferKey.coverShowNameN,
         PreferKey.coverShowAuthorN
     )
+
+    // A backup from before the ink palette existed can still carry an explicit
+    // pack color. Its mode must not inherit the destination's opt-in.
+    internal fun prepareRestoredPaletteChoices(editor: SharedPreferences.Editor, settings: Map<String, *>) {
+        if (ignoreThemeConfig) return
+        for (night in listOf(false, true)) {
+            val flag = if (night) PreferKey.useInkPaletteNight else PreferKey.useInkPalette
+            if (flag in settings) continue
+            val colorKeys = listOf(
+                if (night) PreferKey.cNPrimary else PreferKey.cPrimary,
+                if (night) PreferKey.cNAccent else PreferKey.cAccent,
+                if (night) PreferKey.cNBackground else PreferKey.cBackground,
+                if (night) PreferKey.cNBBackground else PreferKey.cBBackground,
+                if (night) PreferKey.panelBorderColorN else PreferKey.panelBorderColor,
+                ThemeRuntimeKeys.uiFontColor(night),
+                ThemeRuntimeKeys.titleFontColor(night),
+                ThemeRuntimeKeys.themeCardColor(night),
+                ThemeRuntimeKeys.themeMutedColor(night),
+                ThemeRuntimeKeys.themeSearchFieldBackgroundColor(night),
+                ThemeRuntimeKeys.themeTabBackgroundColor(night),
+                ThemeRuntimeKeys.themeShelfColor(night)
+            )
+            if (colorKeys.any { it in settings }) editor.remove(flag)
+        }
+    }
 
     fun keyIsNotIgnore(key: String): Boolean {
         return when {

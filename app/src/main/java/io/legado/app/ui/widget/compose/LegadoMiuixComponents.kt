@@ -4,11 +4,15 @@ import android.os.Build
 import android.widget.ImageView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,13 +30,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -43,19 +48,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,19 +83,16 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.Text
 import io.legado.app.R
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.basic.Slider as MiuixSlider
-import top.yukonga.miuix.kmp.basic.SliderDefaults as MiuixSliderDefaults
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults as MiuixSwitchDefaults
 
@@ -182,6 +190,37 @@ fun LegadoMiuixCard(
 }
 
 @Composable
+private fun LegadoMiuixPalette.defaultControlSurface(): Color? {
+    val context = LocalContext.current
+    val stock = AppAppearance.palette(context)
+    return remember(context, this, stock) {
+        if (accent == Color(stock.accent) &&
+            (surface == Color(stock.canvas) || surface == Color(stock.panel)) &&
+            context.usesDefaultAppColors()
+        ) Color(stock.field) else null
+    }
+}
+
+@Composable
+internal fun Modifier.controlFeedback(
+    interaction: MutableInteractionSource,
+    ink: Color,
+    shape: Shape,
+    shadePress: Boolean = true
+): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val overlay = when {
+        pressed && shadePress -> AppControlDefaults.PressOverlay
+        hovered -> AppControlDefaults.HoverOverlay
+        else -> 0f
+    }
+    val surface = if (overlay > 0f) background(ink.copy(alpha = ink.alpha * overlay), shape) else this
+    return if (focused) surface.border(2.dp, ink, shape) else surface
+}
+
+@Composable
 fun LegadoMiuixActionButton(
     text: String,
     palette: LegadoMiuixPalette,
@@ -191,77 +230,71 @@ fun LegadoMiuixActionButton(
     danger: Boolean = false,
     cornerRadius: Dp? = null,
     minWidth: Dp = 76.dp,
-    minHeight: Dp = 40.dp,
-    insidePadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+    minHeight: Dp = AppControlDefaults.TouchSize,
+    insidePadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    enabled: Boolean = true
 ) {
-    val resolvedCornerRadius = cornerRadius ?: palette.actionRadius ?: LocalContext.current.composeActionRadius()
-    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val effectiveMinHeight = minHeight.coerceAtLeast((40f * fontScale).dp)
-    val background = when {
+    val context = LocalContext.current
+    val radius = cornerRadius ?: palette.actionRadius ?: context.composeActionRadius()
+    val shape = RoundedCornerShape(radius)
+    val fill = when {
         primary -> palette.accent
         danger -> palette.danger.copy(alpha = 0.13f)
-        else -> palette.surfaceVariant
+        else -> palette.defaultControlSurface() ?: palette.surfaceVariant
     }
-    val content = when {
+    val ink = when {
         primary -> palette.onAccent
         danger -> palette.danger
         else -> palette.primaryText
     }
-    if (canUseRealMiuix()) {
-        MiuixButton(
-            onClick = onClick,
-            modifier = modifier,
-            cornerRadius = resolvedCornerRadius,
-            minWidth = minWidth,
-            minHeight = effectiveMinHeight,
-            insideMargin = insidePadding,
-            colors = MiuixButtonDefaults.buttonColors(
-                color = background,
-                disabledColor = background.copy(alpha = 0.46f),
-                contentColor = content,
-                disabledContentColor = content.copy(alpha = 0.38f)
-            )
-        ) {
-            Text(
-                text = translatedUiText(text),
-                color = content,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        return
+    val relief = AppAppearance.isNeumorphism(context)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val radiusPx = with(LocalDensity.current) { radius.toPx() }
+    val background = if (enabled) fill else fill.copy(alpha = fill.alpha * 0.46f)
+    val decoration = if (relief) {
+        Modifier.softReliefBackground(
+            color = background.toArgb(),
+            radiusPx = radiusPx,
+            recessed = pressed && enabled,
+            keepRaisedGutter = true,
+            depth = AppControlDefaults.ButtonReliefDepth
+        )
+    } else {
+        Modifier.background(background, shape)
     }
-    Surface(
+    val reliefInset = if (relief) AppControlDefaults.ButtonReliefDepth * AppAppearance.reliefStyle.gutter else 0.dp
+    Row(
         modifier = modifier
-            .defaultMinSize(minWidth = minWidth, minHeight = effectiveMinHeight)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(resolvedCornerRadius),
-        color = background,
-        contentColor = content,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = effectiveMinHeight)
-                .padding(insidePadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = translatedUiText(text),
-                color = content,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            .defaultMinSize(
+                minWidth = minWidth.coerceAtLeast(AppControlDefaults.TouchSize),
+                minHeight = minHeight.coerceAtLeast(AppControlDefaults.TouchSize)
             )
-        }
+            .then(decoration)
+            .clip(shape)
+            .then(if (enabled) Modifier.controlFeedback(interaction, ink, shape) else Modifier)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(reliefInset)
+            .padding(insidePadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = translatedUiText(text),
+            color = if (enabled) ink else ink.copy(alpha = 0.38f),
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -273,17 +306,12 @@ fun LegadoMiuixSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val switchModifier = modifier.shadow(
-        elevation = if (enabled) 3.dp else 1.dp,
-        shape = RoundedCornerShape(50),
-        clip = false
-    )
     if (canUseRealMiuix()) {
         MiuixSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            modifier = switchModifier,
+            modifier = modifier,
             colors = MiuixSwitchDefaults.switchColors(
                 checkedThumbColor = palette.onAccent,
                 uncheckedThumbColor = palette.secondaryText.copy(alpha = 0.72f),
@@ -301,7 +329,7 @@ fun LegadoMiuixSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
-        modifier = switchModifier,
+        modifier = modifier,
         colors = SwitchDefaults.colors(
             checkedThumbColor = palette.onAccent,
             uncheckedThumbColor = palette.secondaryText.copy(alpha = 0.72f),
@@ -326,48 +354,59 @@ fun LegadoMiuixSlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    if (canUseRealMiuix()) {
-        MiuixSlider(
-            value = value,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
-            modifier = modifier.fillMaxWidth(),
-            valueRange = valueRange,
-            steps = steps,
-            enabled = enabled,
-            colors = MiuixSliderDefaults.sliderColors(
-                foregroundColor = palette.accent,
-                disabledForegroundColor = palette.accent.copy(alpha = 0.28f),
-                backgroundColor = palette.surfaceVariant,
-                disabledBackgroundColor = palette.surfaceVariant.copy(alpha = 0.44f),
-                thumbColor = palette.onAccent,
-                disabledThumbColor = palette.onAccent.copy(alpha = 0.42f),
-                keyPointColor = palette.secondaryText.copy(alpha = 0.32f),
-                keyPointForegroundColor = palette.onAccent.copy(alpha = 0.68f)
-            )
-        )
-        return
-    }
-    Slider(
+    AppCompactSlider(
         value = value,
         onValueChange = onValueChange,
-        onValueChangeFinished = onValueChangeFinished,
-        modifier = modifier.fillMaxWidth(),
+        accent = palette.accent,
+        rail = palette.secondaryText,
+        modifier = modifier,
         valueRange = valueRange,
         steps = steps,
         enabled = enabled,
-        colors = SliderDefaults.colors(
-            activeTrackColor = palette.accent,
-            inactiveTrackColor = palette.surfaceVariant,
-            thumbColor = palette.onAccent,
-            activeTickColor = palette.onAccent.copy(alpha = 0.72f),
-            inactiveTickColor = palette.secondaryText.copy(alpha = 0.32f),
-            disabledActiveTrackColor = palette.accent.copy(alpha = 0.28f),
-            disabledInactiveTrackColor = palette.surfaceVariant.copy(alpha = 0.44f),
-            disabledThumbColor = palette.onAccent.copy(alpha = 0.42f),
-            disabledActiveTickColor = palette.onAccent.copy(alpha = 0.34f),
-            disabledInactiveTickColor = palette.secondaryText.copy(alpha = 0.18f)
-        )
+        onValueChangeFinished = onValueChangeFinished
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppCompactSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    accent: Color,
+    rail: Color,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val active = accent.copy(alpha = if (enabled) 1f else 0.38f)
+    val inactive = rail.copy(alpha = if (enabled) 0.35f else 0.2f)
+    val span = valueRange.endInclusive - valueRange.start
+    val progress = if (span > 0f) ((value - valueRange.start) / span).coerceIn(0f, 1f) else 0f
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().heightIn(min = AppControlDefaults.TouchSize),
+        enabled = enabled,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        thumb = {
+            Box(Modifier.size(AppControlDefaults.SliderThumbSize).background(active, CircleShape))
+        },
+        track = {
+            Canvas(Modifier.fillMaxWidth().height(AppControlDefaults.SliderTrackHeight)) {
+                val start = Offset(if (rtl) size.width else 0f, center.y)
+                val end = Offset(if (rtl) 0f else size.width, center.y)
+                drawLine(inactive, start, end, size.height, StrokeCap.Round)
+                if (progress > 0f) {
+                    val position = Offset(start.x + (end.x - start.x) * progress, center.y)
+                    drawLine(active, start, position, size.height, StrokeCap.Round)
+                }
+            }
+        }
     )
 }
 
@@ -380,187 +419,107 @@ fun AppThemedStepperSlider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     step: Int = 1,
-    trackHeight: Dp = 34.dp,
-    thumbSize: Dp = 26.dp,
-    endpointWidth: Dp = 30.dp,
+    valueText: String = value.toString(),
     onValueChangeFinished: (() -> Unit)? = null
 ) {
-    val density = LocalDensity.current
     val safeStep = step.coerceAtLeast(1)
-    val clampedValue = value.coerceIn(range)
-    val rangeSize = (range.last - range.first).coerceAtLeast(1)
-    val fraction = ((clampedValue - range.first).toFloat() / rangeSize).coerceIn(0f, 1f)
-    val latestValue by rememberUpdatedState(clampedValue)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
-    val latestOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
-    val endpointWidthPx = with(density) { endpointWidth.toPx() }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(trackHeight)
-    ) {
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val thumbSizePx = with(density) { thumbSize.toPx() }
-        val centerStartPx = (heightPx / 2f).coerceAtMost(widthPx / 2f)
-        val centerEndPx = (widthPx - heightPx / 2f).coerceAtLeast(centerStartPx)
-        val usablePx = (centerEndPx - centerStartPx).coerceAtLeast(1f)
-        val thumbOffsetPx = (
-            centerStartPx + usablePx * fraction - thumbSizePx / 2f
-            ).roundToInt()
-
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(range, safeStep, enabled) {
-                    if (!enabled) {
-                        return@pointerInput
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val width = size.width.toFloat()
-                        val centerStart = (size.height / 2f).coerceAtMost(width / 2f)
-                        val centerEnd = (width - size.height / 2f).coerceAtLeast(centerStart)
-                        val usable = (centerEnd - centerStart).coerceAtLeast(1f)
-                        val touchSlop = viewConfiguration.touchSlop
-                        var currentValue = latestValue
-                        var didChange = false
-                        var totalX = 0f
-                        var totalY = 0f
-                        var dragging = false
-
-                        fun steppedValue(rawValue: Float, atStart: Boolean, atEnd: Boolean): Int {
-                            if (atStart) return range.first
-                            if (atEnd) return range.last
-                            val stepped = range.first + (
-                                (rawValue - range.first) / safeStep
-                                ).roundToInt() * safeStep
-                            return stepped.coerceIn(range)
-                        }
-
-                        fun valueForPosition(x: Float): Int {
-                            val clamped = x.coerceIn(centerStart, centerEnd)
-                            val atStart = clamped <= centerStart
-                            val atEnd = clamped >= centerEnd
-                            val rawValue = range.first + ((clamped - centerStart) / usable) *
-                                (range.last - range.first)
-                            return steppedValue(rawValue, atStart = atStart, atEnd = atEnd)
-                        }
-
-                        fun applyValue(value: Int) {
-                            val next = value.coerceIn(range)
-                            if (next != currentValue) {
-                                currentValue = next
-                                didChange = true
-                                latestOnValueChange(next)
-                            }
-                        }
-
-                        fun applyPosition(x: Float) {
-                            applyValue(valueForPosition(x))
-                        }
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val delta = change.positionChange()
-                            totalX += delta.x
-                            totalY += delta.y
-                            if (!dragging && abs(totalX) > touchSlop && abs(totalX) > abs(totalY)) {
-                                dragging = true
-                            }
-                            if (dragging) {
-                                applyPosition(change.position.x)
-                                change.consume()
-                            }
-                        }
-
-                        if (!dragging) {
-                            when {
-                                down.position.x <= endpointWidthPx -> {
-                                    applyValue((currentValue - safeStep).coerceIn(range))
-                                }
-
-                                down.position.x >= size.width - endpointWidthPx -> {
-                                    applyValue((currentValue + safeStep).coerceIn(range))
-                                }
-
-                                else -> applyPosition(down.position.x)
-                            }
-                        }
-
-                        if (didChange) {
-                            latestOnValueChangeFinished?.invoke()
-                        }
-                    }
-                },
-            shape = CircleShape,
-            color = if (enabled) {
-                palette.surfaceVariant
-            } else {
-                palette.surfaceVariant.copy(alpha = 0.46f)
-            },
-            contentColor = palette.primaryText,
-            tonalElevation = 0.dp,
-            shadowElevation = if (enabled) 1.dp else 0.dp
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StepperEndpointText(
-                        text = "-",
-                        enabled = enabled && clampedValue > range.first,
-                        palette = palette,
-                        modifier = Modifier.width(endpointWidth)
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    StepperEndpointText(
-                        text = "+",
-                        enabled = enabled && clampedValue < range.last,
-                        palette = palette,
-                        modifier = Modifier.width(endpointWidth)
-                    )
-                }
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset { IntOffset(thumbOffsetPx, 0) }
-                        .size(thumbSize),
-                    shape = CircleShape,
-                    color = if (enabled) palette.surface else palette.surface.copy(alpha = 0.62f),
-                    contentColor = palette.primaryText,
-                    tonalElevation = 0.dp,
-                    shadowElevation = if (enabled) 3.dp else 0.dp
-                ) {}
-            }
+    val current = value.coerceIn(range)
+    val canSlide = enabled && range.first < range.last
+    var gestureValue by remember(range) { mutableStateOf<Int?>(null) }
+    fun commitStep(delta: Int) {
+        val next = (current.toLong() + delta).coerceIn(range.first.toLong(), range.last.toLong()).toInt()
+        if (next != current) {
+            onValueChange(next)
+            onValueChangeFinished?.invoke()
         }
+    }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        AppCompactSlider(
+            value = if (range.first == range.last) 0f else current.toFloat(),
+            valueRange = if (range.first == range.last) 0f..1f else range.first.toFloat()..range.last.toFloat(),
+            enabled = canSlide,
+            accent = palette.accent,
+            rail = palette.secondaryText,
+            modifier = Modifier.weight(1f),
+            onValueChange = { next ->
+                val snapped = when {
+                    next <= range.first -> range.first
+                    next >= range.last -> range.last
+                    else -> (range.first.toLong() + ((next - range.first) / safeStep)
+                        .roundToInt().toLong() * safeStep).coerceIn(range.first.toLong(), range.last.toLong()).toInt()
+                }
+                if (snapped != (gestureValue ?: current)) {
+                    gestureValue = snapped
+                    onValueChange(snapped)
+                }
+            },
+            onValueChangeFinished = {
+                if (gestureValue != null) {
+                    gestureValue = null
+                    onValueChangeFinished?.invoke()
+                }
+            }
+        )
+        AppNumberStepper(
+            valueText = valueText,
+            palette = palette,
+            canDecrease = enabled && current > range.first,
+            canIncrease = enabled && current < range.last,
+            onDecrease = { commitStep(-safeStep) },
+            onIncrease = { commitStep(safeStep) }
+        )
     }
 }
 
 @Composable
-private fun StepperEndpointText(
-    text: String,
-    enabled: Boolean,
+internal fun AppNumberStepper(
+    valueText: String,
     palette: LegadoMiuixPalette,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        AppStepButton("−", stringResource(R.string.reduce), canDecrease, palette, onDecrease)
+        Text(
+            text = valueText,
+            color = palette.accent,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.widthIn(min = 28.dp, max = 76.dp)
+        )
+        AppStepButton("+", stringResource(R.string.plus), canIncrease, palette, onIncrease)
+    }
+}
+
+@Composable
+private fun AppStepButton(
+    symbol: String,
+    label: String,
+    enabled: Boolean,
+    palette: LegadoMiuixPalette,
+    onClick: () -> Unit
+) {
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier
+            .size(AppControlDefaults.TouchSize)
+            .semantics { contentDescription = label }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = translatedUiText(text),
-            color = if (enabled) palette.accent else palette.secondaryText.copy(alpha = 0.36f),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            text = symbol,
+            color = if (enabled) palette.primaryText else palette.secondaryText.copy(alpha = 0.35f),
+            fontSize = 16.sp
         )
     }
 }
@@ -581,7 +540,7 @@ fun LegadoMiuixFloatingPanel(
         animationSpec = tween(durationMillis = MIUIX_PANEL_ANIMATION_MS),
         label = "legadoMiuixFloatingPanel"
     )
-    Surface(
+    AppFloatingSurface(
         modifier = modifier
             .width(width)
             .graphicsLayer {
@@ -590,11 +549,9 @@ fun LegadoMiuixFloatingPanel(
                 scaleY = 0.96f + 0.04f * progress
                 translationY = (1f - progress) * 12f
             },
-        shape = RoundedCornerShape(resolvedCornerRadius),
+        radius = resolvedCornerRadius,
         color = palette.surface,
-        contentColor = palette.primaryText,
-        tonalElevation = 0.dp,
-        shadowElevation = 12.dp
+        contentColor = palette.primaryText
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -613,19 +570,33 @@ fun LegadoMiuixChoiceRow(
     showSelectedMark: Boolean = true,
     enabled: Boolean = true,
     leadingIconName: String? = null,
-    textAlign: TextAlign = TextAlign.Center
+    textAlign: TextAlign = TextAlign.Center,
+    flat: Boolean = false
 ) {
     val actionRadius = palette.actionRadius ?: LocalContext.current.composeActionRadius()
+    val effectiveHeight = minHeight.coerceAtLeast(AppControlDefaults.TouchSize)
     val contentAlpha = if (enabled) 1f else 0.42f
     val selectedColor = palette.accent.copy(alpha = contentAlpha)
     val primaryColor = palette.primaryText.copy(alpha = contentAlpha)
+    val shape = RoundedCornerShape(actionRadius)
+    val interaction = remember { MutableInteractionSource() }
+    val choiceAction = if (showSelectedMark) {
+        Modifier.selectable(selected, interaction, null, enabled, Role.RadioButton, onClick)
+    } else {
+        Modifier.clickable(interaction, null, enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = minHeight)
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(actionRadius),
-        color = if (selected) palette.accent.copy(alpha = 0.14f) else palette.surfaceVariant,
+            .defaultMinSize(minHeight = effectiveHeight)
+            .then(choiceAction),
+        shape = shape,
+        color = when {
+            selected -> if (enabled) palette.defaultControlSurface() ?: palette.accent.copy(alpha = 0.14f)
+                else palette.accent.copy(alpha = 0.07f)
+            flat -> Color.Transparent
+            else -> palette.surfaceVariant
+        },
         contentColor = if (selected) selectedColor else primaryColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
@@ -633,7 +604,8 @@ fun LegadoMiuixChoiceRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = minHeight)
+                .heightIn(min = effectiveHeight)
+                .then(if (enabled) Modifier.controlFeedback(interaction, palette.accent, shape) else Modifier)
                 .padding(
                     horizontal = if (compact) 11.dp else 13.dp,
                     vertical = if (compact) 7.dp else 9.dp
@@ -693,7 +665,7 @@ fun LegadoMiuixChoiceRow(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.94f))
+                                .background(palette.onAccent)
                         )
                     }
                 }

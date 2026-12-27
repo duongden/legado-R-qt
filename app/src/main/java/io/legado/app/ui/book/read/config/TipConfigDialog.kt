@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.verticalScroll
+import androidx.fragment.app.Fragment
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import io.legado.app.R
 import io.legado.app.constant.EventBus
@@ -50,8 +51,7 @@ import io.legado.app.help.config.ReadTipConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeModePolicy
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.widget.compose.AppDialogStyle
-import io.legado.app.ui.widget.compose.AppThemedStepperSlider
-import io.legado.app.ui.widget.compose.ComposeActionListDialog
+import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
 import io.legado.app.ui.widget.compose.LegadoMiuixChoiceRow
 import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.ui.config.AdvancedTitleManageActivity
@@ -87,46 +87,43 @@ class TipConfigDialog : ReaderBottomSheetComposeDialogFragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 ReaderBottomSheetFrame(maxHeightFraction = maxSheetHeightFraction) { style ->
-                    TipConfigContent(
-                        style = style,
-                        colorRefreshTick = colorRefreshTick,
-                        onShowAdvancedTitleConfig = {
-                            startActivity(Intent(requireContext(), AdvancedTitleManageActivity::class.java))
-                        },
-                        onShowSelector = ::showActionSelector,
-                        onShowTipColorPicker = {
-                            ColorPickerDialog.newBuilder()
-                                .setShowAlphaSlider(false)
-                                .setDialogType(ColorPickerDialog.TYPE_CUSTOM)
-                                .setDialogId(TIP_COLOR)
-                                .show(requireActivity())
-                        },
-                        onShowTipDividerColorPicker = {
-                            ColorPickerDialog.newBuilder()
-                                .setShowAlphaSlider(false)
-                                .setDialogType(ColorPickerDialog.TYPE_CUSTOM)
-                                .setDialogId(TIP_DIVIDER_COLOR)
-                                .show(requireActivity())
-                        },
-                        onColorChanged = { colorRefreshTick++ }
-                    )
+                    ReaderSheetHeader(title = stringResource(R.string.reader_layout_chrome), style = style)
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        ReaderPageChrome(style, colorRefreshTick) { colorRefreshTick++ }
+                    }
                 }
             }
         }
     }
+}
 
-    private fun showActionSelector(
-        title: String,
-        labels: List<String>,
-        onSelected: (Int) -> Unit
-    ) {
-        ComposeActionListDialog.create(
-            title = title,
-            labels = labels,
-            negativeText = getString(R.string.cancel),
-            onSelected = onSelected
-        ).show(parentFragmentManager, "tipConfigSelector")
+@Composable
+internal fun Fragment.ReaderPageChrome(
+    style: AppDialogStyle,
+    colorRefreshTick: Int,
+    onColorChanged: () -> Unit
+) {
+    fun showColorPicker(id: Int) {
+        ColorPickerDialog.newBuilder()
+            .setShowAlphaSlider(false)
+            .setDialogType(ColorPickerDialog.TYPE_CUSTOM)
+            .setDialogId(id)
+            .show(requireActivity())
     }
+
+    TipConfigContent(
+        style = style,
+        colorRefreshTick = colorRefreshTick,
+        onShowAdvancedTitleConfig = {
+            startActivity(Intent(requireContext(), AdvancedTitleManageActivity::class.java))
+        },
+        onShowSelector = { title, labels, onSelected ->
+            showComposeChoiceListDialog(title, labels, bottomSheet = true, onSelected = onSelected)
+        },
+        onShowTipColorPicker = { showColorPicker(TipConfigDialog.TIP_COLOR) },
+        onShowTipDividerColorPicker = { showColorPicker(TipConfigDialog.TIP_DIVIDER_COLOR) },
+        onColorChanged = onColorChanged
+    )
 }
 
 @Composable
@@ -216,8 +213,9 @@ private fun TipConfigContent(
         if (footerRight == value) { footerRight = ReadTipConfig.none; ReadTipConfig.tipFooterRight = ReadTipConfig.none }
     }
     fun chooseTip(title: String, onAssign: (Int) -> Unit) {
-        onShowSelector(title, tipNames) { index ->
-            val value = tipValues.getOrElse(index) { ReadTipConfig.none }
+        val availableTips = tipValues.filter { ReadTipConfig.effectiveClassicTip(it) == it }
+        onShowSelector(title, availableTips.map(::tipName)) { index ->
+            val value = availableTips.getOrElse(index) { ReadTipConfig.none }
             clearRepeat(value)
             onAssign(value)
             postEvent(EventBus.UP_CONFIG, arrayListOf(2, 6))
@@ -225,10 +223,7 @@ private fun TipConfigContent(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 560.dp)
-            .verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ReaderSheetDefaults.SectionGap)
     ) {
         // Publisher/generated document headings belong to the Direct document.
@@ -383,12 +378,10 @@ private fun TipSection(
     style: AppDialogStyle,
     content: @Composable () -> Unit
 ) {
-    ReaderSectionCard(
-        style = style,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        content()
-    }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) { content() }
 }
 
 @Composable
@@ -399,38 +392,14 @@ private fun TipCompactSlider(
     style: AppDialogStyle,
     onValueChange: (Int) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = style.primaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(56.dp)
-        )
-        Text(
-            text = value.toString(),
-            color = style.accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier.width(32.dp)
-        )
-        AppThemedStepperSlider(
-            value = value.coerceIn(range),
-            range = range,
-            onValueChange = { onValueChange(it.coerceIn(range)) },
-            palette = style.toMiuixPalette(),
-            trackHeight = 28.dp,
-            thumbSize = 22.dp,
-            endpointWidth = 24.dp,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    ReaderDisplayStepper(
+        label = label,
+        value = value.coerceIn(range),
+        valueText = value.toString(),
+        range = range,
+        style = style,
+        onValueChange = onValueChange
+    )
 }
 
 @Composable

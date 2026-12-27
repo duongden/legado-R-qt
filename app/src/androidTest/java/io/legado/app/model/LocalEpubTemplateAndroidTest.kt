@@ -461,9 +461,7 @@ class LocalEpubTemplateAndroidTest {
                             val reader = find<EpubReadView>(activity.window.decorView)!!
                             expected = reader.currentChapterPageIndex() + 1
                             assertTrue(reader.currentChapterPageCount() > expected)
-                            val before = ReadBook.pageAnim()
-                            ReadBookConfig.pageAnim = animation
-                            activity.applyPageAnimationChange(before)
+                            activity.changeReaderPageMode(animation) { ReadBookConfig.pageAnim = animation }
                             reader.nextPage()
                         }
                         await("page turn failed for $name") {

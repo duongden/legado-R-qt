@@ -14,7 +14,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.R
+import io.legado.app.help.config.AppConfig
+import io.legado.app.help.config.ThemeConfig
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.AppDialogFrame
 import io.legado.app.ui.widget.compose.AppDialogOptionGroup
@@ -43,22 +45,24 @@ class AppearancePreviewDialog : ComposeDialogFragment() {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         val currentStyle = AppAppearance.current(context)
         setContent {
-            var selected by rememberSaveable {
-                mutableIntStateOf(if (currentStyle == AppAppearance.Style.NEUMORPHISM) 1 else 0)
-            }
-            val style = if (selected == 0) AppAppearance.Style.EDITORIAL else AppAppearance.Style.NEUMORPHISM
+            var styleKey by rememberSaveable { mutableStateOf(currentStyle.key) }
+            val style = AppAppearance.Style.fromKey(styleKey)
+            val styles = AppAppearance.Style.entries
             AppDialogFrame(
                 title = stringResource(R.string.app_appearance_preview),
                 content = {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         AppDialogOptionGroup(
                             title = stringResource(R.string.app_appearance_style),
-                            options = listOf(
-                                stringResource(R.string.app_appearance_editorial),
-                                stringResource(R.string.app_appearance_neumorphism)
-                            ),
-                            selectedIndex = selected,
-                            onSelected = { selected = it }
+                            options = styles.map {
+                                stringResource(when (it) {
+                                    AppAppearance.Style.DEFAULT -> R.string.app_appearance_default
+                                    AppAppearance.Style.EDITORIAL -> R.string.app_appearance_editorial
+                                    AppAppearance.Style.NEUMORPHISM -> R.string.app_appearance_neumorphism
+                                })
+                            },
+                            selectedIndex = styles.indexOf(style),
+                            onSelected = { styleKey = styles[it].key }
                         )
                         AppearanceSample(style, night = false)
                         AppearanceSample(style, night = true)
@@ -72,6 +76,18 @@ class AppearancePreviewDialog : ComposeDialogFragment() {
                         cornerRadius = dialogStyle.actionRadius,
                         onClick = ::dismissAllowingStateLoss
                     )
+                    if (currentStyle == AppAppearance.Style.DEFAULT && style == AppAppearance.Style.DEFAULT && !AppConfig.isEInkMode) {
+                        LegadoMiuixActionButton(
+                            text = stringResource(R.string.app_appearance_apply_ink_colors),
+                            palette = dialogStyle.toMiuixPalette(),
+                            cornerRadius = dialogStyle.actionRadius,
+                            primary = true,
+                            onClick = {
+                                dismissAllowingStateLoss()
+                                ThemeConfig.applyDefaultAppColors(context)
+                            }
+                        )
+                    }
                 }
             )
         }
@@ -100,7 +116,8 @@ private fun AppearanceSample(style: AppAppearance.Style, night: Boolean) {
         HorizontalDivider(color = Color(palette.rule))
         Text(
             text = stringResource(R.string.app_appearance_preview_text),
-            color = Color(palette.ink), fontFamily = FontFamily.Serif,
+            color = Color(palette.ink),
+            fontFamily = if (style == AppAppearance.Style.DEFAULT) FontFamily.SansSerif else FontFamily.Serif,
             fontSize = 15.sp, lineHeight = 22.sp
         )
     }

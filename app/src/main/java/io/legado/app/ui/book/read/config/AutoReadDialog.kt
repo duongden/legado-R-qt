@@ -119,10 +119,7 @@ class AutoReadDialog : ComposeDialogFragment() {
                             post { dismissAllowingStateLoss() }
                         },
                         onOpenSetting = {
-                            (activity as? BaseReadBookActivity)?.showPageAnimConfig { previousPageAnim ->
-                                (activity as? ReadBookActivity)
-                                    ?.applyPageAnimationChange(previousPageAnim)
-                            }
+                            (activity as? BaseReadBookActivity)?.showPageAnimConfig()
                         },
                         onSpeedCommitted = ::upTtsSpeechRate
                     )
@@ -244,15 +241,10 @@ private fun AutoReadContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "${speed}s",
-                            color = secondaryTextColor,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                     AppThemedStepperSlider(
                         value = speed,
+                        valueText = "${speed}s",
                         range = 1..120,
                         onValueChange = { value ->
                             speed = value.coerceIn(1, 120)

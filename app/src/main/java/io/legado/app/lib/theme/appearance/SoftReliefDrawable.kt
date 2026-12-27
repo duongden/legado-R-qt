@@ -22,7 +22,8 @@ internal class SoftReliefDrawable(
     private val color: Int,
     radius: Float,
     depth: Float,
-    private val recessed: Boolean = false
+    private val recessed: Boolean = false,
+    private val insetFace: Boolean = !recessed
 ) : Drawable() {
     private val style = AppAppearance.reliefStyle
     private val radius = radius.roundToInt().coerceAtLeast(1)
@@ -30,7 +31,7 @@ internal class SoftReliefDrawable(
     private val night = AppConfig.isNightTheme
     private val blur = this.depth * if (recessed) style.insetBlur else style.raisedBlur
     private val shift = this.depth * if (recessed) style.insetOffset else style.raisedOffset
-    private val gutter = if (recessed) 0f else this.depth * style.gutter
+    private val gutter = if (insetFace) this.depth * style.gutter else 0f
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val source = Rect()
     private val target = Rect()
@@ -49,7 +50,7 @@ internal class SoftReliefDrawable(
         val pad = gutter.coerceAtMost(minOf(width, height) / 4f)
         val edge = ceil(radius + pad + shift + blur * 1.8f).toInt()
         val side = edge * 2 + 2
-        val spec = TileSpec(color, radius, depth, recessed, night, minOf(width, side), minOf(height, side))
+        val spec = TileSpec(color, radius, depth, recessed, insetFace, night, minOf(width, side), minOf(height, side))
         if (tileSpec != spec) {
             tile = cache.get(spec) ?: createTile(spec, pad).also { cache.put(spec, it) }
             tileSpec = spec
@@ -95,6 +96,7 @@ internal class SoftReliefDrawable(
         val radius: Int,
         val depth: Int,
         val recessed: Boolean,
+        val insetFace: Boolean,
         val night: Boolean,
         val width: Int,
         val height: Int

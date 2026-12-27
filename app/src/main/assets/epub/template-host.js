@@ -304,11 +304,36 @@
       pendingSelectionTurn = {id: id, target: target, requestId: send('extendSelection', [direction, from], true)};
       return true;
     },
+    captureModePosition: function () {
+      var m = metrics();
+      var entry = pageMap[m.pageIndex];
+      var anchor = entry && entry.fragments && entry.fragments[0];
+      if (!m.ready || m.layoutPending || !anchor || !Number.isSafeInteger(anchor.start)) return null;
+      return '__legado_mode:' + JSON.stringify([anchor.start, anchor.id]);
+    },
     goToFragment: function (id) {
       if (!cached.ready || !pageMap.length) return false;
       var identifier = String(id || '').replace(/^#/, '');
       var target;
-      if (identifier.indexOf('__legado_search:') === 0) {
+      if (identifier.indexOf('__legado_mode:') === 0) {
+        var anchor;
+        try { anchor = JSON.parse(identifier.substring('__legado_mode:'.length)); }
+        catch (_) { return false; }
+        if (!Array.isArray(anchor) || !Number.isSafeInteger(anchor[0]) ||
+            anchor[0] < 0 || anchor[0] > init.plainText.length) return false;
+        target = pageMap.findIndex(function (entry) {
+          return (entry.fragments || []).some(function (part) {
+            return part.id === anchor[1] && part.start <= anchor[0] &&
+              (anchor[0] < part.end || part.start === part.end && part.start === anchor[0]);
+          });
+        });
+        if (target < 0) {
+          if (!init.plainText.length || !pageMap.some(function (entry) { return entry.end > entry.start; })) {
+            return false;
+          }
+          target = pageForOffset(anchor[0]);
+        }
+      } else if (identifier.indexOf('__legado_search:') === 0) {
         var match;
         try { match = JSON.parse(identifier.substring('__legado_search:'.length)); }
         catch (_) { return false; }

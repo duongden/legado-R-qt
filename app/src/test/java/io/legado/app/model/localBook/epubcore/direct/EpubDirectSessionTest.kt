@@ -346,6 +346,27 @@ class EpubDirectSessionTest {
     }
 
     @Test
+    fun `custom selection accent refreshes the prepared document`() {
+        val session = EpubDirectSession(
+            bookUrl = "book",
+            chapterLoader = { index, _ -> chapter(index) },
+            resourceLoader = { _, _ -> null },
+            linkResolver = { _, _ -> null },
+            closeAction = {}
+        )
+        try {
+            val config = layoutConfig()
+            val original = session.prepareChapter(1, config)
+            val tinted = config.copy(selectionColor = 0x4C16686D)
+            val changed = session.prepareChapter(1, tinted)
+            assertNotSame(original, changed)
+            assertSame(changed, session.prepareChapter(1, tinted))
+        } finally {
+            session.close()
+        }
+    }
+
+    @Test
     fun `publisher EPUB preparation stays cached when ordinary image settings change`() {
         val revision = AtomicReference("bubble-a")
         val ordinaryLoads = AtomicInteger()

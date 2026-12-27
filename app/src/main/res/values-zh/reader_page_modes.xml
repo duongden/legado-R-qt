@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">阅读方式</string>
+    <string name="reader_page_mode_book">本书阅读方式</string>
+    <string name="reader_page_mode_template">模板阅读方式</string>
+    <string name="reader_page_mode_vertical">纵向滚动</string>
+    <string name="reader_page_mode_horizontal">横向翻页</string>
+    <string name="reader_page_mode_no_effect">无动效</string>
+    <string name="reader_page_mode_follow_global">跟随通用设置</string>
+    <string name="reader_page_mode_follow_reader">跟随阅读设置</string>
+    <string name="reader_page_mode_paragraph_locked">逐段阅读使用纵向滚动</string>
+    <string name="reader_page_mode_template_locked">此模板固定使用纵向滚动</string>
+    <string name="reader_page_mode_change_failed">无法切换翻页方式，仍使用原有方式。</string>
+</resources>

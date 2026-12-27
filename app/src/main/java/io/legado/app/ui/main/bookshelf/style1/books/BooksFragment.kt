@@ -1,10 +1,12 @@
 package io.legado.app.ui.main.bookshelf.style1.books
 
+import io.legado.app.ui.main.mainBottomBarContentPadding
 import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import android.view.ViewConfiguration
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -307,9 +309,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         } else {
             topExtraDp + marginDp
         }
-        val bottomBarPadding = with(LocalDensity.current) {
-            resources.getDimensionPixelSize(R.dimen.main_content_bottom_bar_padding).toDp()
-        }
+        val bottomBarPadding = mainBottomBarContentPadding()
         LaunchedEffect(canScrollBackward) {
             composeCanScrollBackward = canScrollBackward
         }
@@ -332,6 +332,8 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                 columns = GridCells.Fixed(bookshelfLayout.coerceAtLeast(2)),
                 state = gridState,
                 modifier = lazyModifier,
+                horizontalArrangement = Arrangement.spacedBy(maxOf(6.dp, marginDp * 2)),
+                verticalArrangement = Arrangement.spacedBy(maxOf(6.dp, marginDp * 2)),
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     top = contentTopPadding,
@@ -346,7 +348,6 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                 ) { item ->
                     BookshelfGridItem(
                         item = item,
-                        modifier = Modifier.padding(marginDp.coerceAtLeast(2.dp)),
                         fragment = this@BooksFragment,
                         lifecycle = viewLifecycleOwner.lifecycle,
                         onClick = ::onComposeItemClick,
@@ -393,9 +394,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         } else {
             topExtraDp + marginDp
         }
-        val bottomBarPadding = with(LocalDensity.current) {
-            resources.getDimensionPixelSize(R.dimen.main_content_bottom_bar_padding).toDp()
-        }
+        val bottomBarPadding = mainBottomBarContentPadding()
         val renderConfig = rememberBookshelfListRenderConfig()
         LaunchedEffect(canScrollBackward) {
             composeCanScrollBackward = canScrollBackward
@@ -418,6 +417,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
             LazyColumn(
                 state = listState,
                 modifier = lazyModifier,
+                verticalArrangement = Arrangement.spacedBy(renderConfig.rowSpacing(marginDp)),
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     top = contentTopPadding,
@@ -436,7 +436,6 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
                         cardStyle = composeListItemStyle,
                         introMaxLines = composeListIntroLines,
                         renderConfig = renderConfig,
-                        modifier = Modifier.padding(vertical = marginDp.coerceAtLeast(2.dp)),
                         fragment = this@BooksFragment,
                         lifecycle = viewLifecycleOwner.lifecycle,
                         onClick = ::onComposeItemClick,

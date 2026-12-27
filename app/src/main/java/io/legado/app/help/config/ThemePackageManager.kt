@@ -9,6 +9,10 @@ import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.AppCloudStorage
+import io.legado.app.lib.theme.ThemeRuntimeKeys
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.lib.theme.toThemeTextColorOrNull
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.ImageTypeUtils
@@ -18,6 +22,7 @@ import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.getFile
 import io.legado.app.utils.getPrefString
+import io.legado.app.utils.hexString
 import io.legado.app.utils.isSameOrSubFileOf
 import io.legado.app.utils.normalizeFileName
 import io.legado.app.utils.putPrefString
@@ -262,12 +267,13 @@ object ThemePackageManager {
         context: Context,
         entry: Entry,
         switchNightMode: Boolean = true,
-        notify: Boolean = true
+        notify: Boolean = true,
+        preserveColorChoice: Boolean = false
     ) {
         val config = withContext(IO) {
             importMutex.withLock { validatedConfig(entry) }
         }
-        ThemeConfig.applyConfig(context, config, switchNightMode, notify)
+        ThemeConfig.applyConfig(context, config, switchNightMode, notify, preserveColorChoice)
         recordAppliedThemeRef(context, entry)
     }
 
@@ -276,6 +282,50 @@ object ThemePackageManager {
             if (entry.packageInfo.isNightTheme) PreferKey.dNThemeDirName else PreferKey.dThemeDirName,
             entry.dirName
         )
+    }
+
+    /** Older builds serialized stock colors as if they were user overrides. */
+    internal fun migrateBuiltinColors(context: Context) {
+        val prefs = context.defaultSharedPreferences
+        val migratedKey = "builtinInkColorsMigrated"
+        val textDefaultsKey = "inkTextDefaultsMigrated"
+        val migrateBuiltin = !prefs.getBoolean(migratedKey, false)
+        val migrateInkText = !prefs.getBoolean(textDefaultsKey, false)
+        if (!migrateBuiltin && !migrateInkText) return
+        val edit = prefs.edit()
+        for (night in listOf(false, true)) {
+            val textKeys = listOf(ThemeRuntimeKeys.uiFontColor(night), ThemeRuntimeKeys.titleFontColor(night))
+            val optedIntoInk = prefs.getBoolean(if (night) PreferKey.useInkPaletteNight else PreferKey.useInkPalette, false)
+            if (migrateInkText && optedIntoInk) {
+                val ink = AppAppearance.palette(AppAppearance.Style.DEFAULT, night).ink
+                for (key in textKeys) {
+                    if (prefs.getString(key, null).toThemeTextColorOrNull() == ink) edit.remove(key)
+                }
+            }
+            if (!migrateBuiltin) continue
+            val name = prefs.getString(if (night) PreferKey.dNThemeName else PreferKey.dThemeName, "").orEmpty()
+            val dir = prefs.getString(if (night) PreferKey.dNThemeDirName else PreferKey.dThemeDirName, "").orEmpty()
+            if (dir.isNotEmpty() && dir != builtinDirName(night)) continue
+            if (!isBuiltinTheme(night, name) && !(name.isEmpty() && dir == builtinDirName(night))) continue
+
+            val oldCanvas = if (night) 0xFF24273A.toInt() else 0xFFEFF1F5.toInt()
+            val oldColors = mapOf(
+                (if (night) PreferKey.cNPrimary else PreferKey.cPrimary) to oldCanvas,
+                (if (night) PreferKey.cNBackground else PreferKey.cBackground) to oldCanvas,
+                (if (night) PreferKey.cNAccent else PreferKey.cAccent) to
+                    (if (night) 0xFFC6A0F6.toInt() else 0xFF8033E4.toInt()),
+                (if (night) PreferKey.cNBBackground else PreferKey.cBBackground) to
+                    (if (night) 0xFF363A4F.toInt() else 0xFFE6E9EF.toInt())
+            )
+            for ((key, oldColor) in oldColors) {
+                if (prefs.getInt(key, 0) == oldColor) edit.remove(key)
+            }
+            val oldInk = if (night) 0xFFCAD3F5.toInt() else 0xFF4C4F69.toInt()
+            for (key in textKeys) {
+                if (prefs.getString(key, null).toThemeTextColorOrNull() == oldInk) edit.remove(key)
+            }
+        }
+        edit.putBoolean(migratedKey, true).putBoolean(textDefaultsKey, true).apply()
     }
 
     fun builtinEntryForKit(isNightTheme: Boolean): Entry {
@@ -347,7 +397,7 @@ object ThemePackageManager {
         if (themeName.isBlank()) return
         if (isBuiltinTheme(isNightTheme, themeName)) {
             val config = validatedConfig(builtinEntry(isNightTheme))
-            ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false)
+            ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false, preserveColorChoice = true)
             return
         }
         val storedDirName = context.getPrefString(
@@ -360,7 +410,7 @@ object ThemePackageManager {
         } ?: loadLocal(isNightTheme).matchStoredEntry(storedDirName, normalizedDirName, themeName)
         ?: return
         val config = validatedConfig(entry)
-        ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false)
+        ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false, preserveColorChoice = true)
     }
 
     private suspend fun restoreAppliedTheme(context: Context, isNightTheme: Boolean) {
@@ -370,7 +420,7 @@ object ThemePackageManager {
         if (themeName.isBlank()) return
         if (isBuiltinTheme(isNightTheme, themeName)) {
             val config = validatedConfig(builtinEntry(isNightTheme))
-            ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false)
+            ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false, preserveColorChoice = true)
             return
         }
         val storedDirName = context.getPrefString(
@@ -386,7 +436,7 @@ object ThemePackageManager {
             }
         }
         if (localConfig != null) {
-            ThemeConfig.applyConfig(context, localConfig, switchNightMode = false, notify = false)
+            ThemeConfig.applyConfig(context, localConfig, switchNightMode = false, notify = false, preserveColorChoice = true)
             return
         }
         val remoteEntry = loadRemoteOrCache(isNightTheme)
@@ -406,28 +456,31 @@ object ThemePackageManager {
             applyBuiltinTheme(context, isNightTheme)
             return
         }
-        ThemeConfig.applyConfig(context, remoteConfig, switchNightMode = false, notify = false)
+        ThemeConfig.applyConfig(context, remoteConfig, switchNightMode = false, notify = false, preserveColorChoice = true)
     }
 
     private suspend fun applyBuiltinTheme(context: Context, isNightTheme: Boolean) {
         val config = validatedConfig(builtinEntry(isNightTheme))
-        ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false)
+        ThemeConfig.applyConfig(context, config, switchNightMode = false, notify = false, preserveColorChoice = true)
     }
 
     private fun builtinEntry(isNightTheme: Boolean): Entry {
         val name = builtinName(isNightTheme)
+        val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, isNightTheme)
         val config = ThemeConfig.Config(
             themeName = name,
             isNightTheme = isNightTheme,
-            primaryColor = if (isNightTheme) "#455A64" else "#795548",
-            accentColor = if (isNightTheme) "#FF8A65" else "#E53935",
-            backgroundColor = if (isNightTheme) "#212121" else "#F5F5F5",
-            bottomBackground = if (isNightTheme) "#303030" else "#EEEEEE",
+            primaryColor = "#${palette.canvas.hexString}",
+            accentColor = "#${palette.accent.hexString}",
+            backgroundColor = "#${palette.canvas.hexString}",
+            bottomBackground = "#${palette.panel.hexString}",
             transparentNavBar = true,
             backgroundImgPath = null,
             backgroundImgBlur = 0,
             bookInfoBackgroundImgPath = null,
-            panelBackgroundImgPath = null
+            panelBackgroundImgPath = null,
+            uiFontColor = "#${palette.ink.hexString}",
+            titleFontColor = "#${palette.ink.hexString}"
         )
         return Entry(
             Package(

@@ -78,6 +78,25 @@ object ReadMenuButtonConfig {
         return ButtonLayout(defaultFirstRow(), defaultSecondRow())
     }
 
+    /** Present the stock layout compactly while leaving saved custom rows intact. */
+    fun visibleLayout(layout: ButtonLayout, isStock: Boolean): ButtonLayout {
+        if (!isStock) return layout
+        val actions = (layout.secondRow + layout.firstRow).associateBy { it.id }
+        return ButtonLayout(
+            firstRow = listOf(
+                Builtin.CATALOG, Builtin.READ_ALOUD, Builtin.READ_STYLE, Builtin.SETTING
+            ).mapNotNull(actions::get)
+        )
+    }
+
+    fun stockSearchAvailable(layout: ButtonLayout, isStock: Boolean): Boolean =
+        isStock && builtin(Builtin.SEARCH) in layout.firstRow
+
+    fun stockOverflow(layout: ButtonLayout, visible: ButtonLayout, isStock: Boolean): List<ButtonRef> {
+        if (!isStock) return emptyList()
+        return layout.firstRow.filter { it.id != Builtin.SEARCH && it !in visible.firstRow }
+    }
+
     private fun defaultFirstRow(): List<ButtonRef> {
         return listOf(
             builtin(Builtin.SEARCH),

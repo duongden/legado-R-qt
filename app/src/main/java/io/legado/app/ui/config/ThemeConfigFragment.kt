@@ -186,9 +186,7 @@ class ThemeConfigFragment : ComposeSettingFragment(), MenuProvider {
     override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
         when (menuItem.itemId) {
             R.id.menu_theme_mode -> {
-                AppConfig.isNightTheme = !AppConfig.isNightTheme
-                menuItem.setIcon(themeModeIconRes())
-                ThemeConfig.applyDayNight(requireContext())
+                AppConfig.toggleNightMode()
                 return true
             }
         }

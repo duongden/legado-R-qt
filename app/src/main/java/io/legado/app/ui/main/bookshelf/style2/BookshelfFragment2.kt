@@ -1,7 +1,7 @@
 package io.legado.app.ui.main.bookshelf.style2
 
+import io.legado.app.ui.main.mainBottomBarContentPadding
 import android.annotation.SuppressLint
-import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.widget.SearchView
@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.isGone
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.RecyclerView
 import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
@@ -57,7 +56,6 @@ import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBookshelf2Binding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.primaryColor
 import io.legado.app.ui.book.group.GroupEditDialog
 import io.legado.app.ui.book.info.BookInfoNavigator
 import io.legado.app.ui.book.search.SearchActivity
@@ -71,14 +69,15 @@ import io.legado.app.ui.main.bookshelf.compose.BookshelfSnapshotStore
 import io.legado.app.ui.main.bookshelf.compose.buildBookshelfItems
 import io.legado.app.ui.main.bookshelf.compose.rememberBookshelfListRenderConfig
 import io.legado.app.ui.main.bookshelf.compose.updateBookshelfItemUpdating
+import io.legado.app.ui.widget.MainTopBarView
+import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.compose.ComposeLazyGridFastScroller
 import io.legado.app.ui.widget.compose.ComposeLazyListFastScroller
-import io.legado.app.utils.applyMainBottomBarPadding
+import io.legado.app.utils.applyStatusBarPadding
 import io.legado.app.utils.cnCompare
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChangeFirst
 import io.legado.app.utils.observeEvent
-import io.legado.app.utils.setEdgeEffectColor
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
 import io.legado.app.utils.startActivityForBook
@@ -111,6 +110,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     private var bookshelfLayout by mutableIntStateOf(AppConfig.bookshelfLayout)
     private var bookGroups: List<BookGroup> = emptyList()
     private var booksFlowJob: Job? = null
+    private var groupMenuPopup: ModernActionPopup.Handle? = null
     override var groupId = BookGroup.IdRoot
     override var books: List<Book> = emptyList()
     private var shelfDisplays: List<BookShelfDisplay> = emptyList()
@@ -120,7 +120,6 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     private var itemCount = 0
     private var totalRows = 0
     private val useComposeGrid get() = bookshelfLayout >= 2
-    private val useComposeList get() = bookshelfLayout < 2
     private val useComposeBookshelf get() = true
     private data class ComposeScrollPosition(val index: Int, val offset: Int)
     private val composeScrollPositions = mutableMapOf<Long, ComposeScrollPosition>()
@@ -134,12 +133,37 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     private var composeListIntroLines by mutableIntStateOf(AppConfig.bookshelfListIntroLines)
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
-        setSupportToolbar(binding.titleBar.toolbar)
-        installModernBookshelfOverflow(binding.titleBar.toolbar)
+        binding.topBar.applyStatusBarPadding(withInitialPadding = true)
+        binding.topBar.setMode(MainTopBarView.Mode.BOOKSHELF)
+        binding.topBar.searchButton.setOnClickListener { startActivity<SearchActivity>() }
+        binding.topBar.layoutButton.setOnClickListener { configBookshelf() }
+        binding.topBar.moreButton.setOnClickListener { showModernBookshelfMenu(it) }
+        binding.topBar.titleSelect.setOnClickListener(::showGroupMenu)
         initRecyclerView()
         initComposeBookshelf()
         initBookGroupData()
         initBooksData()
+    }
+
+    private fun showGroupMenu(anchor: View) {
+        val actions = buildList {
+            add(ModernActionPopup.Action(getString(R.string.bookshelf), checked = groupId == BookGroup.IdRoot) {
+                switchGroup(BookGroup.IdRoot)
+            })
+            bookGroups.forEach { group ->
+                add(ModernActionPopup.Action(group.groupName, checked = groupId == group.groupId) {
+                    switchGroup(group.groupId)
+                })
+            }
+        }
+        groupMenuPopup = ModernActionPopup.show(anchor, actions, groupMenuPopup)
+    }
+
+    override fun onDestroyView() {
+        groupMenuPopup?.dismiss()
+        groupMenuPopup = null
+        dismissBookshelfTransientUi()
+        super.onDestroyView()
     }
 
     private fun initRecyclerView() {
@@ -232,9 +256,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
             }
         }
         val marginDp = with(LocalDensity.current) { bookshelfMargin.toDp() }
-        val bottomBarPadding = with(LocalDensity.current) {
-            resources.getDimensionPixelSize(R.dimen.main_content_bottom_bar_padding).toDp()
-        }
+        val bottomBarPadding = mainBottomBarContentPadding()
         DisposableEffect(currentGroupId) {
             onDispose {
                 composeScrollPositions[currentGroupId] = ComposeScrollPosition(
@@ -277,6 +299,8 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                 columns = GridCells.Fixed(bookshelfLayout),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(maxOf(6.dp, marginDp * 2)),
+                verticalArrangement = Arrangement.spacedBy(maxOf(6.dp, marginDp * 2)),
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     top = marginDp + 24.dp,
@@ -291,7 +315,6 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                 ) { item ->
                     BookshelfGridItem(
                         item = item,
-                        modifier = Modifier,
                         fragment = this@BookshelfFragment2,
                         lifecycle = viewLifecycleOwner.lifecycle,
                         onClick = onItemClick,
@@ -319,9 +342,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
             }
         }
         val marginDp = with(LocalDensity.current) { bookshelfMargin.toDp() }
-        val bottomBarPadding = with(LocalDensity.current) {
-            resources.getDimensionPixelSize(R.dimen.main_content_bottom_bar_padding).toDp()
-        }
+        val bottomBarPadding = mainBottomBarContentPadding()
         val renderConfig = rememberBookshelfListRenderConfig()
         DisposableEffect(currentGroupId) {
             onDispose {
@@ -364,6 +385,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(renderConfig.rowSpacing(marginDp)),
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     top = marginDp + 24.dp,
@@ -382,7 +404,6 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
                         cardStyle = composeListItemStyle,
                         introMaxLines = composeListIntroLines,
                         renderConfig = renderConfig,
-                        modifier = Modifier.padding(vertical = marginDp.coerceAtLeast(2.dp)),
                         fragment = this@BookshelfFragment2,
                         lifecycle = viewLifecycleOwner.lifecycle,
                         onClick = onItemClick,
@@ -420,7 +441,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
     private fun initBooksData() {
         if (groupId == BookGroup.IdRoot) {
             if (isAdded) {
-                binding.titleBar.title = getString(R.string.bookshelf)
+                binding.topBar.setTitle(getString(R.string.bookshelf))
                 binding.refreshLayout.isEnabled = true
                 enableRefresh = true
                 onlyUpdateRead = false
@@ -429,7 +450,7 @@ class BookshelfFragment2() : BaseBookshelfFragment(R.layout.fragment_bookshelf2)
             bookGroups.firstOrNull {
                 groupId == it.groupId
             }?.let {
-                binding.titleBar.title = "${getString(R.string.bookshelf)}(${it.groupName})"
+                binding.topBar.setTitle(it.groupName)
                 binding.refreshLayout.isEnabled = it.enableRefresh
                 enableRefresh = it.enableRefresh
                 onlyUpdateRead = it.onlyUpdateRead

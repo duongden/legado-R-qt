@@ -1,17 +1,16 @@
 package io.legado.app.lib.theme.view
 
 import android.content.Context
-import android.graphics.Color
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatRadioButton
 import androidx.appcompat.widget.TooltipCompat
 import io.legado.app.R
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.Selector
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.uiTypeface
-import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.dpToPx
 
 class ThemeRadioNoButton(context: Context, attrs: AttributeSet) :
@@ -35,11 +34,7 @@ class ThemeRadioNoButton(context: Context, attrs: AttributeSet) :
                 typeface = context.uiTypeface()
                 val accentColor = context.accentColor
                 val textColor = context.primaryTextColor
-                val checkedTextColor = if (ColorUtils.isColorLight(accentColor)) {
-                    Color.BLACK
-                } else {
-                    Color.WHITE
-                }
+                val checkedTextColor = context.onAppAccentColor(accentColor)
                 background = Selector.shapeBuild()
                     .setCornerRadius(UiCorner.scaledDp(2f).toInt())
                     .setStrokeWidth(2.dpToPx())
@@ -58,11 +53,7 @@ class ThemeRadioNoButton(context: Context, attrs: AttributeSet) :
                 typeface = context.uiTypeface()
                 val accentColor = context.accentColor
                 val defaultTextColor = context.primaryTextColor
-                val checkedTextColor = if (ColorUtils.isColorLight(accentColor)) {
-                    Color.BLACK
-                } else {
-                    Color.WHITE
-                }
+                val checkedTextColor = context.onAppAccentColor(accentColor)
                 background = Selector.shapeBuild()
                     .setCornerRadius(UiCorner.scaledDp(2f).toInt())
                     .setStrokeWidth(2.dpToPx())

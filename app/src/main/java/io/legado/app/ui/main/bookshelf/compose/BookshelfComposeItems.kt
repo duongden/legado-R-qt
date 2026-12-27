@@ -2,25 +2,21 @@ package io.legado.app.ui.main.bookshelf.compose
 
 import io.legado.app.ui.widget.compose.translatedText
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,11 +26,9 @@ import io.legado.app.data.dao.BookShelfDisplay
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.help.book.BookTagHelper
 import io.legado.app.help.config.AppConfig
-import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.appearance.AppAppearance
-import io.legado.app.lib.theme.rememberThemeUiPalette
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.titleTextColor
+import io.legado.app.ui.book.BookBrowseTitleSize
+import io.legado.app.ui.book.BookBrowseTypography
+import io.legado.app.ui.book.bookBrowseLetterSpacing
 import io.legado.app.utils.toTimeAgo
 
 sealed interface BookshelfItemUi {
@@ -136,17 +130,9 @@ fun BookshelfGridItem(
     onClick: (BookshelfItemUi) -> Unit,
     onLongClick: (BookshelfItemUi) -> Unit
 ) {
-    val context = LocalContext.current
-    val neumorphism = AppAppearance.isNeumorphism(context)
-    val themeSignature = rememberThemeUiPalette().signature
+    val palette = rememberBookshelfListPalette()
+    val neumorphism = palette.neumorphism
     val showBookName = AppConfig.showBookname
-    val titleFontFamily = remember(context, themeSignature) {
-        FontFamily(context.titleTypeface())
-    }
-    val titleColorArgb = context.titleTextColor
-    val titleColor = remember(context, themeSignature, titleColorArgb) {
-        Color(titleColorArgb)
-    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -163,84 +149,80 @@ fun BookshelfGridItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp)),
-            contentAlignment = Alignment.TopEnd
+                .clip(RoundedCornerShape(4.dp))
         ) {
-            BookshelfCover(
+            BookshelfComposeCover(
                 item = item,
                 modifier = Modifier.fillMaxWidth(),
                 fragment = fragment,
                 lifecycle = lifecycle
             )
             if (item is BookshelfBookItemUi) {
-                BookshelfStatusBadge(item)
+                BookshelfChapterBadge(
+                    item = item,
+                    indicator = item.chapterIndicator(),
+                    palette = palette,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                    onCover = true,
+                )
             }
             if (showBookName == 2) {
-                Text(
-                    text = if (item is BookshelfBookItemUi) translatedText(item.displayName) else item.displayName,
+                BookshelfGridTitle(
+                    item = item,
+                    palette = palette,
+                    onCover = true,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))
+                            )
+                        )
                         .padding(horizontal = if (neumorphism) 10.dp else 6.dp, vertical = 6.dp),
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontFamily = titleFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
         if (showBookName == 0) {
-            Text(
-                text = if (item is BookshelfBookItemUi) translatedText(item.displayName) else item.displayName,
+            BookshelfGridTitle(
+                item = item,
+                palette = palette,
+                onCover = false,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (neumorphism) 6.dp else 0.dp)
-                    .padding(top = if (neumorphism) 10.dp else 6.dp),
-                color = titleColor,
-                fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = if (neumorphism) TextAlign.Start else TextAlign.Center,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis
+                    .padding(
+                        start = if (neumorphism) 6.dp else 0.dp,
+                        end = if (neumorphism) 6.dp else 0.dp,
+                        top = BookBrowseTypography.coverTitleGap(palette),
+                    ),
             )
         }
     }
 }
 
 @Composable
-private fun BookshelfCover(
+private fun BookshelfGridTitle(
     item: BookshelfItemUi,
+    palette: BookshelfListPalette,
+    onCover: Boolean,
     modifier: Modifier,
-    fragment: Fragment?,
-    lifecycle: Lifecycle?
 ) {
-    BookshelfComposeCover(
-        item = item,
+    val isBook = item is BookshelfBookItemUi
+    Text(
+        text = if (isBook) translatedText(item.displayName) else item.displayName,
         modifier = modifier,
-        fragment = fragment,
-        lifecycle = lifecycle
+        color = if (onCover) Color.White else palette.primaryText,
+        fontSize = BookBrowseTitleSize.Grid.sizeSp.sp,
+        lineHeight = BookBrowseTitleSize.Grid.lineHeightSp.sp,
+        letterSpacing = bookBrowseLetterSpacing(),
+        fontFamily = palette.titleFontFamily,
+        fontWeight = if (isBook) FontWeight.Bold else FontWeight.SemiBold,
+        maxLines = 2,
+        minLines = if (onCover) 1 else 2,
+        overflow = TextOverflow.Ellipsis,
     )
-}
-
-@Composable
-private fun BookshelfStatusBadge(item: BookshelfBookItemUi) {
-    if (item.isUpdating) {
-        CircularProgressIndicator(
-            modifier = Modifier
-                .padding(5.dp)
-                .size(20.dp),
-            strokeWidth = 2.dp,
-            color = Color(LocalContext.current.accentColor)
-        )
-        return
-    }
-    BookshelfUnreadBadge(item, rememberBookshelfListPalette(), Modifier.padding(5.dp))
 }
 
 private val BookshelfItemUi.displayName: String

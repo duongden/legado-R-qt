@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -119,13 +122,13 @@ private fun AppManagementTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(topBarColor))
-            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .padding(start = 4.dp, end = 4.dp),
+                .heightIn(min = dimensionResource(R.dimen.app_toolbar_min_height))
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             onBack?.let {
@@ -146,7 +149,7 @@ private fun AppManagementTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp)
+                    .padding(start = 4.dp, end = 8.dp)
             )
             actions.forEach { action ->
                 AppManagementTopAction(
@@ -277,7 +280,7 @@ private fun AppManagementSelectionBottomBar(
                 .fillMaxWidth()
                 .background(Color(palette.settings.bottomBar))
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
+                .padding(start = 16.dp, top = 3.dp, end = 8.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(

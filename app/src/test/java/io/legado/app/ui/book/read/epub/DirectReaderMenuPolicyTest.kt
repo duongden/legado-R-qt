@@ -54,6 +54,33 @@ class DirectReaderMenuPolicyTest {
         assertEquals(original, ReadMenuButtonConfig.forDirectReader(original))
     }
 
+    @Test fun `stock reader puts common actions in one row and retains the remaining actions`() {
+        val stock = ReadMenuButtonConfig.defaultLayout()
+        val compact = ReadMenuButtonConfig.visibleLayout(stock, isStock = true)
+        val overflow = ReadMenuButtonConfig.stockOverflow(stock, compact, isStock = true)
+
+        assertEquals(listOf("catalog", "readAloud", "readStyle", "setting"), compact.firstRow.map { it.id })
+        assertTrue(compact.secondRow.isEmpty())
+        assertTrue(ReadMenuButtonConfig.stockSearchAvailable(stock, isStock = true))
+        val search = ReadMenuButtonConfig.builtin(ReadMenuButtonConfig.Builtin.SEARCH)
+        assertEquals((stock.firstRow + stock.secondRow).toSet(), (compact.firstRow + overflow + search).toSet())
+        assertTrue(compact.firstRow.intersect(overflow.toSet()).isEmpty())
+
+        val direct = ReadMenuButtonConfig.forDirectReader(stock, templateOnly = true)
+        assertFalse(ReadMenuButtonConfig.stockSearchAvailable(direct, isStock = true))
+        val directVisible = ReadMenuButtonConfig.visibleLayout(direct, isStock = true)
+        val directOverflow = ReadMenuButtonConfig.stockOverflow(direct, directVisible, isStock = true)
+        assertEquals(listOf("catalog", "readAloud", "readStyle", "setting"), directVisible.firstRow.map { it.id })
+        assertEquals((direct.firstRow + direct.secondRow).toSet(), (directVisible.firstRow + directOverflow).toSet())
+    }
+
+    @Test fun `compact presentation leaves customized rows and metadata intact`() {
+        val stock = ReadMenuButtonConfig.defaultLayout()
+        val custom = stock.copy(firstRow = listOf(stock.firstRow.first().copy(titleOverride = "My search")))
+        assertEquals(custom, ReadMenuButtonConfig.visibleLayout(custom, isStock = false))
+        assertTrue(ReadMenuButtonConfig.stockOverflow(custom, custom, isStock = false).isEmpty())
+    }
+
     @Test fun `replacement availability does not change saved custom buttons or button order`() {
         val replacement = ReadMenuButtonConfig.builtin(ReadMenuButtonConfig.Builtin.REPLACE_RULE)
         val catalog = ReadMenuButtonConfig.builtin(ReadMenuButtonConfig.Builtin.CATALOG)

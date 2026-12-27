@@ -1,11 +1,36 @@
 package io.legado.app.ui.book.read.epub
 
+import android.content.res.Resources
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectChapter
 import io.legado.app.model.localBook.epubcore.direct.EpubDirectLayoutMode
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
 
 /** Keeps the reader theme below ordinary body text without restyling publisher pages. */
 internal object EpubReaderBackgroundPolicy {
+
+    fun surfaceDrawable(
+        resources: Resources,
+        chapter: EpubDirectChapter?,
+        config: EpubCoreLayoutConfig
+    ): Drawable {
+        val base = ColorDrawable(config.backgroundColor)
+        val wallpaper = config.readerWallpaper ?: return base
+        if (!shouldUseReaderBackground(chapter, config)) return base
+        val image = wallpaper.drawableState.newDrawable(resources).mutate().apply {
+            alpha = wallpaper.alpha
+        }
+        return object : LayerDrawable(arrayOf(base, image)) {
+            override fun getPadding(padding: Rect): Boolean {
+                // Nine-patch content insets belong to the image, not the WebView viewport.
+                padding.setEmpty()
+                return false
+            }
+        }
+    }
 
     fun shouldUseReaderBackground(
         chapter: EpubDirectChapter?,

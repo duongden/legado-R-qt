@@ -1,15 +1,17 @@
 package io.legado.app.lib.theme
 
 import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.ui.widget.compose.AppControlDefaults
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 class AppAppearanceTest {
 
     @Test
     fun normalSizeTextMeetsContrastTargetOnDayAndNightSurfaces() {
-        for (style in listOf(AppAppearance.Style.EDITORIAL, AppAppearance.Style.NEUMORPHISM)) {
+        for (style in AppAppearance.Style.entries) {
             for (nightMode in listOf(false, true)) {
                 val palette = AppAppearance.palette(style, nightMode)
                 val surfaces = listOf(palette.canvas, palette.paper, palette.panel, palette.field)
@@ -19,6 +21,24 @@ class AppAppearanceTest {
                     assertReadable(palette.accent, surface)
                 }
                 assertReadable(palette.onAccent, palette.accent)
+            }
+        }
+    }
+
+    @Test
+    fun inkControlTextRemainsReadableWhenHoveredAndPressed() {
+        for (night in listOf(false, true)) {
+            val p = AppAppearance.palette(AppAppearance.Style.DEFAULT, night)
+            for ((ink, base) in listOf(p.onAccent to p.accent, p.ink to p.field, p.accent to p.field)) {
+                for (amount in listOf(AppControlDefaults.HoverOverlay, AppControlDefaults.PressOverlay)) {
+                    fun channel(shift: Int): Int {
+                        val bg = (base ushr shift) and 255
+                        val fg = (ink ushr shift) and 255
+                        return (bg + amount * (fg - bg)).roundToInt() shl shift
+                    }
+                    val background = 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
+                    assertReadable(ink, background)
+                }
             }
         }
     }

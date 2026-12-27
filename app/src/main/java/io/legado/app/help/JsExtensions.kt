@@ -1349,11 +1349,11 @@ interface JsExtensions : JsEncodeUtils {
      */
     @JavascriptInterface
     fun getReadBookConfig(): String {
-        return GSON.toJson(ReadBookConfig.durConfig)
+        return GSON.toJson(ReadBookConfig.scriptConfig())
     }
 
     fun getReadBookConfigMap(): Map<String, Any> {
-        return ReadBookConfig.durConfig.toMap()
+        return ReadBookConfig.scriptConfig().toMap()
     }
 
     /**

@@ -2,6 +2,7 @@ package io.legado.app.model.localBook.epubcore.direct
 
 import android.text.Layout
 import android.text.TextPaint
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import org.jsoup.Jsoup
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
@@ -58,14 +59,14 @@ class EpubDirectDocumentBuilderTest {
 
     @Test
     fun `styled headings separate metadata and preserve spoken chapter text`() {
-        for (editorial in listOf(true, false)) {
+        for (centered in listOf(true, false)) {
             val config = EpubCoreLayoutConfig(
                 pageWidthPx = 400,
                 pageHeightPx = 800,
                 textPaint = testPaint(),
                 selectionColor = 0x14000000,
-                chapterHeader = ReaderChapterHeader("Một & Hai", "Chương", 0xFF615C53.toInt(),
-                    0xFF874733.toInt(), 0xFFD9D0C3.toInt(), editorial = editorial)
+                chapterHeader = ReaderChapterHeader("Chương", 0xFF615C53.toInt(),
+                    0xFFD9D0C3.toInt(), centered = centered, bookTitle = "Khung trời cũ")
             )
             val chapter = EpubDirectDocumentBuilder.build(
                 chapterIndex = 0,
@@ -78,13 +79,42 @@ class EpubDirectDocumentBuilderTest {
             )
             val heading = Jsoup.parse(chapter.html).getElementById("chapter")
             assertTrue(heading?.hasClass("legado-reader-chapter-heading") == true)
-            assertEquals("Một & Hai", heading?.selectFirst(".legado-reader-chapter-meta")?.attr("data-book"))
+            assertEquals("Khung trời cũ", heading?.children()?.first()?.attr("data-book"))
+            assertFalse(heading!!.selectFirst(".legado-reader-chapter-meta")!!.hasAttr("data-book"))
             assertEquals("Chương 12", heading?.selectFirst(".legado-reader-chapter-meta")?.attr("data-chapter"))
             assertEquals("Chương 12:", heading?.selectFirst(".legado-reader-chapter-prefix")?.text())
             assertEquals("Chương 12: Khoảng lặng\nNội dung.", chapter.plainText)
-            val headingAlignment = if (editorial) "center" else "start"
+            val headingAlignment = if (centered) "center" else "start"
             assertTrue(chapter.html.contains("text-align:$headingAlignment!important;text-indent:0"))
-            assertTrue(chapter.html.contains(".legado-reader-chapter-meta::before,.legado-reader-chapter-meta::after{display:block;"))
+            assertTrue(chapter.html.contains(".legado-reader-chapter-meta::before{content:attr(data-chapter);"))
+            assertTrue(chapter.html.contains("font-family:serif!important;font-size:min(0.8em,14px)"))
+        }
+    }
+
+    @Test
+    fun `compact chapter styling preserves unrelated headings and fragments`() {
+        val body = "<p>Đoạn mở đầu.</p><h2 id='section'>Một ghi chú</h2><p>Nội dung.</p>"
+        for (sourceHtml in listOf(body, "<html><body>$body</body></html>")) {
+            val chapter = EpubDirectDocumentBuilder.build(
+                chapterIndex = 0,
+                href = "OPS/chapter.xhtml",
+                title = "Chương 12: Khoảng lặng",
+                sourceHtml = sourceHtml,
+                config = EpubCoreLayoutConfig(
+                    pageWidthPx = 400,
+                    pageHeightPx = 800,
+                    textPaint = testPaint(),
+                    selectionColor = 0x14000000,
+                    chapterHeader = ReaderChapterHeader("Chương", 0xFF615C53.toInt(),
+                        0xFFD9D0C3.toInt(), centered = false)
+                ),
+                density = 1f
+            )
+
+            val document = Jsoup.parse(chapter.html)
+            assertTrue("Unexpected generated heading in $sourceHtml", document.select(".legado-reader-chapter-heading").isEmpty())
+            assertEquals("Một ghi chú", document.getElementById("section")?.text())
+            assertEquals("Đoạn mở đầu.\nMột ghi chú\nNội dung.", chapter.plainText)
         }
     }
 
@@ -530,6 +560,49 @@ class EpubDirectDocumentBuilderTest {
             "body,body *{font-family:'reader\\'s font',sans-serif!important;}",
             rules.publisherOverride
         )
+    }
+
+    @Test
+    fun `bundled font is local and inherited only on ordinary reflow pages`() {
+        val config = EpubCoreLayoutConfig(
+            pageWidthPx = 400,
+            pageHeightPx = 800,
+            textPaint = testPaint(),
+            readerFontFamily = ReadingSans.FAMILY,
+            selectionColor = 0x14000000
+        )
+        fun document(layout: EpubDirectLayoutMode) = EpubDirectDocumentBuilder.build(
+            chapterIndex = 0, href = "OPS/chapter.xhtml", title = "Chapter",
+            sourceHtml = "<html><body style='font-family:Publisher'><p>Tiếng Việt 日本語 한국어</p></body></html>",
+            config = config, density = 1f, layoutMode = layout
+        ).html
+        val reflow = document(EpubDirectLayoutMode.REFLOWABLE)
+        assertTrue(reflow.contains(ReadingSans.REGULAR_WEB_PATH))
+        assertTrue(reflow.contains(ReadingSans.ITALIC_WEB_PATH))
+        assertTrue(reflow.contains("font-weight:100 900"))
+        assertTrue(reflow.contains("font-family:Publisher"))
+        assertFalse(reflow.contains("body,body *{font-family:"))
+        assertFalse(document(EpubDirectLayoutMode.FIXED).contains(ReadingSans.REGULAR_WEB_PATH))
+        assertEquals(":where(html){font-family:serif;}", EpubDirectDocumentBuilder.readerFontRules("serif", false).inherited)
+    }
+
+    @Test
+    fun `EPUB document language takes priority over package fallback for glyph selection`() {
+        val config = EpubCoreLayoutConfig(
+            pageWidthPx = 400, pageHeightPx = 800, textPaint = testPaint(), selectionColor = 0x14000000
+        )
+        fun html(rootAttributes: String, metadata: String): String {
+            val chapter = EpubDirectDocumentBuilder.build(
+                chapterIndex = 0, href = "OPS/chapter.xhtml", title = "Chapter",
+                sourceHtml = "<html$rootAttributes><head></head><body><p>漢字</p></body></html>",
+                config = config, density = 1f, bookLanguage = metadata
+            )
+            return Jsoup.parse(chapter.html).selectFirst("html")!!.attr("lang")
+        }
+        assertEquals("ja", html(" lang='ja'", "zh-Hans"))
+        assertEquals("zh-Hant-TW", html(" xml:lang='zh-Hant-TW'", "ja"))
+        assertEquals("ko", html("", "ko"))
+        assertEquals("", html("", "vi' onload='bad"))
     }
 
     @Test

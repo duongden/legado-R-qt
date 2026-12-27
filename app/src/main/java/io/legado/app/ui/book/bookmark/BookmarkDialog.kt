@@ -16,7 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import io.legado.app.R
 import io.legado.app.data.appDb
 import io.legado.app.data.entities.Bookmark
+import io.legado.app.ui.book.read.config.ReaderSheetDefaults
 import io.legado.app.ui.widget.compose.AppDialogFrame
 import io.legado.app.ui.widget.compose.AppDialogStyle
 import io.legado.app.ui.widget.compose.ComposeDialogFragment
@@ -73,10 +74,9 @@ class BookmarkDialog() : ComposeDialogFragment() {
                         initialContent = bookmark.content,
                         showDelete = editPos >= 0,
                         onSave = { bookText, content ->
-                            bookmark.bookText = bookText
-                            bookmark.content = content
                             lifecycleScope.launch {
-                                withContext(IO) { appDb.bookmarkDao.insert(bookmark) }
+                                val updated = bookmark.copy(bookText = bookText, content = content)
+                                withContext(IO) { appDb.bookmarkDao.insert(updated) }
                                 dismiss()
                             }
                         },
@@ -106,8 +106,8 @@ private fun BookmarkContent(
 ) {
     val style = rememberAppDialogStyle()
     val palette = style.toMiuixPalette()
-    var bookText by remember { mutableStateOf(initialBookText) }
-    var content by remember { mutableStateOf(initialContent) }
+    var bookText by rememberSaveable { mutableStateOf(initialBookText) }
+    var content by rememberSaveable { mutableStateOf(initialContent) }
     AppDialogFrame(
         title = chapterName.ifBlank { stringResource(R.string.bookmark) },
         content = {
@@ -118,7 +118,7 @@ private fun BookmarkContent(
                     onValueChange = { bookText = it },
                     style = style
                 )
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 BookmarkField(
                     label = stringResource(R.string.content),
                     value = content,
@@ -133,6 +133,8 @@ private fun BookmarkContent(
                     text = stringResource(R.string.delete),
                     palette = palette,
                     onClick = onDelete,
+                    danger = true,
+                    minHeight = ReaderSheetDefaults.ActionHeight,
                     cornerRadius = style.actionRadius
                 )
             }
@@ -140,12 +142,14 @@ private fun BookmarkContent(
                 text = stringResource(R.string.cancel),
                 palette = palette,
                 onClick = onCancel,
+                minHeight = ReaderSheetDefaults.ActionHeight,
                 cornerRadius = style.actionRadius
             )
             LegadoMiuixActionButton(
                 text = stringResource(R.string.ok),
                 palette = palette,
                 onClick = { onSave(bookText, content) },
+                minHeight = ReaderSheetDefaults.ActionHeight,
                 primary = true,
                 cornerRadius = style.actionRadius
             )

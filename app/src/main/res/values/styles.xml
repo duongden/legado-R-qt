@@ -31,16 +31,18 @@
 
     <style name="AppTheme.Welcome" parent="Base.AppTheme">
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">@color/background</item>
-        <item name="android:colorBackground">@color/background</item>
+        <item name="android:colorBackground">@color/app_window_canvas</item>
     </style>
 
     <!-- Base application theme. -->
     <style name="Base.AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/app_window_canvas</item>
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primaryDark</item>
         <item name="colorAccent">@color/accent</item>
         <item name="actionOverflowMenuStyle">@style/Style.PopupMenu</item>
+        <item name="toolbarStyle">@style/AppToolbar</item>
+        <item name="toolbarNavigationButtonStyle">@style/AppToolbarNavigation</item>
         <item name="android:itemTextAppearance">@style/Style.MenuItemText</item>
         <item name="android:popupMenuStyle">@style/Style.PopupMenu</item>
         <item name="android:statusBarColor">@color/transparent</item>
@@ -121,6 +123,18 @@
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowTranslucentStatus">true</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="AppToolbar" parent="Widget.AppCompat.Toolbar">
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">@dimen/app_toolbar_min_height</item>
+        <item name="buttonGravity">center_vertical</item>
+        <item name="maxButtonHeight">@dimen/app_toolbar_min_height</item>
+    </style>
+
+    <style name="AppToolbarNavigation" parent="Widget.AppCompat.Toolbar.Button.Navigation">
+        <item name="android:minWidth">@dimen/main_navigation_action_min_size</item>
+        <item name="android:minHeight">@dimen/app_toolbar_min_height</item>
     </style>
 
     <style name="ToolbarTitle" parent="@style/TextAppearance.Widget.AppCompat.Toolbar.Title">

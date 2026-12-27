@@ -2,7 +2,9 @@ package io.legado.app.ui.font
 
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.MenuItem
+import android.view.ViewGroup
 import android.view.View
 import androidx.appcompat.widget.Toolbar
 import androidx.documentfile.provider.DocumentFile
@@ -74,7 +76,15 @@ class FontSelectDialog : BaseDialogFragment(R.layout.dialog_font_select),
 
     override fun onStart() {
         super.onStart()
-        setLayout(0.9f, 0.9f)
+        if (arguments?.getBoolean(ARG_READER_SHEET) == true) {
+            dialog?.window?.run {
+                setGravity(Gravity.BOTTOM)
+                if (!AppConfig.isEInkMode) setWindowAnimations(R.style.AnimDialogBottom)
+            }
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, 0.55f)
+        } else {
+            setLayout(0.9f, 0.9f)
+        }
     }
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
@@ -219,6 +229,10 @@ class FontSelectDialog : BaseDialogFragment(R.layout.dialog_font_select),
 
     private val callBack: CallBack?
         get() = (parentFragment as? CallBack) ?: (activity as? CallBack)
+
+    companion object {
+        const val ARG_READER_SHEET = "readerSheet"
+    }
 
     interface CallBack {
         fun selectFont(path: String)

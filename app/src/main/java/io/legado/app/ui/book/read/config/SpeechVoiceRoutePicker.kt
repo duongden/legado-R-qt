@@ -19,12 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,12 +44,13 @@ import io.legado.app.help.readaloud.speech.SpeechEmotion
 import io.legado.app.help.readaloud.speech.SpeechRoute
 import io.legado.app.help.readaloud.speech.SpeechVoiceEngineGroup
 import io.legado.app.help.readaloud.speech.SpeechVoiceOption
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.ui.widget.compose.LegadoComposeTheme
 
 @Composable
 fun SpeechVoiceRoutePickerDialog(
@@ -71,9 +71,7 @@ fun SpeechVoiceRoutePickerDialog(
     }
     Dialog(onDismissRequest = onDismiss) {
         val context = LocalContext.current
-        CompositionLocalProvider(
-            LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FontFamily(context.uiTypeface()))
-        ) {
+        LegadoComposeTheme {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -347,7 +345,7 @@ private fun PickerRow(
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = ReadAloudControlSpacing.minHeight),
-        color = if (selected) colors.accent.copy(alpha = 0.14f) else colors.card,
+        color = if (selected) colors.selectionFill else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
@@ -377,7 +375,7 @@ private fun PickerRow(
                 }
             }
             Text(
-                text = fixedUiText(if (selected) "当前" else trailing),
+                text = if (selected) stringResource(R.string.theme_source_using) else fixedUiText(trailing),
                 color = if (selected) colors.accent else colors.subText,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -399,7 +397,7 @@ private fun EmotionChip(
     Surface(
         onClick = onClick,
         modifier = Modifier.heightIn(min = ReadAloudControlSpacing.minHeight),
-        color = if (selected) colors.accent.copy(alpha = 0.14f) else colors.card,
+        color = if (selected) colors.selectionFill else colors.card,
         shape = RoundedCornerShape(LocalContext.current.composeActionRadius()),
         border = BorderStroke(1.dp, if (selected) colors.accent else colors.stroke)
     ) {
@@ -419,6 +417,7 @@ private data class SpeechVoicePickerColors(
     val text: Color,
     val subText: Color,
     val stroke: Color,
+    val selectionFill: Color,
     val accent: Color,
     val danger: Color
 )
@@ -428,6 +427,7 @@ private fun rememberSpeechVoicePickerColors(): SpeechVoicePickerColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
     val appearance = ReaderSheetStyle.appearancePalette(context)
+    val defaultPalette = appearance?.takeIf { AppAppearance.current(context) == AppAppearance.Style.DEFAULT }
     return SpeechVoicePickerColors(
         page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
         card = Color(appearance?.paper ?: if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
@@ -435,6 +435,7 @@ private fun rememberSpeechVoicePickerColors(): SpeechVoicePickerColors {
         subText = Color(context.secondaryTextColor),
         stroke = Color(appearance?.rule ?: if (night) 0x26ffffff else 0x18000000),
         accent = Color(context.accentColor),
-        danger = Color(0xffff5555.toInt())
+        selectionFill = defaultPalette?.let { Color(it.field) } ?: Color(context.accentColor).copy(alpha = 0.14f),
+        danger = if (defaultPalette != null) colorResource(ReaderSheetStyle.errorInkRes(night)) else Color(0xffff5555.toInt())
     )
 }

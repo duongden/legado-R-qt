@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">閱讀方式</string>
+    <string name="reader_page_mode_book">本書閱讀方式</string>
+    <string name="reader_page_mode_template">範本閱讀方式</string>
+    <string name="reader_page_mode_vertical">垂直捲動</string>
+    <string name="reader_page_mode_horizontal">橫向翻頁</string>
+    <string name="reader_page_mode_no_effect">無動畫</string>
+    <string name="reader_page_mode_follow_global">依照一般設定</string>
+    <string name="reader_page_mode_follow_reader">依照閱讀設定</string>
+    <string name="reader_page_mode_paragraph_locked">逐段閱讀使用垂直捲動</string>
+    <string name="reader_page_mode_template_locked">此範本固定使用垂直捲動</string>
+    <string name="reader_page_mode_change_failed">無法切換翻頁方式，仍使用原有方式。</string>
+</resources>

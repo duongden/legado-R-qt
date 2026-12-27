@@ -4,9 +4,9 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
-        android:id="@+id/menu_help"
-        android:title="@string/help"
-        android:icon="@drawable/ic_help"
+        android:id="@id/menu_search"
+        android:title="@string/settings_search"
+        android:icon="@drawable/ic_search"
         app:showAsAction="always"
         tools:ignore="AlwaysShowAction" />
 

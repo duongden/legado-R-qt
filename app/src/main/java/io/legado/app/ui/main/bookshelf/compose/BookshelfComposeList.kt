@@ -1,28 +1,24 @@
 package io.legado.app.ui.main.bookshelf.compose
 
+import io.legado.app.ui.widget.compose.BOOK_COVER_ASPECT_RATIO
 import io.legado.app.ui.widget.compose.translatedUiText
 import io.legado.app.ui.widget.compose.translatedText
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,11 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import io.legado.app.R
-import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
@@ -55,9 +47,11 @@ import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.rememberThemeUiPalette
-import io.legado.app.lib.theme.titleTypeface
+import io.legado.app.lib.theme.titleFontFamily
 import io.legado.app.lib.theme.titleTextColor
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.uiFontFamily
+import io.legado.app.ui.book.BookBrowseTitle
+import io.legado.app.ui.book.BookBrowseTitleSize
 import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.BookIntroUtils
 
@@ -89,15 +83,18 @@ data class BookshelfListPalette(
 data class BookshelfListRenderConfig(
     val palette: BookshelfListPalette,
     val panelImage: Drawable?,
-    val classicMinHeight: Dp = 112.dp,
-    val classicCompactMinHeight: Dp = 82.dp,
-    val roundedMinHeight: Dp = 154.dp,
-    val roundedCompactMinHeight: Dp = 112.dp,
-    val classicCoverWidth: Dp = 78.dp,
-    val classicCompactCoverWidth: Dp = 58.dp,
-    val cardCoverWidth: Dp = 94.dp,
-    val cardCompactCoverWidth: Dp = 68.dp
-)
+    val classicMinHeight: Dp = 96.dp,
+    val classicCompactMinHeight: Dp = 76.dp,
+    val roundedMinHeight: Dp = 120.dp,
+    val roundedCompactMinHeight: Dp = 94.dp,
+    val classicCoverWidth: Dp = 60.dp,
+    val classicCompactCoverWidth: Dp = 50.dp,
+    val cardCoverWidth: Dp = 70.dp,
+    val cardCompactCoverWidth: Dp = 52.dp
+) {
+    fun rowSpacing(itemMargin: Dp = 0.dp): Dp =
+        maxOf(itemMargin * 2, if (palette.neumorphism) 16.dp else 12.dp)
+}
 
 @Composable
 fun rememberBookshelfListPalette(): BookshelfListPalette {
@@ -113,8 +110,8 @@ fun rememberBookshelfListPalette(): BookshelfListPalette {
     val panelRadiusPx = UiCorner.panelRadius(context)
     val panelRadius = context.composePanelRadius()
     val actionRadius = context.composeActionRadius()
-    val titleFontFamily = FontFamily(context.titleTypeface())
-    val bodyFontFamily = FontFamily(context.uiTypeface())
+    val titleFontFamily = context.titleFontFamily()
+    val bodyFontFamily = context.uiFontFamily()
     return remember(
         rowColor,
         rowPressedColor,
@@ -225,6 +222,7 @@ private fun BookshelfClassicListItem(
         rounded = false,
         showCover = showCover,
         compact = compact,
+        verticalAlignment = if (showCover) Alignment.Top else Alignment.CenterVertically,
         renderConfig = renderConfig,
         modifier = modifier
             .fillMaxWidth(),
@@ -270,6 +268,7 @@ private fun BookshelfRoundedCardListItem(
     BookListCardSurface(
         rounded = true,
         compact = compact,
+        verticalAlignment = Alignment.Top,
         renderConfig = renderConfig,
         modifier = modifier
             .fillMaxWidth(),
@@ -317,42 +316,6 @@ private fun BookshelfCoverBlock(
 }
 
 @Composable
-internal fun BookshelfUnreadBadge(
-    item: BookshelfBookItemUi,
-    palette: BookshelfListPalette,
-    modifier: Modifier = Modifier
-) {
-    if (!AppConfig.showUnread) return
-    if (item.unreadCount <= 0) {
-        if (item.hasNewChapter && !item.display.isLocal) {
-            val label = stringResource(R.string.auto_task_book_update_title, item.display.name)
-            Box(
-                modifier
-                    .size(8.dp)
-                    .background(palette.accent, CircleShape)
-                    .semantics { contentDescription = label }
-            )
-        }
-        return
-    }
-    val ink = if (item.hasNewChapter) palette.accent else palette.secondaryText
-    Text(
-        text = item.unreadCount.coerceAtMost(99999).toString(),
-        modifier = modifier
-            .clip(CircleShape)
-            .background(ink.copy(alpha = 0.14f))
-            .widthIn(min = 22.dp)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        color = ink,
-        fontFamily = palette.bodyFontFamily,
-        textAlign = TextAlign.Center,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1
-    )
-}
-
-@Composable
 private fun BookshelfListCover(
     item: BookshelfItemUi,
     width: Dp,
@@ -365,7 +328,7 @@ private fun BookshelfListCover(
     BookshelfComposeCover(
         item = item,
         modifier = modifier
-            .then(if (fillWidth) Modifier else Modifier.width(width).aspectRatio(0.75f)),
+            .then(if (fillWidth) Modifier else Modifier.width(width).aspectRatio(BOOK_COVER_ASPECT_RATIO)),
         fragment = fragment,
         lifecycle = lifecycle,
         fillBounds = true,
@@ -384,10 +347,17 @@ private fun BookshelfListTextContent(
     introMaxLines: Int
 ) {
     Column(modifier = modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (palette.neumorphism) 14.dp else 10.dp)) {
+        if (item is BookshelfBookItemUi) {
+            BookBrowseTitle(
+                text = translatedText(item.displayName),
+                palette = palette,
+                size = if (compact) BookBrowseTitleSize.List else BookBrowseTitleSize.ShelfList,
+                modifier = Modifier.fillMaxWidth(),
+                fontWeight = FontWeight.Bold
+            )
+        } else {
             Text(
-                text = if (item is BookshelfBookItemUi) translatedText(item.displayName) else item.displayName,
-                modifier = Modifier.weight(1f),
+                text = item.displayName,
                 color = palette.primaryText,
                 fontSize = 16.sp,
                 lineHeight = 21.sp,
@@ -396,12 +366,11 @@ private fun BookshelfListTextContent(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (item is BookshelfBookItemUi) BookshelfListStatus(item, palette)
         }
         Spacer(modifier = Modifier.height(when {
             palette.neumorphism -> 10.dp
-            compact -> 4.dp
-            else -> 6.dp
+            compact -> 6.dp
+            else -> 8.dp
         }))
         when (item) {
             is BookshelfBookItemUi -> BookshelfBookMeta(
@@ -436,16 +405,21 @@ private fun BookshelfBookMeta(
 ) {
     val book = item.display
     if (compact) {
-        Text(
-            text = listOf(translatedText(book.author.orEmpty()), translatedText(book.durChapterTitle.orEmpty(), io.legado.app.utils.TranslateUtils.Kind.TITLE))
-                .filter { !it.isNullOrBlank() }
-                .joinToString(" • "),
-            color = palette.secondaryText,
-            fontSize = 13.sp,
-            fontFamily = palette.bodyFontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        val metadata = listOf(
+            translatedText(book.author.orEmpty()),
+            translatedText(book.durChapterTitle.orEmpty(), io.legado.app.utils.TranslateUtils.Kind.TITLE)
+        ).filter { it.isNotBlank() }.joinToString(" • ")
+        if (metadata.isNotEmpty()) {
+            Text(
+                text = metadata,
+                color = palette.secondaryText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontFamily = palette.bodyFontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     } else {
         BookshelfMetaLine(
             iconRes = R.drawable.ic_author,
@@ -458,11 +432,36 @@ private fun BookshelfBookMeta(
             palette = palette
         )
     }
+    val indicator = item.chapterIndicator()
+    val chapterBadge: (@Composable () -> Unit)? = if (indicator == BookshelfChapterIndicator.None) null else {
+        {
+            BookshelfChapterBadge(
+                item = item,
+                indicator = indicator,
+                palette = palette,
+                modifier = Modifier.widthIn(max = 64.dp),
+            )
+        }
+    }
     BookshelfMetaLine(
         iconRes = R.drawable.ic_book_last,
         text = translatedText(book.latestChapterTitle.orEmpty(), io.legado.app.utils.TranslateUtils.Kind.TITLE),
-        palette = palette
+        palette = palette,
+        trailingContent = chapterBadge,
     )
+    item.lastUpdateText?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            text = translatedUiText(it),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (palette.neumorphism) 6.dp else 3.dp),
+            color = palette.secondaryText,
+            fontSize = 11.sp,
+            fontFamily = palette.bodyFontFamily,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
     if (showIntro && introMaxLines > 0) {
         BookIntroUtils.listIntro(book.getDisplayIntro())?.let { intro ->
             Text(
@@ -475,8 +474,8 @@ private fun BookshelfBookMeta(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = when {
                     palette.neumorphism -> 10.dp
-                    compact -> 3.dp
-                    else -> 4.dp
+                    compact -> 6.dp
+                    else -> 8.dp
                 })
             )
         }
@@ -495,30 +494,40 @@ private fun BookshelfMetaLine(
     iconRes: Int,
     text: String?,
     palette: BookshelfListPalette,
-    modifier: Modifier = Modifier
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
-    if (text.isNullOrBlank()) return
+    if (text.isNullOrBlank() && trailingContent == null) return
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(top = if (palette.neumorphism) 6.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = palette.secondaryText,
-            modifier = Modifier.size(14.dp)
-        )
-        Spacer(modifier = Modifier.width(if (palette.neumorphism) 6.dp else 4.dp))
-        Text(
-            text = text,
-            color = palette.secondaryText,
-            fontSize = 13.sp,
-            fontFamily = palette.bodyFontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (!text.isNullOrBlank()) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = palette.secondaryText,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(Modifier.width(if (palette.neumorphism) 6.dp else 4.dp))
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f),
+                color = palette.secondaryText,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontFamily = palette.bodyFontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (trailingContent != null) {
+                Spacer(Modifier.width(if (palette.neumorphism) 10.dp else 8.dp))
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        trailingContent?.invoke()
     }
 }
 
@@ -545,50 +554,6 @@ private fun BookshelfTagChips(
                     .background(palette.accent.copy(alpha = 0.12f))
                     .widthIn(max = 84.dp)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun BookshelfListStatus(
-    item: BookshelfBookItemUi,
-    palette: BookshelfListPalette
-) {
-    val lastUpdate = item.lastUpdateText?.takeIf { it.isNotBlank() }
-    val showStatus = item.isUpdating || (AppConfig.showUnread &&
-        (item.unreadCount > 0 || item.hasNewChapter && !item.display.isLocal))
-    if (!showStatus && lastUpdate == null) return
-    Column(
-        modifier = Modifier.widthIn(max = 76.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (item.isUpdating) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.52f))
-                    .padding(3.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White
-                )
-            }
-        } else {
-            BookshelfUnreadBadge(item = item, palette = palette)
-        }
-        lastUpdate?.let {
-            Text(
-                text = translatedUiText(it),
-                color = palette.secondaryText,
-                fontSize = 11.sp,
-                fontFamily = palette.bodyFontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -10,7 +10,7 @@ import io.legado.app.ui.config.compose.SettingChoiceOption
 import io.legado.app.ui.config.compose.SettingChoiceSpec
 import io.legado.app.ui.config.compose.SettingPageSpec
 import io.legado.app.ui.config.compose.SettingSectionSpec
-import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
+import io.legado.app.ui.main.explore.DiscoveryBookLayout
 import io.legado.app.utils.postEvent
 
 class DiscoverySubscriptionConfigFragment : ComposeSettingFragment() {
@@ -121,33 +121,14 @@ class DiscoverySubscriptionConfigFragment : ComposeSettingFragment() {
     }
 
     private fun showDiscoveryLayoutDialog() {
-        showComposeChoiceListDialog(
-            title = getString(R.string.discovery_page_layout),
-            labels = DISCOVERY_LAYOUT_VALUES.map(::discoveryLayoutLabel),
-            selectedIndex = DISCOVERY_LAYOUT_VALUES.indexOf(AppConfig.discoveryPageLayout),
-            negativeText = getString(R.string.cancel),
-            onSelected = { index ->
-                val value = DISCOVERY_LAYOUT_VALUES.getOrNull(index) ?: return@showComposeChoiceListDialog
-                AppConfig.discoveryPageLayout = value
-                refreshSettings()
-            }
-        )
+        DiscoveryBookLayout.showPicker(requireContext(), ::refreshSettings)
     }
 
     private fun discoveryLayoutSummary(): String {
         return getString(
             R.string.discovery_page_layout_summary,
-            discoveryLayoutLabel(AppConfig.discoveryPageLayout)
+            getString(DiscoveryBookLayout.current().label)
         )
-    }
-
-    private fun discoveryLayoutLabel(value: Int): String {
-        return when (value) {
-            2 -> getString(R.string.discovery_page_layout_waterfall)
-            3 -> getString(R.string.discovery_page_layout_grid)
-            4 -> getString(R.string.book_list_no_cover)
-            else -> getString(R.string.discovery_page_layout_list)
-        }
     }
 
     private fun pageModeOptions(
@@ -184,6 +165,5 @@ class DiscoverySubscriptionConfigFragment : ComposeSettingFragment() {
         private const val KEY_SEARCH_JUMP_MODERN_RSS_PAGE = "search_jump_modernRssPage"
         private const val KEY_SEARCH_JUMP_DISCOVERY_MODE = "search_jump_modernDiscoveryMode"
         private const val KEY_SEARCH_JUMP_RSS_MODE = "search_jump_modernRssMode"
-        private val DISCOVERY_LAYOUT_VALUES = listOf(1, 2, 3, 4)
     }
 }

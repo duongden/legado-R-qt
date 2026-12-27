@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance">Giao diện</string>
+    <string name="general_settings">Cài đặt chung</string>
+    <string name="settings_sources_rules">Nguồn và quy tắc</string>
+    <string name="settings_data_storage">Dữ liệu và lưu trữ</string>
+    <string name="settings_tools_connections">Công cụ và kết nối</string>
+    <string name="settings_info_help">Thông tin và trợ giúp</string>
+    <string name="settings_app_home">Ứng dụng và trang chủ</string>
+    <string name="settings_reading_audio">Đọc và nghe</string>
+    <string name="settings_download_cache">Tải xuống và bộ nhớ đệm</string>
+    <string name="settings_advanced">Nâng cao</string>
+    <string name="settings_search">Tìm cài đặt</string>
+    <string name="settings_no_results">Không tìm thấy cài đặt phù hợp</string>
+    <string name="settings_source_row_limit_help">Giới hạn số dòng hiển thị trong mỗi ô khi sửa nguồn.</string>
+</resources>

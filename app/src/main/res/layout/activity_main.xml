@@ -61,7 +61,6 @@
                 android:id="@+id/bottom_navigation_shell_overlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_liquid_glass_shell_overlay"
                 android:clickable="false"
                 android:focusable="false" />
 
@@ -94,7 +93,6 @@
                     android:id="@+id/bottom_navigation_indicator_overlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="@drawable/bg_liquid_glass_indicator_overlay"
                     android:clickable="false"
                     android:focusable="false" />
 
@@ -116,8 +114,8 @@
 
         <FrameLayout
             android:id="@+id/search_button_container"
-            android:layout_width="@dimen/main_search_button_size"
-            android:layout_height="@dimen/main_search_button_size"
+            android:layout_width="@dimen/main_bottom_bar_height"
+            android:layout_height="@dimen/main_bottom_bar_height"
             android:elevation="@dimen/main_search_button_elevation"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -134,7 +132,6 @@
                 android:id="@+id/search_button_shell_overlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_liquid_glass_circle_shell_overlay"
                 android:clickable="false"
                 android:focusable="false" />
 
@@ -142,7 +139,6 @@
                 android:id="@+id/search_button"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="@drawable/bg_main_search_button"
                 android:contentDescription="@string/search"
                 android:clickable="true"
                 android:focusable="true">

@@ -13,6 +13,7 @@ import io.legado.app.utils.ChineseUtils
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
+import java.util.concurrent.ConcurrentHashMap
 
 class SearchContentViewModel(application: Application) : BaseViewModel(application) {
     companion object {
@@ -24,7 +25,7 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
     private var contentProcessor: ContentProcessor? = null
     var lastQuery: String = ""
     var searchResultCounts = 0
-    val cacheChapterNames = hashSetOf<String>()
+    val cacheChapterNames: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val searchResultList: MutableList<SearchResult> = mutableListOf()
 
     fun initBook(bookUrl: String, directBook: Book?, success: () -> Unit) {

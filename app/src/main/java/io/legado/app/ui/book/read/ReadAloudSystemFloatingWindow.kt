@@ -51,8 +51,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +91,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.legado.app.R
+import io.legado.app.ui.widget.compose.AppCompactSlider
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.config.AppConfig
 import io.legado.app.lib.theme.composeActionShape
@@ -925,15 +924,15 @@ private fun FloatingControls(
                     .size(38.dp)
                     .graphicsLayer { alpha = actionAlpha },
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.92f)
+                color = colors.capsulePlayFill
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (state.playbackBusy) {
                         androidx.compose.material3.CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = Color.Black.copy(alpha = 0.72f),
-                            trackColor = Color.Black.copy(alpha = 0.12f)
+                            color = colors.capsulePlayInk,
+                            trackColor = colors.capsulePlayInk.copy(alpha = .14f)
                         )
                     } else {
                         Icon(
@@ -941,7 +940,7 @@ private fun FloatingControls(
                                 if (state.playing) R.drawable.ic_pause_24dp else R.drawable.ic_play_24dp
                             ),
                             contentDescription = null,
-                            tint = Color.Black.copy(alpha = 0.86f),
+                            tint = colors.capsulePlayInk,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -955,7 +954,7 @@ private fun FloatingControls(
                     .size(34.dp)
                     .graphicsLayer { alpha = actionAlpha },
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.12f)
+                color = colors.capsuleCloseFill
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1247,7 +1246,8 @@ private fun ColumnScope.FloatingOriginalText(
                 val current = index == currentIndex
                 Text(
                     text = readAloudCueDisplayText(cue.text, state.chapterTitle),
-                    color = colors.primaryText.copy(alpha = if (current) 1f else 0.52f),
+                    color = if (colors.usesDefaultPalette && !current) colors.secondaryText
+                        else colors.primaryText.copy(alpha = if (current) 1f else .52f),
                     fontSize = fontSize.sp,
                     lineHeight = (fontSize * 1.55f).sp,
                     fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
@@ -1434,16 +1434,13 @@ private fun FloatingSettingSlider(
             )
             Text(text = valueText, color = colors.secondaryText, fontSize = 13.sp)
         }
-        Slider(
+        AppCompactSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = colors.accent,
-                activeTrackColor = colors.accent,
-                inactiveTrackColor = colors.panel
-            )
+            accent = colors.accent,
+            rail = colors.secondaryText
         )
     }
 }

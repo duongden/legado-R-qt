@@ -16,28 +16,31 @@ import androidx.core.view.updateLayoutParams
 import io.legado.app.R
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppConst.charsets
-import io.legado.app.constant.PageAnim
 import io.legado.app.constant.PreferKey
 import io.legado.app.databinding.ActivityBookReadBinding
 import io.legado.app.databinding.DialogDownloadChoiceBinding
 import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.databinding.DialogSimulatedReadingBinding
+import io.legado.app.help.book.isImage
+import io.legado.app.help.book.usesDirectReader
+import io.legado.app.help.book.usesParagraphReader
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.storage.ReaderDataRepair
 import io.legado.app.lib.dialogs.alert
-import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.ThemeStore
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
+import io.legado.app.model.localBook.epubcore.template.EpubBookTemplateSelection
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.ui.book.read.config.BgTextConfigDialog
 import io.legado.app.ui.book.read.config.ClickActionConfigDialog
 import io.legado.app.ui.book.read.config.PaddingConfigDialog
 import io.legado.app.ui.book.read.config.PageKeyDialog
 import io.legado.app.ui.book.read.config.ReaderTemplateDialog
+import io.legado.app.ui.book.read.config.showReaderPageModePicker
 import io.legado.app.ui.file.HandleFileContract
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.FileDoc
@@ -50,6 +53,7 @@ import io.legado.app.utils.setLightStatusBar
 import io.legado.app.utils.setNavigationBarColorAuto
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.showDialogFragment
+import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -192,9 +196,9 @@ abstract class BaseReadBookActivity :
             if (ReadBook.usesPageTemplate()) {
                 @Suppress("DEPRECATION")
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
-                val template = EpubReaderTemplateStore.ensureReaderSelection()
-                val darkSky = template.css == EpubReaderTemplateStore.defaultTemplate.css
-                setLightStatusBar(!darkSky && ReadBookConfig.durConfig.curStatusIconDark())
+                val templateId = EpubBookTemplateSelection.activeId(ReadBook.book)
+                val darkSky = templateId?.let(EpubReaderTemplateStore::resolve)?.css == EpubReaderTemplateStore.defaultTemplate.css
+                setLightStatusBar(!darkSky && ReadBookConfig.pageStatusIconDark)
             } else {
                 setLightStatusBar(ReadBookConfig.pageStatusIconDark)
             }
@@ -379,34 +383,49 @@ abstract class BaseReadBookActivity :
         }
     }
 
-    fun showPageAnimConfig(success: (previousPageAnim: Int) -> Unit) {
-        if (ReadBook.usesPageTemplate()) {
-            val id = ReadBookConfig.config.readerTemplateId.ifEmpty { EpubReaderTemplateStore.defaultId }
-            if (EpubReaderTemplateStore.resolve(id)?.isScrolling == true) {
-                showDialogFragment<ReaderTemplateDialog>()
-                return
+    internal abstract fun changeReaderPageMode(animation: Int, commit: () -> Unit)
+
+    fun showPageAnimConfig() {
+        val book = ReadBook.book ?: return
+        if (book.usesParagraphReader) {
+            toastOnUi(R.string.reader_page_mode_paragraph_locked)
+            return
+        }
+        val templateId = EpubBookTemplateSelection.activeId(book)
+        if (templateId != null && EpubReaderTemplateStore.resolve(templateId)?.isScrolling == true) {
+            showDialogFragment<ReaderTemplateDialog>()
+            return
+        }
+
+        val selected = if (templateId != null) {
+            EpubReaderTemplateStore.pageAnimation(templateId)
+        } else {
+            val configuredAnimation = book.readConfig?.pageAnim
+            if (configuredAnimation == null && book.isImage) {
+                book.getPageAnim()
+            } else {
+                configuredAnimation?.takeIf { it >= 0 }
             }
         }
-        val items = listOf(
-            getString(R.string.btn_default_s) to null,
-            getString(R.string.page_anim_cover) to PageAnim.coverPageAnim,
-            getString(R.string.page_anim_linked_cover) to PageAnim.linkedCoverPageAnim,
-            getString(R.string.page_anim_slide) to PageAnim.slidePageAnim,
-            getString(R.string.page_anim_simulation) to PageAnim.simulationPageAnim,
-            getString(R.string.page_anim_scroll) to PageAnim.scrollPageAnim,
-            getString(R.string.page_anim_none) to PageAnim.noAnim
-        )
-        selector(R.string.page_anim, items.map { it.first }) { _, i ->
-            val previousPageAnim = ReadBook.pageAnim()
-            val selected = items.getOrNull(i)?.second
-            if (ReadBook.usesPageTemplate()) {
-                val templateId = ReadBookConfig.config.readerTemplateId.ifEmpty { EpubReaderTemplateStore.defaultId }
-                EpubReaderTemplateStore.savePageAnimation(templateId, selected)
+        showReaderPageModePicker(
+            title = if (templateId == null) R.string.reader_page_mode_book else R.string.reader_page_mode_template,
+            selected = selected,
+            direct = templateId != null || book.usesDirectReader,
+            followLabel = if (templateId == null) R.string.reader_page_mode_follow_global
+                else R.string.reader_page_mode_follow_reader
+        ) { animation ->
+            if (ReadBook.book?.bookUrl != book.bookUrl || animation == selected) return@showReaderPageModePicker
+            val effectiveAnimation = animation ?: if (templateId != null) {
+                book.getPageAnim()
             } else {
-                ReadBook.book?.setPageAnim(selected ?: -1)
+                ReadBookConfig.pageAnim
             }
-            if (ReadBook.pageAnim() != previousPageAnim) {
-                success(previousPageAnim)
+            changeReaderPageMode(effectiveAnimation) {
+                if (templateId != null) {
+                    EpubReaderTemplateStore.savePageAnimation(templateId, animation)
+                } else {
+                    ReadBook.setBookPageAnimation(animation ?: -1)
+                }
             }
         }
     }

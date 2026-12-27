@@ -329,8 +329,8 @@
     <string name="auto_next_page_speed">自動翻頁間隔</string>
     <string name="book_info">書籍訊息</string>
     <string name="book_info_edit">書籍訊息編輯</string>
-    <string name="ps_default_read">預設打開書架</string>
-    <string name="pt_default_read">自動跳轉最近閱讀</string>
+    <string name="ps_default_read">啟動應用程式時開啟上次閱讀的書籍。</string>
+    <string name="pt_default_read">繼續上次閱讀</string>
     <string name="replace_scope">取代範圍，選填書名或者書源url</string>
     <string name="menu_action_group">分組</string>
     <string name="download_path">內容快取路徑</string>
@@ -1240,4 +1240,5 @@
     <string name="search_content_empty_cached">已快取章節中沒有符合的結果。下載更多章節後即可搜尋。</string>
     <string name="bookshelf_group_search_empty">沒有符合的書籍</string>
     <string name="tts_engine_unresponsive">朗讀引擎沒有回應，請點擊播放重試。</string>
+    <string name="reader_use_app_colors">使用介面預設配色</string>
 </resources>

@@ -5,8 +5,8 @@
     <string name="custom_export_section">Tùy chọn chương xuất ra EPUB</string>
     <string name="epub_read_engine">Trình đọc EPUB</string>
     <string name="epub_read_engine_summary">Mặc định dùng trình đọc EPUB trực tiếp. Chỉ chuyển sang văn bản thuần khi bạn chọn chế độ tương thích; không tự chuyển khi kết xuất trực tiếp gặp lỗi.</string>
-    <string name="epub_read_engine_text">Chuyển thành văn bản thuần</string>
-    <string name="epub_read_engine_core">Trình đọc EPUB trực tiếp</string>
+    <string name="epub_read_engine_text">Văn bản thuần</string>
+    <string name="epub_read_engine_core">Trực tiếp</string>
     <string name="update_no_new_version">Không có bản cập nhật mới</string>
     <string name="ask_ai">Hỏi AI</string>
     <string name="content_select_menu_config">Chỉnh menu nhấn giữ</string>

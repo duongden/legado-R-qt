@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance">外觀</string>
+    <string name="general_settings">一般設定</string>
+    <string name="settings_sources_rules">來源與規則</string>
+    <string name="settings_data_storage">資料與儲存空間</string>
+    <string name="settings_tools_connections">工具與連線</string>
+    <string name="settings_info_help">資訊與說明</string>
+    <string name="settings_app_home">應用程式與首頁</string>
+    <string name="settings_reading_audio">閱讀與朗讀</string>
+    <string name="settings_download_cache">下載與快取</string>
+    <string name="settings_advanced">進階</string>
+    <string name="settings_search">搜尋設定</string>
+    <string name="settings_no_results">找不到相符的設定</string>
+    <string name="settings_source_row_limit_help">限制來源編輯器中各輸入框的顯示行數。</string>
+</resources>

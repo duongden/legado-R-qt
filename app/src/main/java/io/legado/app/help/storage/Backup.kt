@@ -255,7 +255,10 @@ object Backup {
         }
         exportSourceRuntime(aes)
         currentCoroutineContext().ensureActive()
-        val config = appCtx.defaultSharedPreferences.all
+        val snapshot = appCtx.defaultSharedPreferences.all
+        val paletteChoices = listOf(PreferKey.useInkPalette, PreferKey.useInkPaletteNight)
+            .associateWith { snapshot[it] == true }
+        val config = (snapshot + paletteChoices)
             .filterKeys(BackupConfig::keyIsNotIgnore)
             .mapValues { (key, value) ->
                 when (key) {

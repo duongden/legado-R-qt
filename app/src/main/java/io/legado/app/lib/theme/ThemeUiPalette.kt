@@ -231,11 +231,23 @@ fun Context.themeShelfColorOrDefault(): Int {
 fun Context.themeDividerColorOrDefault(): Int {
     if (AppAppearance.isEnabled(this)) return AppAppearance.palette(this).rule
     if (!hasCustomThemeSurfaceColors()) {
-        return ContextCompat.getColor(this, R.color.bg_divider_line)
+        return if (AppConfig.isEInkMode) ContextCompat.getColor(this, R.color.bg_divider_line)
+        else AppAppearance.palette(this).rule
     }
     val surface = themeCardColorOrDefault()
     val edge = if (ColorUtils.isColorLight(surface)) Color.BLACK else Color.WHITE
     return ColorUtils.withAlpha(edge, if (ColorUtils.isColorLight(surface)) 0.10f else 0.16f)
+}
+
+internal fun Context.usesDefaultAppColors(): Boolean {
+    if (AppConfig.isEInkMode || AppAppearance.isEnabled(this)) return false
+    val palette = AppAppearance.palette(this)
+    return primaryColor == palette.canvas && ThemeStore.backgroundColor(this) == palette.canvas &&
+        accentColor == palette.accent && bottomBackground == palette.panel &&
+        primaryTextColor == palette.ink && titleTextColor == palette.ink &&
+        themeCardColorOrDefault() == palette.paper && themeMutedColorOrDefault() == palette.panel &&
+        themeSearchFieldBackgroundColorOrDefault() == palette.field &&
+        themeTabBackgroundColorOrDefault() == palette.panel && themeShelfColorOrDefault() == palette.canvas
 }
 
 fun Context.hasCustomThemeSurfaceColors(): Boolean {
@@ -245,20 +257,15 @@ fun Context.hasCustomThemeSurfaceColors(): Boolean {
 
 @ColorInt
 fun Context.themeColorOrDefault(key: String, @ColorRes defaultColor: Int): Int {
-    return themeColorOrNull(key) ?: ContextCompat.getColor(this, defaultColor)
+    return themeColorOrNull(key)
+        ?: if (AppConfig.isEInkMode) ContextCompat.getColor(this, defaultColor)
+        else AppAppearance.surfaceColor(AppAppearance.palette(this), key) ?: ContextCompat.getColor(this, defaultColor)
 }
 
 @ColorInt
 fun Context.themeColorOrNull(key: String): Int? {
     if (AppAppearance.isEnabled(this)) {
-        val palette = AppAppearance.palette(this)
-        return when (key) {
-            PreferKey.themeCardColor -> palette.paper
-            PreferKey.themeMutedColor, PreferKey.themeTabBackgroundColor -> palette.panel
-            PreferKey.themeSearchFieldBackgroundColor -> palette.field
-            PreferKey.themeShelfColor -> palette.canvas
-            else -> null
-        }
+        return AppAppearance.surfaceColor(AppAppearance.palette(this), key)
     }
     return getPrefString(ThemeRuntimeKeys.activeColorKey(key)).toThemeColorIntOrNull()
 }

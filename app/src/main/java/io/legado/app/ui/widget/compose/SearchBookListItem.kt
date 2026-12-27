@@ -22,9 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
@@ -35,6 +35,9 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.ui.main.bookshelf.compose.BookListCardSurface
 import io.legado.app.ui.main.bookshelf.compose.BookshelfListPalette
 import io.legado.app.ui.main.bookshelf.compose.BookshelfListRenderConfig
+import io.legado.app.ui.book.BookBrowseTitleSize
+import io.legado.app.ui.book.BookBrowseTypography
+import io.legado.app.ui.book.bookBrowseLetterSpacing
 import io.legado.app.ui.widget.image.CoverImageView
 import io.legado.app.utils.BookIntroUtils
 
@@ -52,7 +55,8 @@ fun SearchBookListItem(
     modifier: Modifier = Modifier,
     fragment: Fragment? = null,
     showOriginCount: Boolean = false,
-    showCover: Boolean = true
+    showCover: Boolean = true,
+    discovery: Boolean = false,
 ) {
     val palette = renderConfig.palette
     val coverBounds = remember(book.bookUrl, book.origin, book.coverUrl) {
@@ -62,7 +66,12 @@ fun SearchBookListItem(
         rounded = rounded,
         compact = false,
         renderConfig = renderConfig,
-        modifier = if (rounded || !showCover) modifier else modifier.heightIn(min = NormalSearchBookListItemHeight),
+        modifier = if (discovery || rounded || !showCover) {
+            modifier
+        } else {
+            modifier.heightIn(min = NormalSearchBookListItemHeight)
+        },
+        verticalAlignment = if (discovery && showCover) Alignment.Top else Alignment.CenterVertically,
         showCover = showCover,
         onClick = onClick,
         onLongClick = { onPreview(if (showCover) coverBounds.value else null) }
@@ -81,7 +90,7 @@ fun SearchBookListItem(
                     onBoundsChanged = { coverBounds.value = it }
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(if (discovery && palette.neumorphism) 18.dp else 12.dp))
         }
         SearchBookListText(
             book = book,
@@ -89,6 +98,7 @@ fun SearchBookListItem(
             rounded = rounded,
             palette = palette,
             showOriginCount = showOriginCount,
+            discovery = discovery,
             modifier = Modifier.weight(1f)
         )
     }
@@ -101,17 +111,33 @@ private fun SearchBookListText(
     rounded: Boolean,
     palette: BookshelfListPalette,
     showOriginCount: Boolean,
+    discovery: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val metaSize = when {
+        discovery -> BookBrowseTypography.secondarySizeSp.sp
+        rounded -> 13.sp
+        else -> 12.sp
+    }
+    val metaLineHeight = if (discovery) BookBrowseTypography.metadataLineHeightSp.sp else TextUnit.Unspecified
+    val metadataGap = if (discovery || rounded) 4.dp else 1.dp
+    val titleGap = if (palette.neumorphism) 10.dp else 8.dp
+    val hasAuthor = !discovery || book.author.isNotBlank()
+    val kinds = remember(book.kind) { book.getKindList() }
+    val hasKinds = inBookshelf || kinds.isNotEmpty()
+    val latestChapter = book.latestChapterTitle
+    val intro = remember(book.intro) { BookIntroUtils.listIntro(book.intro) }
+    val letterSpacing = if (discovery) bookBrowseLetterSpacing() else TextUnit.Unspecified
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val titleSize = BookBrowseTitleSize.ShelfList
             Text(
                 text = translatedText(book.name),
                 color = palette.primaryText,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = if (discovery) titleSize.sizeSp.sp else 16.sp,
+                lineHeight = if (discovery) titleSize.lineHeightSp.sp else 21.sp,
+                letterSpacing = letterSpacing,
+                fontWeight = if (discovery) FontWeight.Bold else FontWeight.SemiBold,
                 fontFamily = palette.titleFontFamily,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -136,61 +162,81 @@ private fun SearchBookListText(
                 }
             }
         }
-        Spacer(modifier = Modifier.size(if (rounded) 4.dp else 1.dp))
-        Text(
-            text = translatedUiString(R.string.author_show, translatedText(book.author)),
-            color = palette.secondaryText,
-            fontSize = if (rounded) 13.sp else 12.sp,
-            fontFamily = palette.bodyFontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val kinds = remember(book.kind) { book.getKindList() }
-        if (inBookshelf || kinds.isNotEmpty()) {
-            Spacer(modifier = Modifier.size(if (rounded) 4.dp else 1.dp))
+        if (hasAuthor) {
+            Spacer(modifier = Modifier.size(if (discovery) titleGap else metadataGap))
+            Text(
+                text = translatedUiString(R.string.author_show, translatedText(book.author)),
+                color = palette.secondaryText,
+                fontSize = metaSize,
+                lineHeight = metaLineHeight,
+                letterSpacing = letterSpacing,
+                fontFamily = palette.bodyFontFamily,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (hasKinds) {
+            Spacer(modifier = Modifier.size(if (discovery && !hasAuthor) titleGap else metadataGap))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(if (rounded) 6.dp else 4.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
                 if (inBookshelf) {
                     SearchBookKindChip(
-                        text = "Đã trong tủ sách",
+                        text = translatedUiString(R.string.book_list_in_shelf),
                         rounded = rounded,
-                        palette = palette
+                        palette = palette,
+                        letterSpacing = letterSpacing,
                     )
                 }
                 kinds.forEach { kind ->
                     SearchBookKindChip(
                         text = translatedText(kind),
                         rounded = rounded,
-                        palette = palette
+                        palette = palette,
+                        letterSpacing = letterSpacing,
                     )
                 }
             }
         }
-        val lasted = book.latestChapterTitle
-        if (!lasted.isNullOrBlank()) {
-            Spacer(modifier = Modifier.size(if (rounded) 5.dp else 2.dp))
+        if (!latestChapter.isNullOrBlank()) {
+            val gap = when {
+                discovery && !hasAuthor && !hasKinds -> titleGap
+                discovery || rounded -> 5.dp
+                else -> 2.dp
+            }
+            Spacer(modifier = Modifier.size(gap))
             Text(
-                text = translatedUiString(R.string.lasted_show, translatedText(lasted, io.legado.app.utils.TranslateUtils.Kind.TITLE)),
+                text = translatedUiString(R.string.lasted_show, translatedText(latestChapter, io.legado.app.utils.TranslateUtils.Kind.TITLE)),
                 color = palette.secondaryText,
-                fontSize = if (rounded) 13.sp else 12.sp,
+                fontSize = metaSize,
+                lineHeight = metaLineHeight,
+                letterSpacing = letterSpacing,
                 fontFamily = palette.bodyFontFamily,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        val intro = remember(book.intro) { BookIntroUtils.listIntro(book.intro) }
         if (!intro.isNullOrBlank()) {
-            Spacer(modifier = Modifier.size(if (rounded) 7.dp else 2.dp))
+            val gap = when {
+                discovery -> titleGap
+                rounded -> 7.dp
+                else -> 2.dp
+            }
+            Spacer(modifier = Modifier.size(gap))
             Text(
                 text = translatedText(intro),
                 modifier = Modifier.fillMaxWidth(),
-                color = if (rounded) palette.secondaryText else palette.primaryText,
-                fontSize = if (rounded) 13.sp else 12.sp,
-                lineHeight = if (rounded) 18.sp else 16.sp,
+                color = if (discovery || rounded) palette.secondaryText else palette.primaryText,
+                fontSize = metaSize,
+                lineHeight = when {
+                    discovery -> BookBrowseTypography.descriptionLineHeightSp.sp
+                    rounded -> 18.sp
+                    else -> 16.sp
+                },
                 fontFamily = palette.bodyFontFamily,
                 maxLines = if (rounded) 3 else 2,
+                letterSpacing = letterSpacing,
                 softWrap = true,
                 overflow = TextOverflow.Ellipsis
             )
@@ -203,12 +249,14 @@ private fun SearchBookKindChip(
     text: String,
     rounded: Boolean,
     palette: BookshelfListPalette,
-    modifier: Modifier = Modifier
+    letterSpacing: TextUnit,
+    modifier: Modifier = Modifier,
 ) {
     Text(
         text = text,
         color = palette.accent,
         fontSize = 11.sp,
+        letterSpacing = letterSpacing,
         fontFamily = palette.bodyFontFamily,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

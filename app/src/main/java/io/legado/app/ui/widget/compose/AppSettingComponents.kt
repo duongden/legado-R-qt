@@ -14,6 +14,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.appearance.SoftReliefDrawable
 import splitties.init.appCtx
@@ -82,7 +84,6 @@ import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.titleTextColor
 import io.legado.app.lib.theme.toThemeTextColorOrNull
-import io.legado.app.utils.ColorUtils
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.ui.widget.ModernActionPopup
@@ -133,11 +134,7 @@ fun rememberAppSettingPalette(): AppSettingPalette {
     val useAppPalette = AppAppearance.isEnabled(context)
     val customUiText = if (useAppPalette) null else AppConfig.uiFontColor.toThemeTextColorOrNull()
     val customTitleText = if (useAppPalette) null else AppConfig.titleFontColor.toThemeTextColorOrNull()
-    val secondaryText = if (customUiText != null) {
-        Color(customUiText).copy(alpha = 0.72f)
-    } else {
-        Color(context.secondaryTextColor)
-    }
+    val secondaryText = Color(context.secondaryTextColor)
     val page = Color(context.backgroundColor)
     val row = UiCorner.surfaceColor(rowBaseColor)
     val rowPressed = UiCorner.surfaceColor(rowBaseColor, pressed = true)
@@ -152,7 +149,7 @@ fun rememberAppSettingPalette(): AppSettingPalette {
     val primaryText = Color(customTitleText ?: customUiText ?: context.titleTextColor)
     val accentArgb = context.accentColor
     val accent = Color(accentArgb)
-    val onAccent = if (ColorUtils.isColorLight(accentArgb)) Color.Black else Color.White
+    val onAccent = Color(context.onAppAccentColor(accentArgb))
     val panelRadiusPx = UiCorner.panelRadius(context)
     return remember(
         page,
@@ -306,10 +303,14 @@ fun AppManagementCard(
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .appSettingPanelBackground(
                 normalColor = if (pressed) palette.settings.rowPressed else palette.settings.row,
-                panelImage = panelImage.takeIf { drawPanelImage },
+                panelImage = panelImage,
                 borderColor = palette.settings.border,
                 radiusPx = panelRadiusPx
             )
+            .then(if (enabled && onClick != null) Modifier.controlFeedback(
+                interactionSource, palette.settings.accent,
+                RoundedCornerShape(palette.miuix.panelRadius ?: 0.dp), shadePress = false
+            ) else Modifier)
             .then(clickableModifier)
             .padding(insidePadding),
         content = content
@@ -521,6 +522,8 @@ private fun AppManagementCheckbox(
     onToggleSelection: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(8.dp)
+    val interaction = remember { MutableInteractionSource() }
     val checkedProgress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = tween(durationMillis = 120),
@@ -529,7 +532,7 @@ private fun AppManagementCheckbox(
     Box(
         modifier = modifier
             .size(24.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(palette.settings.accent.copy(alpha = checkedProgress))
             .border(
                 width = 1.2.dp,
@@ -538,12 +541,17 @@ private fun AppManagementCheckbox(
                 } else {
                     palette.settings.secondaryText.copy(alpha = 0.46f)
                 },
-                shape = RoundedCornerShape(8.dp)
+                shape = shape
             )
-            .clickable(
+            .then(if (onToggleSelection != null) Modifier.controlFeedback(
+                interaction, if (selected) palette.settings.onAccent else palette.settings.accent, shape
+            ) else Modifier)
+            .toggleable(
+                value = selected,
                 enabled = onToggleSelection != null,
                 indication = null,
-                interactionSource = remember { MutableInteractionSource() }
+                interactionSource = interaction,
+                role = androidx.compose.ui.semantics.Role.Checkbox
             ) { onToggleSelection?.invoke() },
         contentAlignment = Alignment.Center
     ) {
@@ -607,7 +615,7 @@ fun AppManagementMoreActionButton(
                 )
             }
         },
-        modifier = modifier.size(36.dp)
+        modifier = modifier.size(AppControlDefaults.TouchSize)
     )
 }
 
@@ -621,7 +629,7 @@ fun AppManagementIconAction(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.size(36.dp)
+        modifier = modifier.size(AppControlDefaults.TouchSize)
     ) {
         Icon(
             painter = painterResource(id = iconRes),
@@ -707,15 +715,11 @@ internal fun Modifier.softReliefBackground(
     color: Int,
     radiusPx: Float,
     recessed: Boolean = false,
-    keepRaisedGutter: Boolean = false
+    keepRaisedGutter: Boolean = false,
+    depth: Dp = 6.dp
 ): Modifier = drawWithCache {
-    val relief = SoftReliefDrawable(color, radiusPx, 6.dp.toPx(), recessed)
-    val gutter = if (recessed && keepRaisedGutter) {
-        (6.dp.toPx() * AppAppearance.reliefStyle.gutter)
-            .coerceAtMost(minOf(size.width, size.height) / 4f)
-            .toInt()
-    } else 0
-    relief.setBounds(gutter, gutter, size.width.toInt() - gutter, size.height.toInt() - gutter)
+    val relief = SoftReliefDrawable(color, radiusPx, depth.toPx(), recessed, keepRaisedGutter || !recessed)
+    relief.setBounds(0, 0, size.width.toInt(), size.height.toInt())
     onDrawBehind {
         drawIntoCanvas { relief.draw(it.nativeCanvas) }
     }

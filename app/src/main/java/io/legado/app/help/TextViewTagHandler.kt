@@ -12,8 +12,8 @@ import android.text.style.BackgroundColorSpan
 import android.text.style.ClickableSpan
 import android.text.style.ReplacementSpan
 import android.view.View
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.ThemeStore
-import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.dpToPx
 import org.xml.sax.XMLReader
 import splitties.init.appCtx
@@ -33,11 +33,7 @@ class TextViewTagHandler(private val onButtonClickListener: OnButtonClickListene
 
     private val accentColor by lazy { ThemeStore.accentColor(appCtx) }
     private val textColor by lazy {
-        if (ColorUtils.isColorLight(accentColor)) {
-            Color.BLACK
-        } else {
-            Color.WHITE
-        }
+        appCtx.onAppAccentColor(accentColor)
     }
     private val buttonTagStack = mutableListOf<Int>()
     private val epubBgTagStack = mutableMapOf<String, MutableList<Int>>()

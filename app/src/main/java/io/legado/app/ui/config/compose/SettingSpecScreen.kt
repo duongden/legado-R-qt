@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,12 +42,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import io.legado.app.R
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.compose.AppSettingPalette
@@ -67,6 +73,7 @@ fun SettingSpecScreen(
     page: SettingPageSpec,
     scrollTargetKey: String?,
     drawPanelImage: Boolean = true,
+    flatList: Boolean = false,
     onTargetReady: (String) -> Unit,
     onTargetMissing: () -> Unit,
     onItemClick: (SettingItemSpec) -> Unit
@@ -82,6 +89,7 @@ fun SettingSpecScreen(
         }
     }
     val listState = rememberLazyListState()
+    var highlightedKey by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val targetTitleOffsetPx = with(density) { 38.dp.roundToPx() }
     val targetRowOffsetPx = with(density) { 72.dp.roundToPx() }
@@ -101,9 +109,15 @@ fun SettingSpecScreen(
         }
         if (targetSectionIndex >= 0) {
             val section = sections[targetSectionIndex]
-            val scrollOffset = targetRowIndex * targetRowOffsetPx +
-                if (section.title.isNullOrBlank()) 0 else targetTitleOffsetPx
-            listState.animateScrollToItem(targetSectionIndex, scrollOffset)
+            if (flatList) {
+                val precedingItems = sections.take(targetSectionIndex).sumOf { it.items.size + 1 }
+                listState.scrollToItem(precedingItems + 1 + targetRowIndex)
+                highlightedKey = section.items[targetRowIndex].key
+            } else {
+                val scrollOffset = targetRowIndex * targetRowOffsetPx +
+                    if (section.title.isNullOrBlank()) 0 else targetTitleOffsetPx
+                listState.animateScrollToItem(targetSectionIndex, scrollOffset)
+            }
             onTargetReady(targetKey)
         } else {
             onTargetMissing()
@@ -120,19 +134,46 @@ fun SettingSpecScreen(
                 .background(colors.page)
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (flatList) 0.dp else 10.dp)
         ) {
-            itemsIndexed(
-                sections,
-                key = { index, section -> "${index}:${section.title}:${section.items.firstOrNull()?.key}" }
-            ) { _, section ->
-                SettingSectionPanel(
-                    section = section,
-                    colors = colors,
-                    panelRadiusPx = panelRadiusPx,
-                    drawPanelImage = drawPanelImage,
-                    onItemClick = onItemClick
-                )
+            if (flatList) {
+                sections.forEachIndexed { sectionIndex, section ->
+                    item(key = "section:$sectionIndex") {
+                        AppSettingSectionTitle(
+                            title = section.title,
+                            palette = colors,
+                            modifier = Modifier.padding(horizontal = PanelHorizontalPadding)
+                        )
+                    }
+                    itemsIndexed(section.items, key = { _, item -> item.key }) { index, item ->
+                        SettingRow(
+                            item = item,
+                            colors = colors,
+                            panelRadiusPx = panelRadiusPx,
+                            showDivider = index != section.items.lastIndex,
+                            isLast = index == section.items.lastIndex,
+                            flatList = true,
+                            highlighted = item.key == highlightedKey,
+                            onItemClick = {
+                                highlightedKey = null
+                                onItemClick(it)
+                            }
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    sections,
+                    key = { index, section -> "${index}:${section.title}:${section.items.firstOrNull()?.key}" }
+                ) { _, section ->
+                    SettingSectionPanel(
+                        section = section,
+                        colors = colors,
+                        panelRadiusPx = panelRadiusPx,
+                        drawPanelImage = drawPanelImage,
+                        onItemClick = onItemClick
+                    )
+                }
             }
         }
     }
@@ -181,6 +222,8 @@ private fun SettingRow(
     panelRadiusPx: Float,
     showDivider: Boolean,
     isLast: Boolean,
+    flatList: Boolean = false,
+    highlighted: Boolean = false,
     onItemClick: (SettingItemSpec) -> Unit
 ) {
     if (item is SettingSliderSpec) {
@@ -217,7 +260,7 @@ private fun SettingRow(
     }
     fun openChoicePopup(choice: SettingChoiceSpec) {
         val anchor = choiceAnchor
-        if (anchor == null) {
+        if (flatList || anchor == null) {
             onItemClick(choice)
             return
         }
@@ -231,14 +274,17 @@ private fun SettingRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
+            .padding(horizontal = if (flatList) PanelHorizontalPadding else 0.dp)
+            .defaultMinSize(minHeight = if (flatList) 52.dp else 60.dp)
+            .semantics { if (highlighted) selected = true }
             .appSettingRowDecoration(
-                pressed = pressed,
+                pressed = pressed || highlighted,
                 pressedColor = colors.rowPressed,
                 dividerColor = colors.divider,
                 showDivider = showDivider,
                 radiusPx = panelRadiusPx,
-                isLast = isLast
+                isFirst = flatList,
+                isLast = flatList || isLast
             )
             .settingRowClick(
                 item = item,
@@ -256,7 +302,8 @@ private fun SettingRow(
         SettingText(
             item = item,
             colors = colors,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            compact = flatList
         )
         when (item) {
             is SettingSwitchSpec -> {
@@ -271,47 +318,83 @@ private fun SettingRow(
             }
 
             is SettingChoiceSpec -> {
-                Spacer(modifier = Modifier.width(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(dialogStyle.actionRadius))
-                        .background(colors.accent.copy(alpha = if (item.enabled) 0.10f else 0.05f))
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    item.selectedOption?.iconName?.let { iconName ->
-                        LegadoResourceIcon(
-                            iconName = iconName,
-                            modifier = Modifier.size(24.dp)
+                if (flatList) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    SettingTrailingValue(item.selectedLabel, colors, Modifier.weight(0.78f))
+                    SettingRowArrow(colors)
+                } else {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(dialogStyle.actionRadius))
+                            .background(colors.accent.copy(alpha = if (item.enabled) 0.10f else 0.05f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        item.selectedOption?.iconName?.let { iconName ->
+                            LegadoResourceIcon(
+                                iconName = iconName,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = translatedUiText(item.selectedLabel.toString()),
+                            color = if (item.enabled) colors.accent else colors.disabledText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        AndroidView(
+                            factory = { context ->
+                                View(context).apply {
+                                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                    isClickable = false
+                                    isFocusable = false
+                                }
+                            },
+                            update = { view -> choiceAnchor = view },
+                            modifier = Modifier.size(1.dp)
+                        )
                     }
-                    Text(
-                        text = translatedUiText(item.selectedLabel.toString()),
-                        color = if (item.enabled) colors.accent else colors.disabledText,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    AndroidView(
-                        factory = { context ->
-                            View(context).apply {
-                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                                isClickable = false
-                                isFocusable = false
-                            }
-                        },
-                        update = { view -> choiceAnchor = view },
-                        modifier = Modifier.size(1.dp)
-                    )
                 }
             }
 
             is SettingSliderSpec -> Unit
-            is SettingActionSpec -> Unit
+            is SettingActionSpec -> if (flatList) {
+                item.valueLabel?.let { value ->
+                    Spacer(modifier = Modifier.width(12.dp))
+                    SettingTrailingValue(value, colors, Modifier.weight(0.78f))
+                }
+                SettingRowArrow(colors)
+            }
         }
     }
+}
+
+@Composable
+private fun SettingTrailingValue(value: CharSequence, colors: AppSettingPalette, modifier: Modifier) {
+    Text(
+        text = translatedUiText(value.toString()),
+        modifier = modifier,
+        color = colors.secondaryText,
+        fontSize = 13.sp,
+        textAlign = TextAlign.End,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun SettingRowArrow(colors: AppSettingPalette) {
+    Spacer(modifier = Modifier.width(8.dp))
+    Icon(
+        painter = painterResource(R.drawable.ic_arrow_right),
+        contentDescription = null,
+        tint = colors.secondaryText,
+        modifier = Modifier.size(16.dp)
+    )
 }
 
 private fun Modifier.settingRowClick(
@@ -374,25 +457,11 @@ private fun SettingSliderRow(
             )
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SettingText(
-                item = item,
-                colors = colors,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = translatedUiText(item.valueFormatter(sliderValue)),
-                color = if (item.enabled) colors.accent else colors.disabledText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        SettingText(item = item, colors = colors, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(6.dp))
         AppThemedStepperSlider(
             value = sliderValue,
+            valueText = translatedUiText(item.valueFormatter(sliderValue)),
             range = item.valueRange,
             onValueChange = { item.onValueChange(it.coerceIn(item.valueRange)) },
             palette = palette,
@@ -408,7 +477,8 @@ private fun SettingSliderRow(
 private fun SettingText(
     item: SettingItemSpec,
     colors: AppSettingPalette,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val titleColor = if (item.enabled) colors.primaryText else colors.disabledText
     val summaryColor = if (item.enabled) colors.secondaryText else colors.disabledText
@@ -417,11 +487,11 @@ private fun SettingText(
             text = translatedUiText(item.title.toString()),
             color = titleColor,
             fontSize = 16.sp,
-            maxLines = 1,
+            maxLines = if (compact) 3 else 1,
             overflow = TextOverflow.Ellipsis
         )
-        item.summary?.takeIf { it.isNotBlank() }?.let {
-            Spacer(modifier = Modifier.height(8.dp))
+        item.summary?.takeIf { it.isNotBlank() && (!compact || item !is SettingChoiceSpec) }?.let {
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
             Text(
                 text = translatedUiText(it.toString()),
                 color = summaryColor,

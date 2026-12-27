@@ -217,7 +217,7 @@ private fun SearchBookPreviewContent(
             Box(
                 modifier = Modifier
                     .width(98.dp)
-                    .aspectRatio(0.75f)
+                    .aspectRatio(BOOK_COVER_ASPECT_RATIO)
             ) {
                 BookCoverImage(
                     book = book,

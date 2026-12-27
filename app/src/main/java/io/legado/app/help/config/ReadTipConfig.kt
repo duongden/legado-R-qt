@@ -34,42 +34,45 @@ object ReadTipConfig {
     )
     val tipNames get() = appCtx.resources.getStringArray(R.array.read_tip).toList()
 
+    internal fun effectiveClassicTip(value: Int): Int =
+        if (!AppConfig.isEInkMode && !ReadBookConfig.isComic && (value == bookName || value == chapterTitle)) none else value
+
     val tipColorNames get() = appCtx.resources.getStringArray(R.array.tip_color).toList()
     val tipDividerColorNames
         get() = appCtx.resources.getStringArray(R.array.tip_divider_color).toList()
 
     var tipHeaderLeft: Int
-        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderLeft
+        get() = if (ReadBookConfig.usesAppAppearance) none else effectiveClassicTip(ReadBookConfig.config.tipHeaderLeft)
         set(value) {
             ReadBookConfig.config.tipHeaderLeft = value
         }
 
     var tipHeaderMiddle: Int
-        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderMiddle
+        get() = if (ReadBookConfig.usesAppAppearance) none else effectiveClassicTip(ReadBookConfig.config.tipHeaderMiddle)
         set(value) {
             ReadBookConfig.config.tipHeaderMiddle = value
         }
 
     var tipHeaderRight: Int
-        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipHeaderRight
+        get() = if (ReadBookConfig.usesAppAppearance) none else effectiveClassicTip(ReadBookConfig.config.tipHeaderRight)
         set(value) {
             ReadBookConfig.config.tipHeaderRight = value
         }
 
     var tipFooterLeft: Int
-        get() = if (ReadBookConfig.usesAppAppearance) none else ReadBookConfig.config.tipFooterLeft
+        get() = if (ReadBookConfig.usesAppAppearance) none else effectiveClassicTip(ReadBookConfig.config.tipFooterLeft)
         set(value) {
             ReadBookConfig.config.tipFooterLeft = value
         }
 
     var tipFooterMiddle: Int
-        get() = if (ReadBookConfig.usesAppAppearance) page else ReadBookConfig.config.tipFooterMiddle
+        get() = if (ReadBookConfig.usesAppAppearance) page else effectiveClassicTip(ReadBookConfig.config.tipFooterMiddle)
         set(value) {
             ReadBookConfig.config.tipFooterMiddle = value
         }
 
     var tipFooterRight: Int
-        get() = if (ReadBookConfig.usesAppAppearance) totalProgress else ReadBookConfig.config.tipFooterRight
+        get() = if (ReadBookConfig.usesAppAppearance) totalProgress else effectiveClassicTip(ReadBookConfig.config.tipFooterRight)
         set(value) {
             ReadBookConfig.config.tipFooterRight = value
         }

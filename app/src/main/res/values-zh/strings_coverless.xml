@@ -2,4 +2,5 @@
 <resources>
     <string name="book_list_no_cover">无封面列表</string>
     <string name="book_list_hide_covers">隐藏封面</string>
+    <string name="book_list_in_shelf">已在书架</string>
 </resources>

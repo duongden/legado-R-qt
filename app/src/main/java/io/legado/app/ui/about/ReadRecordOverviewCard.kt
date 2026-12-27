@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,8 +45,8 @@ import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.secondaryTextColor
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.titleFontFamily
+import io.legado.app.lib.theme.uiFontFamily
 import io.legado.app.ui.widget.compose.appSettingPanelBackground
 import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.releaseComposeImage
@@ -348,8 +347,8 @@ fun ReadRecordGoalCardContent(
 ) {
     val context = LocalContext.current
     val themeUiPalette = rememberThemeUiPalette()
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     val primaryText = Color(context.primaryTextColor)
     val secondaryText = Color(context.secondaryTextColor)
     val accent = Color(context.accentColor)
@@ -451,8 +450,8 @@ private fun ReadRecordRecentBookRow(
     onLongClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -510,8 +509,8 @@ private fun ReadRecordDayRow(
     onLongClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -559,8 +558,8 @@ private fun ReadRecordRankRow(
     onLongClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     val alpha = if (item.dimmed) 0.72f else 1f
     Row(
         modifier = Modifier
@@ -705,8 +704,8 @@ private fun ReadRecordOverviewMetric(
     val panelImage = androidx.compose.runtime.remember(context, radiusPx, colors.signature) {
         UiCorner.panelImageDrawable(context, radiusPx)
     }
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     Column(
         modifier = modifier
             .heightIn(min = 88.dp)
