@@ -1143,7 +1143,6 @@ private fun BookshelfSliderRow(
                     onValueChange(it.roundToInt().coerceIn(range.first, range.last))
                 },
                 palette = palette,
-                modifier = Modifier.height(28.dp),
                 valueRange = range.first.toFloat()..range.last.toFloat(),
                 steps = (range.last - range.first - 1).coerceAtLeast(0)
             )

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_list_no_matches">Nenhuma correspondência</string>
+    <string name="reader_no_bookmarks">Nenhum marcador</string>
+    <string name="reader_search_failed">Não foi possível buscar neste livro</string>
+    <string name="reader_search_invalid_regex">Expressão regular inválida</string>
+    <string name="reader_previous_result">Resultado anterior</string>
+    <string name="reader_next_result">Próximo resultado</string>
+    <string name="reader_search_results">Resultados</string>
+    <plurals name="reader_search_matches">
+        <item quantity="one">%d ocorrência</item>
+        <item quantity="other">%d ocorrências</item>
+    </plurals>
+</resources>

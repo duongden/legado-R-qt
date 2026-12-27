@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_list_no_matches">一致する項目がありません</string>
+    <string name="reader_no_bookmarks">しおりはありません</string>
+    <string name="reader_search_failed">この本を検索できません</string>
+    <string name="reader_search_invalid_regex">正規表現が無効です</string>
+    <string name="reader_previous_result">前の結果</string>
+    <string name="reader_next_result">次の結果</string>
+    <string name="reader_search_results">検索結果</string>
+    <plurals name="reader_search_matches">
+        <item quantity="other">%d 件</item>
+    </plurals>
+</resources>

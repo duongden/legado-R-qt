@@ -59,6 +59,30 @@ internal object AppAppearance {
         Style.NEUMORPHISM -> 1.4f
     }
 
+    private val defaultDay = Palette(
+        canvas = 0xFFF6F8F7.toInt(),
+        paper = 0xFFF6F8F7.toInt(),
+        panel = 0xFFE3ECEB.toInt(),
+        field = 0xFFE3ECEB.toInt(),
+        ink = 0xFF142F38.toInt(),
+        mutedInk = 0xFF4E636B.toInt(),
+        accent = 0xFF16686D.toInt(),
+        onAccent = 0xFFFFFFFF.toInt(),
+        rule = 0xFFCCD8D8.toInt()
+    )
+
+    private val defaultNight = Palette(
+        canvas = 0xFF151D21.toInt(),
+        paper = 0xFF151D21.toInt(),
+        panel = 0xFF243437.toInt(),
+        field = 0xFF243437.toInt(),
+        ink = 0xFFE2EBEA.toInt(),
+        mutedInk = 0xFFA6B9BA.toInt(),
+        accent = 0xFF92C8C6.toInt(),
+        onAccent = 0xFF102A2D.toInt(),
+        rule = 0xFF36484B.toInt()
+    )
+
     private val editorialDay = Palette(
         canvas = 0xFFF7F4ED.toInt(),
         paper = 0xFFFFFBF3.toInt(),
@@ -109,7 +133,16 @@ internal object AppAppearance {
 
     fun palette(style: Style, nightMode: Boolean): Palette = when (style) {
         Style.NEUMORPHISM -> if (nightMode) softNight else softDay
-        Style.DEFAULT, Style.EDITORIAL -> if (nightMode) editorialNight else editorialDay
+        Style.DEFAULT -> if (nightMode) defaultNight else defaultDay
+        Style.EDITORIAL -> if (nightMode) editorialNight else editorialDay
+    }
+
+    fun surfaceColor(palette: Palette, key: String): Int? = when (key) {
+        PreferKey.themeCardColor -> palette.paper
+        PreferKey.themeMutedColor, PreferKey.themeTabBackgroundColor -> palette.panel
+        PreferKey.themeSearchFieldBackgroundColor -> palette.field
+        PreferKey.themeShelfColor -> palette.canvas
+        else -> null
     }
 
     fun palette(context: Context, nightMode: Boolean = AppConfig.isNightTheme): Palette =

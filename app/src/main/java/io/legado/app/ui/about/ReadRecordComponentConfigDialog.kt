@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,8 +41,8 @@ import io.legado.app.ui.widget.compose.LegadoMiuixCard
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.toMiuixPalette
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.titleFontFamily
+import io.legado.app.lib.theme.uiFontFamily
 import io.legado.app.utils.applyModernWindowStyle
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.setLayout
@@ -188,8 +187,8 @@ private fun ReadRecordComponentConfigRow(
     val context = LocalContext.current
     val style = rememberAppDialogStyle()
     val palette = style.toMiuixPalette()
-    val titleFont = FontFamily(context.titleTypeface())
-    val bodyFont = FontFamily(context.uiTypeface())
+    val titleFont = context.titleFontFamily()
+    val bodyFont = context.uiFontFamily()
     LegadoMiuixCard(
         modifier = Modifier
             .fillMaxWidth()

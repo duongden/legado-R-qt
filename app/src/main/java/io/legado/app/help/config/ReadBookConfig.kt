@@ -1,5 +1,6 @@
 package io.legado.app.help.config
 
+import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -14,11 +15,16 @@ import io.legado.app.constant.PageAnimationSpeed
 import io.legado.app.constant.PreferKey
 import io.legado.app.help.DefaultData
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import io.legado.app.utils.BitmapUtils
+import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
+import io.legado.app.utils.MD5Utils
+import io.legado.app.utils.UiLanguagePolicy
+import io.legado.app.utils.UiTranslation
 import io.legado.app.utils.compress.ZipUtils
 import io.legado.app.utils.createFolderReplace
 import io.legado.app.utils.externalCache
@@ -46,6 +52,7 @@ import java.util.UUID
 @Keep
 object ReadBookConfig {
     private const val TAG = "ReadBookConfig"
+    private const val legacyDefaultLetterSpacing = 0.1f
     const val configFileName = "readConfig.json"
     const val shareConfigFileName = "shareReadConfig.json"
     const val epubConfigFileName = "epubReadConfig.json"
@@ -109,44 +116,138 @@ object ReadBookConfig {
     val editorialAppearance: Boolean
         get() = readerAppearance == AppAppearance.Style.EDITORIAL
 
-    private val readerPalette: AppAppearance.Palette?
-        get() = readerAppearance.takeUnless { it == AppAppearance.Style.DEFAULT }?.let {
-            AppAppearance.palette(it, AppConfig.isNightTheme)
+    private fun inheritedPalette(style: Config, index: Int, roles: Int): AppAppearance.Palette? {
+        if (resolvedPaletteOverrides(style, index) and roles != 0) return null
+        return AppAppearance.palette(readerAppearance, AppConfig.isNightTheme)
+    }
+
+    private fun resolvedPaletteOverrides(style: Config, index: Int): Int {
+        if (!canFollowAppPalette) return ReaderPaletteOverrides.ALL
+        return storedPaletteOverrides(style, index, AppConfig.isNightTheme)
+    }
+
+    private fun storedPaletteOverrides(style: Config, index: Int, night: Boolean): Int {
+        val saved = style.paletteOverrides(night)
+        if (saved in 0..ReaderPaletteOverrides.ALL) return saved
+        val presets = DefaultData.readConfigs
+        val matches = if (usesAppAppearance) {
+            presets.any { style.matchesPalette(it, night) }
+        } else {
+            index <= 0 && presets.firstOrNull()?.let { style.matchesPalette(it, night) } == true
         }
+        return ReaderPaletteOverrides.resolve(saved, matches)
+    }
+
+    internal val canFollowAppPalette: Boolean
+        get() = !AppConfig.isEInkMode && !isComic
+
+    internal val inheritedPagePalette: AppAppearance.Palette?
+        get() = inheritedPalette(durConfig, styleSelect, ReaderPaletteOverrides.TEXT or ReaderPaletteOverrides.BACKGROUND)
+
+    internal val hasPagePaletteOverrides: Boolean
+        get() = resolvedPaletteOverrides(durConfig, styleSelect) != 0
+
+    private fun overridePageColor(role: Int, update: Config.() -> Unit) {
+        val style = durConfig
+        if (canFollowAppPalette) {
+            val overrides = resolvedPaletteOverrides(style, styleSelect)
+            style.setPaletteOverrides(AppConfig.isNightTheme, overrides or role)
+        }
+        style.update()
+    }
+
+    internal fun setPageTextColor(color: Int) = overridePageColor(ReaderPaletteOverrides.TEXT) {
+        setCurTextColor(color)
+    }
+
+    internal fun setPageAccentColor(color: Int) = overridePageColor(ReaderPaletteOverrides.ACCENT) {
+        setCurTextAccentColor(color)
+    }
+
+    internal fun setPageBackground(type: Int, value: String) = overridePageColor(ReaderPaletteOverrides.BACKGROUND) {
+        setCurBg(type, value)
+    }
+
+    internal fun setPageStatusIconDark(isDark: Boolean) = overridePageColor(ReaderPaletteOverrides.STATUS_ICON) {
+        setCurStatusIconDark(isDark)
+    }
+
+    internal fun useAppPagePalette() {
+        if (canFollowAppPalette) durConfig.setPaletteOverrides(AppConfig.isNightTheme, 0)
+    }
 
     val usesAppAppearance: Boolean
         get() = readerAppearance != AppAppearance.Style.DEFAULT
 
+    internal val usesBundledReadingSans: Boolean
+        get() = ReadingSans.available && !AppConfig.isEInkMode && !isComic && !editorialAppearance &&
+            textFont.isBlank() && (usesAppAppearance || AppConfig.systemTypefaces !in 1..2)
+
+    internal val usesCompactChapterTitle: Boolean
+        get() = !AppConfig.isEInkMode && !isComic && titleMode in 0..1
+
     val textColor: Int
-        get() = readerPalette?.ink ?: durConfig.curTextColor()
+        get() = profileTextColor(durConfig, styleSelect)
+
+    internal fun profileTextColor(style: Config, index: Int): Int =
+        inheritedPalette(style, index, ReaderPaletteOverrides.TEXT)?.ink ?: style.curTextColor()
 
     val textAccentColor: Int
-        get() = readerPalette?.accent ?: durConfig.curTextAccentColor()
+        get() = inheritedPalette(durConfig, styleSelect, ReaderPaletteOverrides.ACCENT)?.accent
+            ?: durConfig.curTextAccentColor()
+
+    // Selection is painted over glyphs by the native reader and behind them by WebView.
+    internal fun pageSelectionColor(context: Context): Int =
+        if (readerAppearance == AppAppearance.Style.DEFAULT && inheritedPagePalette != null) {
+            ColorUtils.withAlpha(textAccentColor, .30f)
+        } else context.getCompatColor(R.color.btn_bg_press_2)
 
     fun solidPageBackgroundColor(): Int? {
-        readerPalette?.let { return it.paper }
         val style = durConfig
+        inheritedPalette(style, styleSelect, ReaderPaletteOverrides.BACKGROUND)?.let { return it.paper }
         if (style.curBgType() != 0) return null
         return runCatching { style.curBgStr().toColorInt() }.getOrNull()
     }
 
     val pageHasImageBackground: Boolean
-        get() = !usesAppAppearance && durConfig.curBgType() != 0
+        get() = inheritedPalette(durConfig, styleSelect, ReaderPaletteOverrides.BACKGROUND) == null
+            && durConfig.curBgType() != 0
+
+    internal fun profileBackground(style: Config, index: Int, width: Int, height: Int): Drawable =
+        inheritedPalette(style, index, ReaderPaletteOverrides.BACKGROUND)?.paper?.toDrawable()
+            ?: style.curBgDrawable(width, height)
+
+    internal fun pageBackgroundImageRevision(): String {
+        val style = durConfig
+        val type = style.curBgType()
+        val path = style.curBgStr()
+        if (type == 1) return "asset:$path"
+        val file = if (path.contains(File.separator)) File(path)
+            else File(FileUtils.getPath(appCtx.externalFiles, "bg", path))
+        return "file:${MD5Utils.md5Encode(file.path)}:${file.length()}:${file.lastModified()}"
+    }
 
     val pageStatusIconDark: Boolean
-        get() = if (usesAppAppearance) !AppConfig.isNightTheme else durConfig.curStatusIconDark()
+        get() = if (inheritedPalette(durConfig, styleSelect, ReaderPaletteOverrides.STATUS_ICON) != null) {
+            !AppConfig.isNightTheme
+        } else durConfig.curStatusIconDark()
 
     val pageParagraphSpacing: Int
         get() = if (editorialAppearance) paragraphSpacing + 2 else paragraphSpacing
 
     val pageTitleTextSize: Int
-        get() = if (usesAppAppearance) (textSize * 0.8f).toInt().coerceIn(1, ReaderChapterHeader.titleMaxSp) else textSize + titleSize
+        get() = if (usesCompactChapterTitle) {
+            val compactSize = (textSize * ReaderChapterHeader.titleSizeRatio).toInt()
+            compactSize.coerceIn(1, ReaderChapterHeader.titleMaxSp) + titleSize
+        } else {
+            textSize + titleSize
+        }
 
     val pageTitleTopSpacing: Int
-        get() = if (usesAppAppearance) 3 else titleTopSpacing
+        get() = titleTopSpacing + if (usesCompactChapterTitle) 2 else 0
 
     val pageTitleBottomSpacing: Int
-        get() = if (usesAppAppearance) 6 else titleBottomSpacing
+        get() = titleBottomSpacing + if (usesCompactChapterTitle) 3 else 0
     var isNineBgImg = false
 
     init {
@@ -239,18 +340,18 @@ object ReadBookConfig {
     }
 
     fun upBg(width: Int, height: Int) {
-        val appearanceColor = readerPalette?.paper
+        val appearanceColor = inheritedPalette(durConfig, styleSelect, ReaderPaletteOverrides.BACKGROUND)?.paper
         val drawable = if (appearanceColor != null) {
             isNineBgImg = false
             appearanceColor.toDrawable()
         } else {
             durConfig.curBgDrawable(width, height)
         }
-        if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            bgMeanColor = drawable.bitmap.getMeanColor()
-        } else if (drawable is ColorDrawable) {
-            bgMeanColor = drawable.color
-        }
+        bgMeanColor = when (drawable) {
+            is BitmapDrawable -> drawable.bitmap?.getMeanColor()
+            is ColorDrawable -> drawable.color
+            else -> null
+        } ?: appCtx.getCompatColor(R.color.background)
         bg = drawable
     }
 
@@ -459,7 +560,10 @@ object ReadBookConfig {
         repairPrivatePageAnim()
         textBold = ReaderFontWeight.normalize(textBold)
         textSize = textSize.coerceIn(5, 80)
-        if (!letterSpacing.isFinite()) letterSpacing = default.letterSpacing.takeIf { it.isFinite() } ?: 0.1f
+        if (!letterSpacing.isFinite()) {
+            letterSpacing = default.letterSpacing.takeIf { it.isFinite() } ?: legacyDefaultLetterSpacing
+            letterSpacingCustomized = default.letterSpacingCustomized
+        }
         letterSpacing = letterSpacing.coerceIn(-1f, 2f)
         lineSpacingExtra = lineSpacingExtra.coerceIn(0, 120)
         paragraphSpacing = paragraphSpacing.coerceIn(0, 120)
@@ -654,10 +758,18 @@ object ReadBookConfig {
         }
 
     var letterSpacing: Float
-        get() = config.letterSpacing
+        get() = config.letterSpacingForLanguage(UiTranslation.languageKey())
         set(value) {
-            config.letterSpacing = value
+            config.apply {
+                letterSpacing = value
+                letterSpacingCustomized = true
+            }
         }
+
+    internal fun scriptConfig(): Config = durConfig.copy(
+        letterSpacing = letterSpacing,
+        letterSpacingCustomized = config.letterSpacingCustomized,
+    )
 
     var lineSpacingExtra: Int
         get() = config.lineSpacingExtra
@@ -819,11 +931,16 @@ object ReadBookConfig {
 
     fun getExportConfig(): Config {
         val exportConfig = durConfig.copy()
+        for (night in listOf(false, true)) {
+            val overrides = storedPaletteOverrides(exportConfig, styleSelect, night)
+            exportConfig.setPaletteOverrides(night, overrides)
+        }
         if (shareLayout) {
             exportConfig.textFont = shareConfig.textFont
             exportConfig.textBold = shareConfig.textBold
             exportConfig.textSize = shareConfig.textSize
             exportConfig.letterSpacing = shareConfig.letterSpacing
+            exportConfig.letterSpacingCustomized = shareConfig.letterSpacingCustomized
             exportConfig.lineSpacingExtra = shareConfig.lineSpacingExtra
             exportConfig.paragraphSpacing = shareConfig.paragraphSpacing
             exportConfig.paperEffect = shareConfig.paperEffect
@@ -877,6 +994,11 @@ object ReadBookConfig {
         ZipUtils.unZipToPath(zipFile, configDir)
         val configFile = configDir.getFile(configFileName)
         val config: Config = ReadStyleConfigParser.decode(configFile.readText()).repair(Config())
+        for (night in listOf(false, true)) {
+            if (config.paletteOverrides(night) == ReaderPaletteOverrides.LEGACY) {
+                config.setPaletteOverrides(night, ReaderPaletteOverrides.ALL)
+            }
+        }
         if (config.textFont.isNotEmpty()) {
             val fontName = config.textFont
             val fontPath =
@@ -994,7 +1116,8 @@ object ReadBookConfig {
         var textFont: String = "",//字体
         var textBold: Int = 0,//字体字重 100-900; 兼容旧值 0:正常, 1:粗体, 2:细体
         var textSize: Int = 20,//文字大小
-        var letterSpacing: Float = 0.1f,//字间距
+        var letterSpacing: Float = legacyDefaultLetterSpacing,//字间距
+        var letterSpacingCustomized: Boolean = false,
         var lineSpacingExtra: Int = 12,//行间距
         var paragraphSpacing: Int = 2,//段距
         var paperEffect: Boolean = false,//纸质化
@@ -1004,7 +1127,7 @@ object ReadBookConfig {
         var titleTopSpacing: Int = 0,
         var titleBottomSpacing: Int = 0,
         var paragraphIndent: String = "　　",//段落缩进
-        var readerTemplateId: String = "",//普通正文 EPUB 页面模板；空值在进入阅读时选择默认模板
+        var readerTemplateId: String = "", // Empty follows the reader palette for ordinary text in the EPUB engine.
         var underlineMode: Int = 0, //下划线
         var underlineStrokeWidth: Float = defaultUnderlineStrokeWidth,
         var underlineDashLength: Float = defaultUnderlineDashLength,
@@ -1031,8 +1154,37 @@ object ReadBookConfig {
         var tipColor: Int = 0,
         var tipDividerColor: Int = -1,
         var headerMode: Int = 0,
-        var footerMode: Int = 0
+        var footerMode: Int = 0,
+        private var paletteOverrides: Int = ReaderPaletteOverrides.LEGACY,
+        private var paletteOverridesNight: Int = ReaderPaletteOverrides.LEGACY
     ) {
+
+        internal fun paletteOverrides(night: Boolean): Int =
+            if (night) paletteOverridesNight else paletteOverrides
+
+        internal fun setPaletteOverrides(night: Boolean, overrides: Int) {
+            if (night) paletteOverridesNight = overrides else paletteOverrides = overrides
+        }
+
+        internal fun matchesPalette(reference: Config, night: Boolean): Boolean {
+            if (night) {
+                return bgTypeNight == 0 && reference.bgTypeNight == 0 &&
+                    sameColor(bgStrNight, reference.bgStrNight) &&
+                    sameColor(textColorNight, reference.textColorNight) &&
+                    sameColor(textAccentColorNight, reference.textAccentColorNight) &&
+                    darkStatusIconNight == reference.darkStatusIconNight
+            }
+            return bgType == 0 && reference.bgType == 0 &&
+                sameColor(bgStr, reference.bgStr) &&
+                sameColor(textColor, reference.textColor) &&
+                sameColor(textAccentColor, reference.textAccentColor) &&
+                darkStatusIcon == reference.darkStatusIcon
+        }
+
+        private fun sameColor(first: String, second: String): Boolean {
+            if (first.equals(second, ignoreCase = true)) return true
+            return runCatching { first.toColorInt() == second.toColorInt() }.getOrDefault(false)
+        }
 
         fun repairPrivateColors(default: Config) {
             fun isValidColor(value: String): Boolean {
@@ -1315,6 +1467,17 @@ object ReadBookConfig {
                 FileUtils.getPath(appCtx.externalFiles, "bg", bgStr)
             }
             return path
+        }
+
+        internal fun letterSpacingForLanguage(language: String): Float {
+            // Unmarked styles saved before this setting was tracked used 0.1 as a preset.
+            return if (!letterSpacingCustomized && letterSpacing == legacyDefaultLetterSpacing &&
+                UiLanguagePolicy.usesZeroLetterSpacing(language)
+            ) {
+                0f
+            } else {
+                letterSpacing
+            }
         }
 
         fun toMap() = mapOf(

@@ -56,7 +56,7 @@
 
     <item
         android:id="@+id/menu_page_anim"
-        android:title="@string/book_page_anim"
+        android:title="@string/reader_page_mode_book"
         app:showAsAction="never" />
 
     <item

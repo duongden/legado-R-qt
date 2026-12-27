@@ -72,6 +72,7 @@ fun BookListCardSurface(
     onClick: () -> Unit,
     showCover: Boolean = true,
     onLongClick: (() -> Unit)? = null,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable RowScope.(BookListCardMetrics) -> Unit
 ) {
     val palette = renderConfig.palette
@@ -107,7 +108,7 @@ fun BookListCardSurface(
                 horizontal = metrics.horizontalPadding,
                 vertical = metrics.verticalPadding
             ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = verticalAlignment
     ) {
         content(metrics)
     }

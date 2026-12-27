@@ -100,8 +100,8 @@
     <string name="web_edit_source">Edit book sources on the web</string>
     <string name="epub_read_engine">EPUB read engine</string>
     <string name="epub_read_engine_summary">Uses the Direct EPUB engine by default. Plain text remains an explicit compatibility mode and is never selected automatically after a Direct rendering failure.</string>
-    <string name="epub_read_engine_text">Convert to plain text</string>
-    <string name="epub_read_engine_core">Direct EPUB engine</string>
+    <string name="epub_read_engine_text">Plain text</string>
+    <string name="epub_read_engine_core">Direct</string>
     <string name="offline_cache">Offline cache</string>
     <string name="offline_cache_t">Offline cache</string>
     <string name="offline_cache_s">cache the selected chapter(s) to Storage</string>
@@ -373,8 +373,8 @@
     <string name="book_info_quick_action_edit">Edit detail buttons</string>
     <string name="book_info_quick_action_alias">Display name</string>
     <string name="book_info_quick_action_source_alias_hint">Alias is saved for the current source</string>
-    <string name="ps_default_read">Use Bookshelf as start page</string>
-    <string name="pt_default_read">Auto jump to Recent list</string>
+    <string name="ps_default_read">Continue the last book when starting the app.</string>
+    <string name="pt_default_read">Reopen the last book</string>
     <string name="replace_scope">Replacement object. Book name or source url is available</string>
     <string name="menu_action_group">Groups</string>
     <string name="download_path">Cache path</string>
@@ -936,8 +936,8 @@
     <string name="app_folder_picker">App folder picker</string>
     <string name="app_file_picker">App file picker</string>
     <string name="a10_permission_toast">Android 10+ unable to read and write file due to permission restrictions</string>
-    <string name="add_to_text_context_menu_s">Long tap to display 阅读Archive·Search in the operation menu</string>
-    <string name="add_to_text_context_menu_t">Text operation display Search</string>
+    <string name="add_to_text_context_menu_s">Show the search shortcut when text is selected.</string>
+    <string name="add_to_text_context_menu_t">Search from selected text</string>
     <string name="record_log">Record log</string>
     <string name="log">Log</string>
     <string name="chinese_converter">Simplified conversion</string>
@@ -2236,7 +2236,7 @@ Selected text or question:
     <string name="auto_refresh_media_toc">Auto refresh empty media catalog link</string>
     <string name="auto_refresh_media_toc_summary">Refresh the catalog once when an audio or video chapter link is empty or invalid</string>
     <string name="book_info_manage">Book detail manager</string>
-    <string name="book_info_manage_summary">Manage book detail page components and order</string>
+    <string name="book_info_manage_summary">Choose the book detail accent color</string>
     <string name="bubble_manage">Bubble manager</string>
     <string name="bubble_manage_summary">Manage paragraph comment bubble SVG, colors, size, and sync</string>
     <string name="book_info_components_hint">Enable components and drag to reorder. Changes apply when the detail page is opened again.</string>
@@ -2597,4 +2597,5 @@ Selected text or question:
     <string name="search_content_empty_cached">No matches in cached chapters. Download more chapters to search them.</string>
     <string name="bookshelf_group_search_empty">No matching books</string>
     <string name="tts_engine_unresponsive">The TTS engine stopped responding. Tap Play to try again.</string>
+    <string name="reader_use_app_colors">Use the appearance’s default colors</string>
 </resources>

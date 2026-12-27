@@ -28,6 +28,7 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
             snapshotCaptureReady = true
             return
         }
+        isCancel = false
         if (capturesPageSnapshots) {
             readView.freezeAdvancedTitleAnimationsForPageTurn()
         }
@@ -161,7 +162,13 @@ abstract class HorizontalPageDelegate(readView: ReadView) : PageDelegate(readVie
                 onScroll(event)
             }
 
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_CANCEL -> {
+                if (!isRunning) return
+                isCancel = true
+                onAnimStart(readView.defaultAnimationSpeed)
+            }
+
+            MotionEvent.ACTION_UP -> {
                 onAnimStart(readView.defaultAnimationSpeed)
             }
         }

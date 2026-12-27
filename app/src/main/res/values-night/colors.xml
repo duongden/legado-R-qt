@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="app_window_canvas">#151D21</color>
     <color name="primary">#5E9DFF</color>
     <color name="primaryDark">#3F7FE0</color>
     <color name="accent">#0A84FF</color>

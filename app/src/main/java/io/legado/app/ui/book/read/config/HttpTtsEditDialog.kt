@@ -24,12 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,7 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,12 +45,14 @@ import io.legado.app.R
 import io.legado.app.base.BaseDialogFragment
 import io.legado.app.data.entities.HttpTTS
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.usesDefaultAppColors
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composePanelRadius
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.ui.widget.compose.LegadoComposeTheme
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.code.CodeEditActivity
 import io.legado.app.ui.login.SourceLoginActivity
@@ -334,9 +333,7 @@ private fun HttpTtsEditScreen(
 ) {
     val colors = rememberHttpTtsEditColors()
     val context = LocalContext.current
-    CompositionLocalProvider(
-        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = FontFamily(context.uiTypeface()))
-    ) {
+    LegadoComposeTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = colors.page,
@@ -374,9 +371,9 @@ private fun HttpTtsEditScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                EditField(HttpTtsField.Name, draft.name, { onDraftChange(draft.copy(name = it)) }, onFocus, singleLine = true)
-                EditField(HttpTtsField.Speakers, draft.speakersJson, { onDraftChange(draft.copy(speakersJson = it)) }, onFocus, minLines = 4)
-                EditField(HttpTtsField.Emotions, draft.emotionsJson, { onDraftChange(draft.copy(emotionsJson = it)) }, onFocus, minLines = 3)
+                EditField(colors, HttpTtsField.Name, draft.name, { onDraftChange(draft.copy(name = it)) }, onFocus, singleLine = true)
+                EditField(colors, HttpTtsField.Speakers, draft.speakersJson, { onDraftChange(draft.copy(speakersJson = it)) }, onFocus, minLines = 4)
+                EditField(colors, HttpTtsField.Emotions, draft.emotionsJson, { onDraftChange(draft.copy(emotionsJson = it)) }, onFocus, minLines = 3)
                 SelectionContainer {
                     Text(
                         text = fixedUiText("发言人格式示例：") + " [{\"speakerName\":\"晓晓\",\"toneID\":\"xxx\"}]\n" +
@@ -387,15 +384,15 @@ private fun HttpTtsEditScreen(
                         lineHeight = 18.sp
                     )
                 }
-                EditField(HttpTtsField.Url, draft.url, { onDraftChange(draft.copy(url = it)) }, onFocus, minLines = 4)
-                EditField(HttpTtsField.ContentType, draft.contentType, { onDraftChange(draft.copy(contentType = it)) }, onFocus, singleLine = true)
-                EditField(HttpTtsField.ConcurrentRate, draft.concurrentRate, { onDraftChange(draft.copy(concurrentRate = it)) }, onFocus, singleLine = true)
-                EditField(HttpTtsField.SynthesisThreadCount, draft.synthesisThreadCount, { onDraftChange(draft.copy(synthesisThreadCount = it)) }, onFocus, singleLine = true)
-                EditField(HttpTtsField.LoginUrl, draft.loginUrl, { onDraftChange(draft.copy(loginUrl = it)) }, onFocus, minLines = 2)
-                EditField(HttpTtsField.LoginUi, draft.loginUi, { onDraftChange(draft.copy(loginUi = it)) }, onFocus, minLines = 3)
-                EditField(HttpTtsField.LoginCheckJs, draft.loginCheckJs, { onDraftChange(draft.copy(loginCheckJs = it)) }, onFocus, minLines = 3)
-                EditField(HttpTtsField.Header, draft.header, { onDraftChange(draft.copy(header = it)) }, onFocus, minLines = 3)
-                EditField(HttpTtsField.JsLib, draft.jsLib, { onDraftChange(draft.copy(jsLib = it)) }, onFocus, minLines = 4)
+                EditField(colors, HttpTtsField.Url, draft.url, { onDraftChange(draft.copy(url = it)) }, onFocus, minLines = 4)
+                EditField(colors, HttpTtsField.ContentType, draft.contentType, { onDraftChange(draft.copy(contentType = it)) }, onFocus, singleLine = true)
+                EditField(colors, HttpTtsField.ConcurrentRate, draft.concurrentRate, { onDraftChange(draft.copy(concurrentRate = it)) }, onFocus, singleLine = true)
+                EditField(colors, HttpTtsField.SynthesisThreadCount, draft.synthesisThreadCount, { onDraftChange(draft.copy(synthesisThreadCount = it)) }, onFocus, singleLine = true)
+                EditField(colors, HttpTtsField.LoginUrl, draft.loginUrl, { onDraftChange(draft.copy(loginUrl = it)) }, onFocus, minLines = 2)
+                EditField(colors, HttpTtsField.LoginUi, draft.loginUi, { onDraftChange(draft.copy(loginUi = it)) }, onFocus, minLines = 3)
+                EditField(colors, HttpTtsField.LoginCheckJs, draft.loginCheckJs, { onDraftChange(draft.copy(loginCheckJs = it)) }, onFocus, minLines = 3)
+                EditField(colors, HttpTtsField.Header, draft.header, { onDraftChange(draft.copy(header = it)) }, onFocus, minLines = 3)
+                EditField(colors, HttpTtsField.JsLib, draft.jsLib, { onDraftChange(draft.copy(jsLib = it)) }, onFocus, minLines = 4)
                 Spacer(modifier = Modifier.height(18.dp))
             }
             }
@@ -417,6 +414,7 @@ private fun HeaderAction(text: String, colors: HttpTtsEditColors, onClick: () ->
 
 @Composable
 private fun EditField(
+    colors: HttpTtsEditColors,
     field: HttpTtsField,
     value: String,
     onValueChange: (String) -> Unit,
@@ -424,7 +422,6 @@ private fun EditField(
     singleLine: Boolean = false,
     minLines: Int = 2
 ) {
-    val colors = rememberHttpTtsEditColors()
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -458,12 +455,13 @@ private data class HttpTtsEditColors(
 private fun rememberHttpTtsEditColors(): HttpTtsEditColors {
     val context = LocalContext.current
     val night = AppConfig.isNightTheme
+    val appearance = if (context.usesDefaultAppColors()) AppAppearance.palette(context) else null
     return HttpTtsEditColors(
-        page = Color(if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
-        card = Color(if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
+        page = Color(appearance?.canvas ?: if (night) 0xff15171b.toInt() else 0xffffffff.toInt()),
+        card = Color(appearance?.panel ?: if (night) 0xff20242a.toInt() else 0xfff6f7fa.toInt()),
         text = Color(context.primaryTextColor),
         subText = Color(context.secondaryTextColor),
-        stroke = Color(if (night) 0x26ffffff else 0x18000000),
-        accent = Color(ColorUtils.blendColors(context.accentColor, if (night) 0xffffffff.toInt() else 0xff000000.toInt(), 0.04f))
+        stroke = Color(appearance?.rule ?: if (night) 0x26ffffff else 0x18000000),
+        accent = Color(appearance?.accent ?: ColorUtils.blendColors(context.accentColor, if (night) 0xffffffff.toInt() else 0xff000000.toInt(), 0.04f))
     )
 }

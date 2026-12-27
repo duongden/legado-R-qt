@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">ページ送り</string>
+    <string name="reader_page_mode_book">この本のページ送り</string>
+    <string name="reader_page_mode_template">このテンプレートのページ送り</string>
+    <string name="reader_page_mode_vertical">縦スクロール</string>
+    <string name="reader_page_mode_horizontal">横めくり</string>
+    <string name="reader_page_mode_no_effect">効果なし</string>
+    <string name="reader_page_mode_follow_global">共通設定を使う</string>
+    <string name="reader_page_mode_follow_reader">読書設定を使う</string>
+    <string name="reader_page_mode_paragraph_locked">段落ごとに読むときは縦スクロールになります</string>
+    <string name="reader_page_mode_template_locked">このテンプレートは縦スクロール固定です</string>
+    <string name="reader_page_mode_change_failed">ページ切り替え方式を変更できませんでした。以前の方式を引き続き使用します。</string>
+</resources>

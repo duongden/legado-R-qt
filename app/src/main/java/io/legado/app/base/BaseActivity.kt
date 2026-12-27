@@ -3,6 +3,7 @@ package io.legado.app.base
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.util.AttributeSet
@@ -100,9 +101,9 @@ abstract class BaseActivity<VB : ViewBinding>(
 
     @SuppressLint("ObsoleteSdkInt")
     override fun onCreate(savedInstanceState: Bundle?) {
-        window.decorView.disableAutoFill()
         initTheme()
         super.onCreate(savedInstanceState)
+        window.decorView.disableAutoFill()
         lastNightMode = AppConfig.isNightTheme
         applyPreferredRefreshRate()
         setupSystemBar()
@@ -212,12 +213,12 @@ abstract class BaseActivity<VB : ViewBinding>(
             Theme.Transparent -> setTheme(R.style.AppTheme_Transparent)
             Theme.Dark -> {
                 setTheme(R.style.AppTheme_Dark)
-                applyInitialWindowBackground()
+                applyWindowBackgroundColor()
             }
 
             Theme.Light -> {
                 setTheme(R.style.AppTheme_Light)
-                applyInitialWindowBackground()
+                applyWindowBackgroundColor()
             }
 
             else -> {
@@ -226,18 +227,14 @@ abstract class BaseActivity<VB : ViewBinding>(
                 } else {
                     setTheme(R.style.AppTheme_Light)
                 }
-                applyInitialWindowBackground()
+                applyWindowBackgroundColor()
             }
         }
     }
 
-    private fun applyWindowBackgroundColor() {
-        ViewCompat.setBackgroundTintList(window.decorView, null)
-        window.decorView.setBackgroundColor(ThemeConfig.getFallbackBackgroundColor(this))
-    }
-
-    private fun applyInitialWindowBackground() {
-        applyWindowBackgroundColor()
+    protected fun applyWindowBackgroundColor() {
+        window.peekDecorView()?.let { ViewCompat.setBackgroundTintList(it, null) }
+        window.setBackgroundDrawable(ColorDrawable(ThemeConfig.getFallbackBackgroundColor(this)))
     }
 
     private fun applyRootBackgroundPolicy() {
@@ -257,7 +254,7 @@ abstract class BaseActivity<VB : ViewBinding>(
             val drawable = ThemeConfig.getBgImage(this, windowManager.windowSize)
             if (drawable != null) {
                 ViewCompat.setBackgroundTintList(window.decorView, null)
-                window.decorView.background = drawable
+                window.setBackgroundDrawable(drawable)
             } else if (hasBgImage) {
                 applyWindowBackgroundColor()
             } else {

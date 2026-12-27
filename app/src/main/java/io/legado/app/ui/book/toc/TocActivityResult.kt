@@ -7,6 +7,10 @@ import androidx.activity.result.contract.ActivityResultContract
 
 class TocActivityResult : ActivityResultContract<String, Array<Any>?>() {
 
+    companion object {
+        const val EXTRA_FROM_BOOKMARK = "fromBookmark"
+    }
+
     override fun createIntent(context: Context, input: String): Intent {
         return Intent(context, TocActivity::class.java)
             .putExtra("bookUrl", input)
@@ -22,7 +26,8 @@ class TocActivityResult : ActivityResultContract<String, Array<Any>?>() {
                     it.getIntExtra("durVolumeIndex", 0),
                     it.getIntExtra("chapterInVolumeIndex", 0),
                     it.getStringExtra("chapterUrl").orEmpty(),
-                    it.getStringExtra("chapterStartFragmentId").orEmpty()
+                    it.getStringExtra("chapterStartFragmentId").orEmpty(),
+                    it.getBooleanExtra(EXTRA_FROM_BOOKMARK, false)
                 )
             }
         }

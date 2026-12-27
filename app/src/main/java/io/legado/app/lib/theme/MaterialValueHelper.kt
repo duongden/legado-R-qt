@@ -75,6 +75,19 @@ val Context.primaryColorDark: Int
 val Context.accentColor: Int
     get() = ThemeStore.accentColor(this)
 
+@ColorInt
+internal fun Context.onAppAccentColor(@ColorInt accent: Int = accentColor): Int {
+    if (!AppConfig.isEInkMode && !AppAppearance.isEnabled(this)) {
+        val palette = AppAppearance.palette(this)
+        if (accent == palette.accent) return palette.onAccent
+        val opaque = ColorUtils.stripAlpha(accent)
+        val white = androidx.core.graphics.ColorUtils.calculateContrast(Color.WHITE, opaque)
+        val black = androidx.core.graphics.ColorUtils.calculateContrast(Color.BLACK, opaque)
+        return if (white >= black) Color.WHITE else Color.BLACK
+    }
+    return if (ColorUtils.isColorLight(accent)) Color.BLACK else Color.WHITE
+}
+
 val Context.backgroundColor: Int
     get() = if (!AppConfig.isEInkMode && ThemeConfig.hasUsableBgImage(this)) {
         Color.TRANSPARENT
@@ -86,21 +99,34 @@ val Context.bottomBackground: Int
     get() = ThemeStore.bottomBackground(this)
 
 val Context.primaryTextColor: Int
-    get() = if (AppAppearance.isEnabled(this)) AppAppearance.palette(this).ink
-    else AppConfig.uiFontColor.toThemeTextColorOrNull() ?: defaultThemeTextColor(AppConfig.isNightTheme)
+    get() = when {
+        AppConfig.isEInkMode -> AppConfig.uiFontColor.toThemeTextColorOrNull()
+            ?: defaultThemeTextColor(AppConfig.isNightTheme)
+        AppAppearance.isEnabled(this) -> AppAppearance.palette(this).ink
+        else -> AppConfig.uiFontColor.toThemeTextColorOrNull() ?: AppAppearance.palette(this).ink
+    }
 
 val Context.titleTextColor: Int
-    get() = if (AppAppearance.isEnabled(this)) AppAppearance.palette(this).ink
-    else AppConfig.titleFontColor.toThemeTextColorOrNull() ?: defaultThemeTextColor(AppConfig.isNightTheme)
+    get() = when {
+        AppConfig.isEInkMode -> AppConfig.titleFontColor.toThemeTextColorOrNull()
+            ?: defaultThemeTextColor(AppConfig.isNightTheme)
+        AppAppearance.isEnabled(this) -> AppAppearance.palette(this).ink
+        else -> AppConfig.titleFontColor.toThemeTextColorOrNull() ?: AppAppearance.palette(this).ink
+    }
 
 val Context.transparentNavBar: Boolean
     get() = ThemeStore.transparentNavBar(this)
 
 val Context.secondaryTextColor: Int
-    get() = if (AppAppearance.isEnabled(this)) AppAppearance.palette(this).mutedInk
-    else AppConfig.uiFontColor.toThemeTextColorOrNull()
-        ?.let { ColorUtils.withAlpha(it, 0.72f) }
-        ?: ColorUtils.withAlpha(defaultThemeTextColor(AppConfig.isNightTheme), 0.72f)
+    get() {
+        val palette = AppAppearance.palette(this)
+        val custom = AppConfig.uiFontColor.toThemeTextColorOrNull()
+        return when {
+            AppConfig.isEInkMode -> ColorUtils.withAlpha(primaryTextColor, 0.72f)
+            AppAppearance.isEnabled(this) || custom == null || custom == palette.ink -> palette.mutedInk
+            else -> ColorUtils.withAlpha(custom, 0.72f)
+        }
+    }
 
 val Context.primaryDisabledTextColor: Int
     get() = getPrimaryDisabledTextColor(!AppConfig.isNightTheme)

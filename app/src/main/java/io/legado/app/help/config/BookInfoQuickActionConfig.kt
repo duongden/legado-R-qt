@@ -15,7 +15,8 @@ enum class BookInfoQuickActionType {
     CUSTOM_BUTTON,
     EDIT_INFO,
     SHELF,
-    READ
+    READ,
+    REFRESH
 }
 
 data class BookInfoQuickActionItem(
@@ -30,9 +31,10 @@ object BookInfoQuickActionConfig {
     private const val PREF_CUSTOM_ALIAS_PREFIX = "bookInfoQuickActionCustomAlias_"
 
     private val defaultItems = listOf(
-        BookInfoQuickActionItem(BookInfoQuickActionType.SOURCE),
         BookInfoQuickActionItem(BookInfoQuickActionType.TOC),
-        BookInfoQuickActionItem(BookInfoQuickActionType.GALLERY)
+        BookInfoQuickActionItem(BookInfoQuickActionType.GROUP),
+        BookInfoQuickActionItem(BookInfoQuickActionType.REFRESH),
+        BookInfoQuickActionItem(BookInfoQuickActionType.SOURCE)
     )
     private val supportedTypes = listOf(
         BookInfoQuickActionType.SOURCE,
@@ -40,13 +42,28 @@ object BookInfoQuickActionConfig {
         BookInfoQuickActionType.GALLERY,
         BookInfoQuickActionType.GROUP,
         BookInfoQuickActionType.CLOUD,
-        BookInfoQuickActionType.CUSTOM_BUTTON
+        BookInfoQuickActionType.CUSTOM_BUTTON,
+        BookInfoQuickActionType.REFRESH
     )
 
     fun load(): List<BookInfoQuickActionItem> {
         val raw = appCtx.getPrefString(PREF_ACTIONS).orEmpty()
         val stored = GSON.fromJsonObject<Settings>(raw).getOrNull()?.actions.orEmpty()
-        return normalize(stored.ifEmpty { defaultItems })
+        return forUnifiedDetail(stored)
+    }
+
+    internal fun forUnifiedDetail(stored: List<BookInfoQuickActionItem>): List<BookInfoQuickActionItem> {
+        if (stored.isEmpty()) return defaults()
+        if (stored.any { it.type == BookInfoQuickActionType.REFRESH }) return normalize(stored)
+        val previous = stored.associateBy { it.type }
+        val primary = defaultItems.map { item ->
+            previous[item.type]?.let { saved ->
+                if (item.type == BookInfoQuickActionType.GROUP) saved.copy(enabled = true) else saved
+            } ?: item
+        }
+        val primaryTypes = primary.mapTo(hashSetOf()) { it.type }
+        val remaining = stored.filterNot { it.type in primaryTypes }
+        return normalize(primary + remaining)
     }
 
     fun save(items: List<BookInfoQuickActionItem>) {
@@ -79,7 +96,7 @@ object BookInfoQuickActionConfig {
         }
         supportedTypes.forEach { type ->
             if (used.add(type)) {
-                normalized += BookInfoQuickActionItem(type, enabled = false)
+                normalized += BookInfoQuickActionItem(type, enabled = type == BookInfoQuickActionType.REFRESH)
             }
         }
         return normalized

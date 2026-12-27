@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_list_no_matches">No hay coincidencias</string>
+    <string name="reader_no_bookmarks">No hay marcadores</string>
+    <string name="reader_search_failed">No se puede buscar en este libro</string>
+    <string name="reader_search_invalid_regex">Expresión regular no válida</string>
+    <string name="reader_previous_result">Resultado anterior</string>
+    <string name="reader_next_result">Resultado siguiente</string>
+    <string name="reader_search_results">Resultados</string>
+    <plurals name="reader_search_matches">
+        <item quantity="one">%d coincidencia</item>
+        <item quantity="other">%d coincidencias</item>
+    </plurals>
+</resources>

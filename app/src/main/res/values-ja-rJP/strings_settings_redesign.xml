@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance">外観</string>
+    <string name="general_settings">一般設定</string>
+    <string name="settings_sources_rules">ソースとルール</string>
+    <string name="settings_data_storage">データとストレージ</string>
+    <string name="settings_tools_connections">ツールと接続</string>
+    <string name="settings_info_help">情報とヘルプ</string>
+    <string name="settings_app_home">アプリとホーム</string>
+    <string name="settings_reading_audio">読書と読み上げ</string>
+    <string name="settings_download_cache">ダウンロードとキャッシュ</string>
+    <string name="settings_advanced">詳細設定</string>
+    <string name="settings_search">設定を検索</string>
+    <string name="settings_no_results">一致する設定がありません</string>
+    <string name="settings_source_row_limit_help">ソース編集画面の各入力欄に表示する行数を制限します。</string>
+</resources>

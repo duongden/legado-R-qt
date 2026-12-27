@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read
 
 import io.legado.app.help.book.usesParagraphReader
 
+import io.legado.app.ui.widget.compose.BOOK_COVER_ASPECT_RATIO
 import io.legado.app.ui.widget.compose.fixedUiText
 import io.legado.app.ui.widget.compose.translatedText
 import io.legado.app.ui.widget.compose.translatedUiText
@@ -11,7 +12,6 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
@@ -85,8 +85,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,6 +105,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -120,7 +119,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.res.stringResource
 import io.legado.app.utils.UiTranslation
 import androidx.compose.ui.text.font.FontWeight
@@ -136,6 +138,7 @@ import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.releaseComposeImage
 import androidx.lifecycle.LifecycleOwner
 import io.legado.app.R
+import io.legado.app.ui.widget.compose.AppCompactSlider
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
@@ -168,6 +171,7 @@ import io.legado.app.service.BaseReadAloudService
 import io.legado.app.lib.theme.composeActionRadius
 import io.legado.app.lib.theme.composeActionShape
 import io.legado.app.lib.theme.composePanelShape
+import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.book.read.config.ReadAloudConfigDialog
 import io.legado.app.ui.book.read.config.ReaderSheetStyle
@@ -1728,7 +1732,9 @@ private fun ReadAloudPlayerContent(
     onRetryRoleAssignment: () -> Unit,
     onRoleSegmentAssign: (AiReadAloudRolePreviewSegment, String, Long, String) -> Unit
 ) {
-    val palette = ReaderSheetStyle.resolveReadAloud(LocalContext.current)
+    val context = LocalContext.current
+    val themeSignature = rememberThemeUiPalette().signature
+    val palette = remember(context, themeSignature) { ReaderSheetStyle.resolveReadAloud(context) }
     val colors = rememberPlayerColors(palette)
     val density = LocalDensity.current
     var activeSheet by remember { mutableStateOf(PlayerSheet.None) }
@@ -1793,7 +1799,7 @@ private fun ReadAloudPlayerContent(
                     fadeOut(tween(180, easing = FastOutSlowInEasing))
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (colors.appearance == AppAppearance.Style.DEFAULT) {
+                if (colors.appearance == AppAppearance.Style.DEFAULT && !colors.usesDefaultPalette) {
                     CoverAtmosphereBackdrop(state, colors, animateFluid = !sceneFullscreenActive)
                 } else {
                     Box(Modifier.fillMaxSize().background(colors.background))
@@ -2022,8 +2028,24 @@ internal data class PlayerColors(
     val accentText: Color,
     val fluidA: Color,
     val fluidB: Color,
-    val fluidC: Color
-)
+    val fluidC: Color,
+    val usesDefaultPalette: Boolean = false,
+    val danger: Color = Color(0xFFFF8A9A)
+) {
+    val capsulePlayFill get() = if (usesDefaultPalette) accent else Color.White.copy(alpha = .92f)
+    val capsulePlayInk get() = if (usesDefaultPalette) accentText else Color.Black.copy(alpha = .86f)
+    val capsuleCloseFill get() = if (usesDefaultPalette) panel else Color.White.copy(alpha = .12f)
+
+    val selectedEngineFill get() = if (usesDefaultPalette) panelStrong else accent
+    val selectedEngineInk get() = if (usesDefaultPalette) accent else accentText
+    val selectedEngineDetailInk get() = if (usesDefaultPalette) secondaryText else accentText.copy(alpha = .72f)
+
+    fun cueInk(emphasis: Float): Color = if (usesDefaultPalette) {
+        lerp(secondaryText, primaryText, emphasis)
+    } else {
+        primaryText.copy(alpha = .36f + emphasis * .58f)
+    }
+}
 
 internal data class CapsulePositionState(
     val x: Float? = null,
@@ -2069,29 +2091,45 @@ private data class PlayerChapterModel(
     val audioInfo: ReadAloudPlayerPanel.AudioInfoUi
 )
 
+internal fun AppAppearance.Palette.asPlayerColors(
+    style: AppAppearance.Style,
+    night: Boolean,
+    danger: Color
+): PlayerColors {
+    val isDefault = style == AppAppearance.Style.DEFAULT
+    return PlayerColors(
+        appearance = style,
+        night = night,
+        background = Color(canvas),
+        panel = Color(paper),
+        panelStrong = Color(panel),
+        panelBorder = Color(rule),
+        primaryText = Color(ink),
+        secondaryText = Color(mutedInk),
+        subtleText = Color(mutedInk).copy(alpha = if (isDefault) 1f else .82f),
+        accent = Color(accent),
+        accentText = Color(onAccent),
+        fluidA = Color(accent),
+        fluidB = Color(accent),
+        fluidC = Color(accent),
+        usesDefaultPalette = isDefault,
+        danger = danger
+    )
+}
+
 @Composable
 internal fun rememberPlayerColors(palette: ReaderSheetStyle.Palette): PlayerColors {
     val context = LocalContext.current
     val appearance = AppAppearance.current(context)
     val accent = Color(palette.accentColor)
     val night = AppConfig.isNightTheme || !ColorUtils.isColorLight(palette.surface)
-    ReaderSheetStyle.appearancePalette(context)?.let { app ->
-        return PlayerColors(
-            appearance = appearance,
-            night = night,
-            background = Color(app.canvas),
-            panel = Color(app.paper),
-            panelStrong = Color(app.panel),
-            panelBorder = Color(app.rule),
-            primaryText = Color(app.ink),
-            secondaryText = Color(app.mutedInk),
-            subtleText = Color(app.mutedInk).copy(alpha = .82f),
-            accent = Color(app.accent),
-            accentText = Color(app.onAccent),
-            fluidA = accent,
-            fluidB = accent,
-            fluidC = accent
-        )
+    if (palette.fromAppAppearance) {
+        val danger = if (appearance == AppAppearance.Style.DEFAULT) {
+            colorResource(ReaderSheetStyle.errorInkRes(night))
+        } else {
+            Color(0xFFFF8A9A)
+        }
+        return AppAppearance.palette(appearance, night).asPlayerColors(appearance, night, danger)
     }
     val panel = if (night) {
         Color(ColorUtils.blendColors(palette.panel, android.graphics.Color.BLACK, 0.50f))
@@ -2401,21 +2439,21 @@ internal fun ReadAloudCapsuleSurface(
             onClick = onPlayPause,
             modifier = Modifier.size(playButtonSize),
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.92f)
+            color = colors.capsulePlayFill
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (state.playbackBusy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = Color.Black.copy(alpha = 0.72f),
-                        trackColor = Color.Black.copy(alpha = 0.12f)
+                        color = colors.capsulePlayInk,
+                        trackColor = colors.capsulePlayInk.copy(alpha = .14f)
                     )
                 } else {
                     Icon(
                         painter = painterResource(if (state.playing) R.drawable.ic_pause_24dp else R.drawable.ic_play_24dp),
                         contentDescription = null,
-                        tint = Color.Black.copy(alpha = 0.86f),
+                        tint = colors.capsulePlayInk,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -2427,7 +2465,7 @@ internal fun ReadAloudCapsuleSurface(
             onClick = onClose,
             modifier = Modifier.size(closeButtonSize),
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.12f),
+            color = colors.capsuleCloseFill,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -2656,7 +2694,7 @@ private fun RoleAssignmentStatus(
             }
             Text(
                 text = state.roleStatusText,
-                color = if (state.roleStatusError) Color(0xFFFF8A9A) else colors.primaryText,
+                color = if (state.roleStatusError) colors.danger else colors.primaryText,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 maxLines = 2,
@@ -2832,7 +2870,7 @@ private fun AudioAssignmentSummary(
         if (audioInfo.error.isNotBlank()) {
             Text(
                 text = audioInfo.error,
-                color = Color(0xFFFF8A9A),
+                color = colors.danger,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 maxLines = 2,
@@ -2930,7 +2968,7 @@ private fun RoleAssignmentSummary(
     if (roleState.error.isNotBlank()) {
         Text(
             text = roleState.error,
-            color = Color(0xFFFF8A9A),
+            color = colors.danger,
             fontSize = 12.sp,
             lineHeight = 18.sp,
             maxLines = 3,
@@ -2957,7 +2995,7 @@ private fun RoleSummaryChip(
 ) {
     Text(
         text = text,
-        color = if (danger) Color(0xFFFF8A9A) else colors.secondaryText,
+        color = if (danger) colors.danger else colors.secondaryText,
         fontSize = 11.sp,
         maxLines = 1,
         modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)
@@ -3086,8 +3124,8 @@ private fun RolePreviewSegmentRow(
                 Text(
                     text = roleSpeakerLine(LocalContext.current, segment),
                     color = when {
-                        danger -> Color(0xFFFFB3BB)
-                        unboundVoice -> Color(0xFFFFC46B)
+                        danger -> if (colors.usesDefaultPalette) colors.danger else Color(0xFFFFB3BB)
+                        unboundVoice -> if (colors.usesDefaultPalette) colors.accent else Color(0xFFFFC46B)
                         else -> colors.secondaryText
                     },
                     fontSize = 12.sp,
@@ -3365,9 +3403,9 @@ private fun RoleTypeChip(
     danger: Boolean
 ) {
     val color = when {
-        danger -> Color(0xFFFF8A9A)
+        danger -> colors.danger
         roleType == "narrator" -> colors.subtleText
-        roleType == "thought" -> Color(0xFFBFA7FF)
+        roleType == "thought" -> if (colors.usesDefaultPalette) colors.accent else Color(0xFFBFA7FF)
         roleType == "character" -> colors.accent
         else -> colors.secondaryText
     }
@@ -3460,8 +3498,7 @@ private fun HeaderIconButton(
 ) {
     PlayerControl(
         colors = colors,
-        fill = if (colors.appearance == AppAppearance.Style.DEFAULT) Color.White.copy(alpha = .12f)
-        else colors.panel,
+        fill = if (colors.appearance == AppAppearance.Style.DEFAULT) colors.capsuleCloseFill else colors.panel,
         modifier = Modifier.size(48.dp),
         onClick = onClick
     ) {
@@ -3948,6 +3985,7 @@ private fun SceneSegmentRow(
         val interactionSource = remember { MutableInteractionSource() }
         val maxWidth = if (fullscreen) 560.dp else 430.dp
         val textColor = when {
+            colors.usesDefaultPalette -> if (current) colors.primaryText else colors.secondaryText
             current && fullscreen -> colors.primaryText.copy(alpha = 0.78f)
             current -> colors.secondaryText.copy(alpha = 0.86f)
             fullscreen -> colors.subtleText.copy(alpha = 0.74f)
@@ -4256,7 +4294,7 @@ private fun CoverArt(
         sourceOrigin = state.sourceOrigin,
         modifier = modifier
             .width(width)
-            .aspectRatio(0.75f),
+            .aspectRatio(BOOK_COVER_ASPECT_RATIO),
         style = CoverImageView.CoverStyle.DETAIL,
         loadOnlyWifi = false,
         preferThumb = false,
@@ -4502,7 +4540,7 @@ private fun LyricCueLine(
     val lineHeight = if (compact) 23.sp else 26.sp
     Text(
         text = readAloudCueDisplayText(cue.text, chapterTitle),
-        color = colors.primaryText.copy(alpha = 0.36f + emphasis * 0.58f),
+        color = colors.cueInk(emphasis),
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
@@ -4522,47 +4560,11 @@ internal fun readAloudCueDisplayText(text: String, chapterTitle: String): String
 }
 
 @Composable
-private fun LyricParagraphLine(
-    paragraph: ReadAloudPlayerPanel.ParagraphUi,
-    colors: PlayerColors,
-    compact: Boolean,
-    currentMaxLines: Int,
-    textAlign: TextAlign,
-    animate: Boolean
-) {
-    val emphasis by animateFloatAsState(
-        targetValue = if (paragraph.current) 1f else 0f,
-        animationSpec = tween(if (animate) 220 else 1),
-        label = "readAloudLyricEmphasis"
-    )
-    val fontSize = when {
-        compact -> 14f + emphasis * 2f
-        else -> 15f + emphasis * 3f
-    }
-    val lineHeight = when {
-        compact -> 21f + emphasis * 2f
-        else -> 23f + emphasis * 3f
-    }
-    Text(
-        text = paragraph.text,
-        color = colors.primaryText.copy(alpha = 0.36f + emphasis * 0.58f),
-        fontSize = fontSize.sp,
-        lineHeight = lineHeight.sp,
-        fontWeight = if (paragraph.current) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = if (paragraph.current) currentMaxLines else 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = textAlign,
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
 private fun MinimalProgress(
     state: ReadAloudPlayerPanel.PlayerUiState,
     colors: PlayerColors,
     onProgressSeek: (Float) -> Unit
 ) {
-    val actionShape = LocalContext.current.composeActionShape()
     var draggingProgress by remember(state.chapterKey) { mutableStateOf<Float?>(null) }
     fun snapProgress(value: Float): Float {
         val maxIndex = state.paragraphCount - 1
@@ -4572,11 +4574,9 @@ private fun MinimalProgress(
     }
     val progress = draggingProgress ?: state.progress
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(32.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Slider(
+        AppCompactSlider(
             value = progress.coerceIn(0f, 1f),
             onValueChange = { draggingProgress = snapProgress(it) },
             onValueChangeFinished = {
@@ -4584,18 +4584,8 @@ private fun MinimalProgress(
                 draggingProgress = null
             },
             enabled = state.paragraphCount > 1,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .clip(actionShape),
-            colors = SliderDefaults.colors(
-                thumbColor = colors.primaryText,
-                activeTrackColor = colors.primaryText,
-                inactiveTrackColor = colors.panel,
-                disabledThumbColor = colors.subtleText,
-                disabledActiveTrackColor = colors.panel,
-                disabledInactiveTrackColor = colors.panel
-            )
+            accent = colors.accent,
+            rail = colors.secondaryText
         )
         if (false) {
         Row(
@@ -4655,14 +4645,16 @@ private fun PlayerControlDock(
                 iconSize = 25.dp,
                 onClick = onPreviousChapter
             )
-            val useDefault = colors.appearance == AppAppearance.Style.DEFAULT
-            val playInk = if (useDefault) Color.Black else if (
-                colors.appearance == AppAppearance.Style.NEUMORPHISM
-            ) colors.accent else colors.accentText
+            val legacyPlayButton = colors.appearance == AppAppearance.Style.DEFAULT && !colors.usesDefaultPalette
+            val playInk = when {
+                legacyPlayButton -> Color.Black
+                colors.appearance == AppAppearance.Style.NEUMORPHISM -> colors.accent
+                else -> colors.accentText
+            }
             PlayerControl(
                 colors = colors,
                 modifier = Modifier.size(68.dp),
-                fill = if (useDefault) Color.White.copy(alpha = .92f) else colors.accent,
+                fill = if (legacyPlayButton) Color.White.copy(alpha = .92f) else colors.accent,
                 onClick = onPlayPause
             ) {
                 if (state.playbackBusy) {
@@ -5204,9 +5196,10 @@ private fun EngineRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = ReadAloudControlSpacing.minHeight)
+            .semantics { selected = engine.selected }
             .clickable(onClick = onClick),
         shape = shape,
-        color = if (engine.selected) colors.accent else colors.panel,
+        color = if (engine.selected) colors.selectedEngineFill else colors.panel,
         border = BorderStroke(1.dp, colors.panelBorder)
     ) {
         Row(
@@ -5220,7 +5213,7 @@ private fun EngineRow(
             ) {
                 Text(
                     text = translatedUiText(engine.title),
-                    color = if (engine.selected) colors.accentText else colors.primaryText,
+                    color = if (engine.selected) colors.selectedEngineInk else colors.primaryText,
                     fontSize = 13.sp,
                     fontWeight = if (engine.selected) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 2,
@@ -5229,7 +5222,7 @@ private fun EngineRow(
                 if (engine.subtitle.isNotBlank()) {
                     Text(
                         text = engine.subtitle,
-                        color = if (engine.selected) colors.accentText.copy(alpha = 0.72f) else colors.subtleText,
+                        color = if (engine.selected) colors.selectedEngineDetailInk else colors.subtleText,
                         fontSize = 10.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -5238,8 +5231,8 @@ private fun EngineRow(
             }
             if (engine.selected) {
                 Text(
-                    text = fixedUiText("\u5f53\u524d"),
-                    color = colors.accentText,
+                    text = stringResource(R.string.theme_source_using),
+                    color = colors.selectedEngineInk,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.widthIn(max = 80.dp),

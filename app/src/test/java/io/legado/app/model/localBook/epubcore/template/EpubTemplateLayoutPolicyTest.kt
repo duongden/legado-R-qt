@@ -1,5 +1,6 @@
 package io.legado.app.model.localBook.epubcore.template
 
+import android.graphics.Color
 import android.text.Layout
 import android.text.TextPaint
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
@@ -69,6 +70,8 @@ class EpubTemplateLayoutPolicyTest {
         val night = EpubTemplateLayoutPolicy.isolate(config().copy(readerTemplateNightMode = true), 3f)
         assertFalse(day.readerTemplateNightMode)
         assertTrue(night.readerTemplateNightMode)
+        assertEquals(Color.WHITE, day.backgroundColor)
+        assertEquals(Color.rgb(18, 18, 18), night.backgroundColor)
         assertNotEquals(day.readerTemplateKey, night.readerTemplateKey)
         assertNotEquals(
             io.legado.app.ui.book.read.epub.EpubPageFrameTarget.layoutSignature(day, 1080, 2200),

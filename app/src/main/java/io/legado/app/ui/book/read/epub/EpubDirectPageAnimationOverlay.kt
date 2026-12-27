@@ -3,6 +3,7 @@ package io.legado.app.ui.book.read.epub
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
@@ -26,7 +27,7 @@ internal class EpubDirectPageAnimationOverlay(
     private val action: EpubDirectPageAnimationPolicy.TurnAction,
     private val direction: Int,
     private val style: EpubDirectPageAnimationPolicy.Style,
-    private val backgroundColor: Int,
+    backgroundColor: Int,
     opaqueBackground: Boolean = false,
     private var targetBitmap: Bitmap? = null,
     private val targetFrameMetadata: EpubAnimationTargetMetadata? = null,
@@ -46,6 +47,8 @@ internal class EpubDirectPageAnimationOverlay(
     private var rightEdgeGradient: LinearGradient? = null
     private var leftEdgeGradient: LinearGradient? = null
     private var opaqueBackground = opaqueBackground
+    private val sourcePaperColor = sourceBitmap.samplePaperColor(backgroundColor)
+    private var targetPaperColor = targetBitmap?.samplePaperColor(sourcePaperColor) ?: sourcePaperColor
     private var sourceTransferred = false
     private var targetTransferred = false
     private val visualState = EpubPageTurnVisualState(targetBitmap?.isRecycled == false)
@@ -96,6 +99,7 @@ internal class EpubDirectPageAnimationOverlay(
     fun supplyPreparedTarget(bitmap: Bitmap): Boolean {
         if (released || bitmap.isRecycled || !visualState.prepareTarget()) return false
         targetBitmap = bitmap
+        targetPaperColor = bitmap.samplePaperColor(sourcePaperColor)
         invalidate()
         return true
     }
@@ -121,7 +125,18 @@ internal class EpubDirectPageAnimationOverlay(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (released || sourceBitmap.isRecycled || width <= 0 || height <= 0) return
-        if (opaqueBackground || drawableTargetBitmap() != null) canvas.drawColor(backgroundColor)
+        val target = drawableTargetBitmap()
+        if (opaqueBackground || target != null) canvas.drawColor(sourcePaperColor)
+        // Clipped shadows and masks are only part of the transition. At rest use
+        // the full endpoint so a cancelled turn cannot leave a dark edge behind.
+        if (progress <= 0f && style != EpubDirectPageAnimationPolicy.Style.None) {
+            drawBitmap(canvas, sourceBitmap, 0f)
+            return
+        }
+        if (progress >= 1f && target != null && style != EpubDirectPageAnimationPolicy.Style.None) {
+            drawBitmap(canvas, target, 0f)
+            return
+        }
         when (style) {
             EpubDirectPageAnimationPolicy.Style.Cover -> drawCover(canvas)
             EpubDirectPageAnimationPolicy.Style.Slide -> drawSlide(canvas)
@@ -183,17 +198,8 @@ internal class EpubDirectPageAnimationOverlay(
     }
 
     private fun drawSimulation(canvas: Canvas) {
-        // Both endpoints are complete page frames. Never remove a half-folded sheet
-        // to expose the live target, or display an incoming sheet before the drag starts.
-        if (progress <= 0f) {
-            drawBitmap(canvas, sourceBitmap, 0f)
-            return
-        }
+        if (progress >= 1f) return
         val target = drawableTargetBitmap()
-        if (progress >= 1f) {
-            target?.let { drawBitmap(canvas, it, 0f) }
-            return
-        }
         val foldingBitmap = when (action) {
             EpubDirectPageAnimationPolicy.TurnAction.Next -> sourceBitmap
             EpubDirectPageAnimationPolicy.TurnAction.Previous -> target ?: return
@@ -211,7 +217,10 @@ internal class EpubDirectPageAnimationOverlay(
             canvas = canvas,
             foldingBitmap = foldingBitmap,
             underlyingBitmap = underlyingBitmap,
-            backgroundColor = backgroundColor
+            backgroundColor = when (action) {
+                EpubDirectPageAnimationPolicy.TurnAction.Next -> sourcePaperColor
+                EpubDirectPageAnimationPolicy.TurnAction.Previous -> targetPaperColor
+            }
         )
     }
 
@@ -285,6 +294,21 @@ internal class EpubDirectPageAnimationOverlay(
         canvas.restoreToCount(saveCount)
         shadowPaint.shader = null
     }
+}
+
+/** Use the rendered page border for fold gaps, including template and publisher colors. */
+private fun Bitmap.samplePaperColor(fallback: Int): Int {
+    if (isRecycled || config == Bitmap.Config.HARDWARE) return fallback
+    val right = width - 1
+    val bottom = height - 1
+    val edgeColors = listOf(
+        getPixel(0, bottom / 4), getPixel(0, 3 * bottom / 4),
+        getPixel(right, bottom / 4), getPixel(right, 3 * bottom / 4),
+        getPixel(right / 2, bottom)
+    ).filter { Color.alpha(it) == 255 }.sortedBy {
+        54 * Color.red(it) + 183 * Color.green(it) + 19 * Color.blue(it)
+    }
+    return edgeColors.getOrNull(edgeColors.size / 2) ?: fallback
 }
 
 internal class EpubDirectRecoverySnapshotOverlay(

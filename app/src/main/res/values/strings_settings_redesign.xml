@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance">Appearance</string>
+    <string name="general_settings">General settings</string>
+    <string name="settings_sources_rules">Sources and rules</string>
+    <string name="settings_data_storage">Data and storage</string>
+    <string name="settings_tools_connections">Tools and connections</string>
+    <string name="settings_info_help">Information and help</string>
+    <string name="settings_app_home">App and home</string>
+    <string name="settings_reading_audio">Reading and audio</string>
+    <string name="settings_download_cache">Downloads and cache</string>
+    <string name="settings_advanced">Advanced</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_no_results">No matching settings</string>
+    <string name="settings_source_row_limit_help">Limits the visible lines in each source editor field.</string>
+</resources>

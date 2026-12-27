@@ -335,7 +335,7 @@ data class TextChapter(
         }
     }
 
-    fun createLayout(scope: CoroutineScope, book: Book, bookContent: BookContent) {
+    fun createLayout(scope: CoroutineScope, book: Book, bookContent: BookContent, pageAnimation: Int) {
         translationApplied = bookContent.translationApplied
         if (layout != null) {
             throw IllegalStateException("已经排版过了")
@@ -346,6 +346,7 @@ data class TextChapter(
             textPages,
             book,
             bookContent,
+            pageAnimation,
         )
     }
 

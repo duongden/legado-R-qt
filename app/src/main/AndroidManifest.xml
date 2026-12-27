@@ -181,11 +181,12 @@
         </activity>
         <!-- 书籍详情页 -->
         <activity
-            android:name=".ui.book.info.BookInfoActivity"
-            android:launchMode="singleTop" />
-        <activity
             android:name=".ui.book.info.BookInfoComposeActivity"
             android:launchMode="singleTop" />
+        <activity-alias
+            android:name=".ui.book.info.BookInfoActivity"
+            android:targetActivity=".ui.book.info.BookInfoComposeActivity"
+            android:exported="false" />
         <!-- 书籍信息编辑 -->
         <activity
             android:name=".ui.book.info.edit.BookInfoEditActivity"

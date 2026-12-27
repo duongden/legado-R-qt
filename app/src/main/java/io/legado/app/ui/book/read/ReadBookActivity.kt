@@ -15,6 +15,7 @@ import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.media.AudioManager
@@ -114,7 +115,6 @@ import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import io.legado.app.help.config.ReadTipConfig
 import io.legado.app.help.config.ShareNoteTemplateManager
-import io.legado.app.help.config.ThemeConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.readaloud.ReadAloudPlaybackState
 import io.legado.app.help.readaloud.ReadAloudProgressState
@@ -126,6 +126,7 @@ import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
 import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.primaryTextColor
@@ -155,9 +156,12 @@ import io.legado.app.model.localBook.epubcore.font.EpubReaderFontPreparer
 import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeData
+import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeField
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeLegacyFieldPolicy
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeModePolicy
+import io.legado.app.model.localBook.epubcore.layout.EpubReaderWallpaper
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplate
+import io.legado.app.model.localBook.epubcore.template.EpubBookTemplateSelection
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.model.localBook.epubcore.template.EpubTemplateException
 import io.legado.app.model.localBook.epubcore.template.EpubTemplateActiveClock
@@ -285,6 +289,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import com.script.rhino.runScriptWithContext
@@ -324,20 +329,21 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     private val tocActivity =
         registerForActivityResult(TocActivityResult()) {
-            it?.let {
+            it?.let { result ->
                 val keepReadAloudPanel = BaseReadAloudService.isRun &&
                         binding.readAloudPlayerPanel.isExpanded()
-                val chapterIndex = it[0] as Int
-                val chapterPos = it[1] as Int
+                val chapterIndex = result[0] as Int
+                val chapterPos = result[1] as Int
                 if (isEpubCoreMode()) {
                     if (ReadBook.book?.isEpub == true) {
-                        val chapterUrl = (it.getOrNull(5) as? String).orEmpty()
+                        val chapterUrl = (result.getOrNull(5) as? String).orEmpty()
                         val selection = EpubTocNavigationPolicy.selection(
                             chapterIndex = chapterIndex,
                             chapterUrl = chapterUrl,
-                            startFragmentId = it.getOrNull(6) as? String
+                            startFragmentId = result.getOrNull(6) as? String
                         )
-                        openEpubTocChapter(selection.chapterIndex, selection.fragmentId)
+                        val bookmarkPage = if (result.getOrNull(7) == true) chapterPos else null
+                        openEpubTocChapter(selection.chapterIndex, selection.fragmentId, bookmarkPage)
                     } else {
                         ReadBook.saveCurrentBookProgress()
                         openDirectTextChapter(chapterIndex, chapterPos)
@@ -461,11 +467,17 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
     private var justInitData: Boolean = false
     private var syncDialog: AlertDialog? = null
+    private data class ReaderPageModeChange(val animation: Int, val commit: () -> Unit)
+
+    private var nativePageModeJob: Job? = null
+
     private data class EpubCoreNavigationRequest(
         val chapterIndex: Int,
         val resetPageOffset: Boolean,
         val boundaryTransition: Boolean = false,
-        val targetFragmentId: String? = null
+        val targetFragmentId: String? = null,
+        val pageModeChange: ReaderPageModeChange? = null,
+        val bookmarkPage: Int? = null
     )
 
     private data class EpubDirectLoadResult(
@@ -554,7 +566,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     private var epubHostOverlaySettleRunnable: Runnable? = null
     private var libraryCloudSession: LibraryCloudSession? = null
     private var libraryCloudState: LibraryCloudState = LibraryCloudState.DISABLED
-    private var lastReaderNightMode = AppConfig.isNightTheme
+    private val readerConfiguration = Configuration()
     private var lastReaderAppearance = ReadBookConfig.readerAppearance
     private var epubLoadingWindow: EpubLoadingWindowOverlay? = null
 
@@ -630,6 +642,7 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
+        readerConfiguration.setTo(resources.configuration)
         @Suppress("DEPRECATION")
         val restoredParagraphViewport = savedInstanceState?.getParcelable<io.legado.app.ui.book.read.paragraph.ParagraphReadView.Viewport>("paragraphViewport")
         pendingParagraphViewport = restoredParagraphViewport
@@ -706,6 +719,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
 
             override fun onDirectChapterReady(position: EpubDirectPosition) {
+                binding.epubReadView.layoutConfig?.let { upEpubRendererStyle(it.backgroundColor) }
                 epubDirectAutoPager.onPageCommitted(
                     EpubDirectAutoPager.Position(position.chapterIndex, position.pageIndex)
                 )
@@ -741,6 +755,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                     )
                     return
                 }
+                epubCoreForegroundTarget?.pageModeChange?.commit?.invoke()
                 epubCoreSuppressProgressSync = true
                 commitEpubCoreDisplayedChapter(
                     chapterIndex = position.chapterIndex,
@@ -1001,21 +1016,13 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val readerNightMode = if (AppConfig.themeMode == "0") {
-            newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
-        } else {
-            AppConfig.isNightTheme
-        }
-        val readerNightModeChanged = readerNightMode != lastReaderNightMode
-        lastReaderNightMode = readerNightMode
+        // A mode-only change is rendered once, when the kit, palette and menu are ready.
+        // Other changes (rotation, size, locale etc.) still reflow the EPUB viewport.
+        val configChanges = readerConfiguration.updateFrom(newConfig)
+        if (configChanges and ActivityInfo.CONFIG_UI_MODE.inv() == 0) return
         upSystemUiVisibility()
         binding.readView.upStatusBar()
-        if (epubCoreActive) {
-            refreshEpubCoreAfterConfigurationChange()
-        } else if (readerNightModeChanged) {
-            binding.readView.refreshVisualStyle()
-        }
+        if (epubCoreActive) refreshEpubCoreAfterConfigurationChange()
     }
 
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
@@ -1108,6 +1115,11 @@ class ReadBookActivity : BaseReadBookActivity(),
             ImageProvider.clear()
         } else {
             ImageProvider.trimMemory()
+        }
+        if (!epubCoreActive && !paragraphModeActive() && !BaseReadAloudService.isRun) {
+            ReadBook.curTextChapter?.takeIf { it.chapter.index == ReadBook.durChapterIndex }
+                ?.let(binding.readView.curPage::visibleChapterPosition)
+                ?.let { ReadBook.durChapterPos = it }
         }
         ReadBook.saveRead()
         ReadBook.cancelPreDownloadTask()
@@ -1338,7 +1350,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             R.id.menu_epub_schedule_mode -> showEpubCoreScheduleModeDialog()
             R.id.menu_read_menu_edit -> startActivity<ReadMenuButtonManageActivity>()
 
-            R.id.menu_page_anim -> showPageAnimConfig(::applyPageAnimationChange)
+            R.id.menu_page_anim -> showPageAnimConfig()
 
             R.id.menu_log -> showDialogFragment<AppLogDialog>()
             R.id.menu_toc_regex -> showDialogFragment(
@@ -2584,41 +2596,76 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
-    fun applyPageAnimationChange(previousPageAnim: Int) {
-        runOnUiThread {
-            val nextPageAnim = ReadBook.pageAnim()
-            if (nextPageAnim == previousPageAnim) return@runOnUiThread
-            if (!isEpubCoreMode()) {
-                binding.readView.upPageAnim()
-                ReadBook.relayoutCurrentContent("page-anim")
-                return@runOnUiThread
-            }
-            val currentScrollMode = binding.epubReadView.layoutConfig
-                ?.takeIf { epubCoreActive && binding.epubReadView.hasDirectContent }
-                ?.scrollMode
-            val requiresLayoutReload = currentScrollMode?.let {
-                it != (nextPageAnim == PageAnim.scrollPageAnim)
-            }
-                ?: EpubDirectPageAnimationPolicy.requiresLayoutReload(
-                    previousPageAnim = previousPageAnim,
-                    nextPageAnim = nextPageAnim
+    internal override fun changeReaderPageMode(animation: Int, commit: () -> Unit) {
+        val book = ReadBook.book ?: return
+        if (nativePageModeJob?.isActive == true || epubCoreForegroundTarget?.pageModeChange != null) {
+            toastOnUi(R.string.loading)
+            return
+        }
+        val previousAnimation = ReadBook.pageAnim()
+        val direct = isEpubCoreMode()
+        val displayed = binding.epubReadView.currentPage()?.takeIf { direct && epubCoreActive }
+        val previousScroll = if (displayed != null) {
+            binding.epubReadView.layoutConfig?.scrollMode ?: (previousAnimation == PageAnim.scrollPageAnim)
+        } else if (direct) {
+            previousAnimation == PageAnim.scrollPageAnim
+        } else {
+            binding.readView.isScroll
+        }
+        val needsRelayout = EpubDirectPageAnimationPolicy.requiresLayoutReload(
+            if (previousScroll) PageAnim.scrollPageAnim else PageAnim.slidePageAnim, animation
+        )
+        if (direct) {
+            if (needsRelayout && displayed != null) {
+                if (epubCoreLoading) {
+                    toastOnUi(R.string.loading)
+                    return
+                }
+                loadEpubCoreContent(
+                    targetChapterIndex = displayed.chapterIndex,
+                    resetPageOffset = false,
+                    pageModeChange = ReaderPageModeChange(animation, commit)
                 )
-            if (!requiresLayoutReload) {
-                if (epubCoreActive || epubCoreLoading) {
-                    binding.epubReadView.refreshDirectPageAnimationStyle()
-                } else {
+            } else {
+                commit()
+                if (needsRelayout || !epubCoreActive && !epubCoreLoading) {
                     loadEpubCoreContent(resetPageOffset = false)
+                } else {
+                    binding.epubReadView.refreshDirectPageAnimationStyle()
                 }
-                return@runOnUiThread
             }
+            return
+        }
 
-            cancelEpubCorePrefetch()
-            when {
-                epubCoreLoading -> loadEpubCoreContent(resetPageOffset = false)
-                epubCoreActive && binding.epubReadView.hasDirectContent -> {
-                    applyEpubRendererStyleOnly()
-                }
-                else -> loadEpubCoreContent(resetPageOffset = false)
+        val current = ReadBook.curTextChapter
+        if (!needsRelayout || current == null) {
+            commit()
+            if (animation != previousAnimation || needsRelayout) binding.readView.upPageAnim()
+            if (needsRelayout) ReadBook.relayoutCurrentContent("page-anim")
+            return
+        }
+        binding.readView.pageDelegate?.abortAnim()
+        if (ReadBook.curTextChapter !== current || ReadBook.durChapterIndex != current.chapter.index) return
+        nativePageModeJob = lifecycleScope.launch {
+            try {
+                val replacement = withTimeoutOrNull(EPUB_PREPARE_TIMEOUT_MS) {
+                    ReadBook.prepareNativePageMode(book, current, animation)
+                } ?: error("Reader page mode layout timed out")
+                if (ReadBook.book !== book || ReadBook.curTextChapter !== current ||
+                    ReadBook.durChapterIndex != current.chapter.index || ReadBook.pageAnim() != previousAnimation
+                ) return@launch
+
+                val position = binding.readView.curPage.visibleChapterPosition(current) ?: ReadBook.durChapterPos
+                commit()
+                ReadBook.installNativePageMode(replacement, position)
+                binding.readView.upPageAnim()
+                pageChanged()
+                ReadBook.saveRead()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.putDebug("Reader page mode layout failed", e)
+                toastOnUi(R.string.reader_page_mode_change_failed)
             }
         }
     }
@@ -2686,7 +2733,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         resetPageOffset: Boolean = true,
         boundaryTransition: Boolean = false,
         onFinish: (() -> Unit)? = null,
-        targetFragmentId: String? = null
+        targetFragmentId: String? = null,
+        pageModeChange: ReaderPageModeChange? = null,
+        bookmarkPage: Int? = null
     ) {
         val book = ReadBook.book
         if (book?.usesDirectReader != true) {
@@ -2700,7 +2749,9 @@ class ReadBookActivity : BaseReadBookActivity(),
             resetPageOffset = resetPageOffset,
             boundaryTransition = boundaryTransition,
             onFinish = onFinish,
-            targetFragmentId = targetFragmentId
+            targetFragmentId = targetFragmentId,
+            pageModeChange = pageModeChange,
+            bookmarkPage = bookmarkPage
         )
     }
 
@@ -2710,7 +2761,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         resetPageOffset: Boolean,
         boundaryTransition: Boolean,
         onFinish: (() -> Unit)?,
-        targetFragmentId: String?
+        targetFragmentId: String?,
+        pageModeChange: ReaderPageModeChange?,
+        bookmarkPage: Int?
     ) {
         epubDirectLinkRequestSeq++
         val book = ReadBook.book?.takeIf { it.usesDirectReader } ?: run {
@@ -2720,7 +2773,7 @@ class ReadBookActivity : BaseReadBookActivity(),
         cancelPendingReaderChapterRequest()
         if (!ensureReaderChapterSnapshot(book) {
                 loadDirectEpubContent(relativePosition, targetChapterIndex, resetPageOffset,
-                    boundaryTransition, onFinish, targetFragmentId)
+                    boundaryTransition, onFinish, targetFragmentId, pageModeChange, bookmarkPage)
             }) return
         updateEpubReaderChromeData()
         val pendingRequest = epubCoreForegroundTarget?.takeIf {
@@ -2755,6 +2808,9 @@ class ReadBookActivity : BaseReadBookActivity(),
         val effectiveResetPageOffset = navigationTarget.resetPageOffset
         val effectiveBoundaryTransition = navigationTarget.boundaryTransition
         val effectiveTargetFragmentId = navigationTarget.fragmentId
+        val effectiveBookmarkPage = if (book.isEpub) {
+            (bookmarkPage ?: pendingRequest?.bookmarkPage)?.coerceAtLeast(0)
+        } else null
         val resolvedChapterIndex = resolveReadableEpubChapterIndex(
             navigationTarget.chapterIndex,
             preferredDirection
@@ -2762,13 +2818,17 @@ class ReadBookActivity : BaseReadBookActivity(),
         // Sequential boundary navigation is an identity-preserving transaction. If the
         // current direct session cannot confirm the exact stored target, abort instead of
         // remapping it to a nearby chapter.
-        val chapterIndex = if (effectiveBoundaryTransition) {
+        val chapterIndex = if (effectiveBoundaryTransition || pageModeChange != null || effectiveBookmarkPage != null) {
             resolvedChapterIndex?.takeIf { it == navigationTarget.chapterIndex }
         } else {
             resolvedChapterIndex
         } ?: run {
             binding.epubReadView.cancelPendingBoundaryTurn()
-            if (!book.isEpub && targetChapterIndex != null) toastOnUi("章节目录已更新，请重新选择章节")
+            if (pageModeChange != null) {
+                toastOnUi(R.string.reader_page_mode_change_failed)
+            } else if (!book.isEpub && targetChapterIndex != null) {
+                toastOnUi("章节目录已更新，请重新选择章节")
+            }
             onFinish?.invoke()
             return
         }
@@ -2776,7 +2836,9 @@ class ReadBookActivity : BaseReadBookActivity(),
             chapterIndex = chapterIndex,
             resetPageOffset = effectiveResetPageOffset,
             boundaryTransition = effectiveBoundaryTransition,
-            targetFragmentId = effectiveTargetFragmentId
+            targetFragmentId = effectiveTargetFragmentId,
+            pageModeChange = pageModeChange,
+            bookmarkPage = effectiveBookmarkPage
         )
         // Boundary navigation should consume the already-warmed neighbour.
         // Other navigation invalidates prefetch because its target/config may differ.
@@ -2810,7 +2872,9 @@ class ReadBookActivity : BaseReadBookActivity(),
                     resetPageOffset = effectiveResetPageOffset,
                     boundaryTransition = effectiveBoundaryTransition,
                     onFinish = onFinish,
-                    targetFragmentId = effectiveTargetFragmentId
+                    targetFragmentId = effectiveTargetFragmentId,
+                    pageModeChange = pageModeChange,
+                    bookmarkPage = effectiveBookmarkPage
                 )
             }
             return
@@ -2834,7 +2898,8 @@ class ReadBookActivity : BaseReadBookActivity(),
                 it.pageHeightPx == binding.epubReadView.height
         }
         val baseConfig = reusableBoundaryConfig ?: buildEpubCoreLayoutConfig(
-            backgroundColor = prepareEpubReaderBackground()
+            backgroundColor = prepareEpubReaderBackground(),
+            pageAnimation = pageModeChange?.animation ?: ReadBook.pageAnim()
         )
         requestedReaderTemplate = baseConfig.readerTemplate
         val visualRestoreProgress = binding.epubReadView.currentPage()
@@ -2854,6 +2919,9 @@ class ReadBookActivity : BaseReadBookActivity(),
             showInitialEpubCoreLoadingPage(baseConfig)
         }
         epubCoreLoadJob = lifecycleScope.launch(IO) {
+            val modePositionFragment = if (pageModeChange != null) withContext(Main.immediate) {
+                withTimeoutOrNull(500) { binding.epubReadView.captureModePosition(chapterIndex) }
+            } else null
             var failureStage = "open-session"
             val result = runCatching {
                 failureStage = "prepare-reader-font"
@@ -2926,24 +2994,32 @@ class ReadBookActivity : BaseReadBookActivity(),
                             chapterIndex = chapterIndex,
                             directChapterLength = chapter.plainText.length
                         )
-                        val initialPage = if (!book.isEpub || readAloudProgress != null || effectiveResetPageOffset) {
-                            0
-                        } else {
-                            ReadBook.durChapterPos.coerceAtLeast(0)
+                        val initialPage = when {
+                            effectiveBookmarkPage != null -> effectiveBookmarkPage
+                            !book.isEpub || readAloudProgress != null || effectiveResetPageOffset -> 0
+                            else -> ReadBook.durChapterPos.coerceAtLeast(0)
                         }
-                        val initialFragmentId = loadResult.textPosition?.let { "__legado_text_" + it }
-                            ?: EpubDirectInitialFragmentPolicy.resolve(
-                            requestedFragmentId = effectiveTargetFragmentId,
-                            chapterStartFragmentId = chapter.startFragmentId,
-                            resetPageOffset = effectiveResetPageOffset
-                        )
+                        val initialFragmentId = if (effectiveBookmarkPage == null) {
+                            modePositionFragment
+                                ?: loadResult.textPosition?.let { "__legado_text_" + it }
+                                ?: EpubDirectInitialFragmentPolicy.resolve(
+                                    requestedFragmentId = effectiveTargetFragmentId,
+                                    chapterStartFragmentId = chapter.startFragmentId,
+                                    resetPageOffset = effectiveResetPageOffset
+                                )
+                        } else null
                         binding.epubReadView.showDirectChapter(
                             session = session,
                             chapter = chapter,
                             config = config,
                             initialPageIndex = initialPage,
                             openAtEnd = openAtEnd,
-                            initialProgress = if (book.isEpub) readAloudProgress ?: visualRestoreProgress else null,
+                            initialProgress = when {
+                                effectiveBookmarkPage != null -> null
+                                pageModeChange != null -> visualRestoreProgress
+                                book.isEpub -> readAloudProgress ?: visualRestoreProgress
+                                else -> null
+                            },
                             initialFragmentId = initialFragmentId,
                             boundaryTransition = effectiveBoundaryTransition
                         )
@@ -2998,6 +3074,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             )
             return
         }
+        val changingPageMode = epubCoreForegroundTarget?.pageModeChange != null
         cancelEpubCoreLoadTimeout()
         epubDirectAutoPager.onTurnFailed()
         binding.epubReadView.cancelPendingBoundaryTurn()
@@ -3020,8 +3097,12 @@ class ReadBookActivity : BaseReadBookActivity(),
         binding.epubReadView.clearLoading()
         when (failureAction) {
             EpubDirectRenderFailurePolicy.Action.KeepVisibleDocument -> {
-                binding.epubReadView.clearLoading()
-                toastOnUi(diagnosticMessage.take(240))
+                binding.epubReadView.restoreCommittedLayoutConfig()
+                if (changingPageMode) {
+                    toastOnUi(R.string.reader_page_mode_change_failed)
+                } else {
+                    toastOnUi(diagnosticMessage.take(240))
+                }
             }
             EpubDirectRenderFailurePolicy.Action.ShowError -> {
                 binding.epubReadView.setError(getString(R.string.error) + "\n" + diagnosticMessage)
@@ -3033,12 +3114,11 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     private fun selectedReaderTemplate(): EpubReaderTemplate? {
-        if (ReadBookConfig.usesAppAppearance) return null
-        ReadBook.book?.takeIf { it.isEpub }?.let { book ->
-            val id = book.readConfig?.epubReaderTemplateId?.takeIf { it.isNotBlank() } ?: return null
+        val book = ReadBook.book ?: return null
+        val id = EpubBookTemplateSelection.activeId(book) ?: return null
+        if (book.isEpub || ReadBookConfig.config.readerTemplateId.isBlank()) {
             return EpubReaderTemplateStore.resolve(id)
         }
-        if (ReadBook.book?.isEpub != false) return null
         return runCatching { EpubReaderTemplateStore.ensureReaderSelection() }.getOrElse {
             // A damaged library must not re-enable native typography or overwrite user code.
             AppLog.putDebug("读取页面模板失败，使用内置花间书页", it)
@@ -3194,7 +3274,6 @@ class ReadBookActivity : BaseReadBookActivity(),
 
     private fun applyEpubRendererStyleOnly() {
         val backgroundColor = prepareEpubReaderBackground()
-        upEpubRendererStyle(backgroundColor)
         val fontSource = ReadBookConfig.textFont.takeIf { selectedReaderTemplate() == null }.orEmpty()
         val preparedFont = if (fontSource.isBlank()) {
             null
@@ -3322,9 +3401,6 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
         if (values.contains(0)) {
             upSystemUiVisibility()
-        }
-        if (values.contains(1)) {
-            refreshEpubReaderBackgroundImmediately()
         }
         if (values.any { it == 8 || it == 10 }) {
             ChapterProvider.upStyle()
@@ -3462,29 +3538,13 @@ class ReadBookActivity : BaseReadBookActivity(),
         }
     }
 
-    private fun buildEpubCoreLayoutConfig(backgroundColor: Int): EpubCoreLayoutConfig {
+    private fun buildEpubCoreLayoutConfig(
+        backgroundColor: Int,
+        pageAnimation: Int = ReadBook.pageAnim()
+    ): EpubCoreLayoutConfig {
         val view = binding.epubReadView
         val template = selectedReaderTemplate()
-        val scrollMode = ReadBook.pageAnim() == PageAnim.scrollPageAnim
-        val displayCutout = if (template != null || AppConfig.paddingDisplayCutouts || ReadBookConfig.usesAppAppearance) {
-            ViewCompat.getRootWindowInsets(view)?.let { insets ->
-                if (ReadBookConfig.usesAppAppearance && template == null) {
-                    val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                    val gestures = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures())
-                    val origin = IntArray(2)
-                    view.getLocationInWindow(origin)
-                    val resolved = EpubTemplateSafeAreaPolicy.resolve(
-                        window.decorView.width.coerceAtLeast(origin[0] + view.width),
-                        window.decorView.height.coerceAtLeast(origin[1] + view.height),
-                        origin[0], origin[1], view.width, view.height,
-                        EpubTemplateSafeAreaPolicy.Insets(safe.left, safe.top, safe.right, maxOf(safe.bottom, gestures.bottom))
-                    )
-                    androidx.core.graphics.Insets.of(resolved.left, resolved.top, resolved.right, resolved.bottom)
-                } else insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            }
-        } else {
-            null
-        }
+        val scrollMode = pageAnimation == PageAnim.scrollPageAnim
         if (template != null) {
             val insets = ViewCompat.getRootWindowInsets(view)?.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -3507,6 +3567,7 @@ class ReadBookActivity : BaseReadBookActivity(),
                 readerTemplateNightMode = AppConfig.isNightTheme
             ), resources.displayMetrics.density)
         }
+        val safe = view.readerViewportInsets(compactGestureBottom = true)
         val textPaint = TextPaint().apply {
             isAntiAlias = true
             color = ReadBookConfig.textColor
@@ -3534,10 +3595,10 @@ class ReadBookActivity : BaseReadBookActivity(),
             readerPaddingTopPx = if (scrollMode) 0 else ReadBookConfig.paddingTop.dpToPx(),
             readerPaddingRightPx = ReadBookConfig.paddingRight.dpToPx(),
             readerPaddingBottomPx = if (scrollMode) 0 else ReadBookConfig.paddingBottom.dpToPx(),
-            readerSafeInsetLeftPx = displayCutout?.left ?: 0,
-            readerSafeInsetTopPx = displayCutout?.top ?: 0,
-            readerSafeInsetRightPx = displayCutout?.right ?: 0,
-            readerSafeInsetBottomPx = displayCutout?.bottom ?: 0,
+            readerSafeInsetLeftPx = safe.left,
+            readerSafeInsetTopPx = safe.top,
+            readerSafeInsetRightPx = safe.right,
+            readerSafeInsetBottomPx = safe.bottom,
             paragraphSpacingPx = textHeightPx * ReadBookConfig.pageParagraphSpacing / 10f,
             paragraphIndentPx = paragraphIndentPx,
             textPaint = textPaint,
@@ -3549,12 +3610,21 @@ class ReadBookActivity : BaseReadBookActivity(),
             lineHeightPx = textHeightPx * ReadBookConfig.lineSpacingExtra / 10f,
             scrollMode = scrollMode,
             backgroundColor = backgroundColor,
-            selectionColor = ContextCompat.getColor(this, R.color.btn_bg_press_2),
+            selectionColor = ReadBookConfig.pageSelectionColor(this),
             readerBackgroundImage = epubReaderUsesImageBackground(),
+            readerWallpaper = if (epubReaderUsesImageBackground()) {
+                ReadBookConfig.bg?.constantState?.let {
+                    EpubReaderWallpaper(
+                        sourceRevision = ReadBookConfig.pageBackgroundImageRevision(),
+                        drawableState = it,
+                        alpha = ReadBookConfig.bgAlpha.coerceIn(0, 100) * 255 / 100
+                    )
+                }
+            } else null,
             readerChrome = buildEpubReaderChromeConfig(),
-            chapterHeader = ReadBook.book?.takeIf { ReadBookConfig.usesAppAppearance }?.let {
-                ReaderChapterHeader.create(this, it.name)
-            }
+            chapterHeader = if (ReadBookConfig.usesCompactChapterTitle) {
+                ReaderChapterHeader.create(this, ReadBook.book?.name.orEmpty())
+            } else null
         )
     }
 
@@ -3573,12 +3643,17 @@ class ReadBookActivity : BaseReadBookActivity(),
                 advancedMode = ReadTipConfig.FOOTER_MODE_ADVANCED
             )
         }
-        val headerEnabled = when (headerMode) {
-            ReadTipConfig.HEADER_MODE_SHOW -> true
-            ReadTipConfig.HEADER_MODE_STATUS -> !ReadBookConfig.hideStatusBar
-            else -> false
-        }
-        val footerEnabled = footerMode == ReadTipConfig.FOOTER_MODE_SHOW
+        val headerLeft = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderLeft)
+        val headerCenter = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderMiddle)
+        val headerRight = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderRight)
+        val headerEnabled = listOf(headerLeft, headerCenter, headerRight).any { it != EpubReaderChromeField.NONE } &&
+            (headerMode == ReadTipConfig.HEADER_MODE_SHOW ||
+                (headerMode == ReadTipConfig.HEADER_MODE_STATUS && !ReadBookConfig.hideStatusBar))
+        val footerLeft = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterLeft)
+        val footerCenter = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterMiddle)
+        val footerRight = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterRight)
+        val footerEnabled = footerMode == ReadTipConfig.FOOTER_MODE_SHOW &&
+            listOf(footerLeft, footerCenter, footerRight).any { it != EpubReaderChromeField.NONE }
         if (!headerEnabled && !footerEnabled) return EpubReaderChromeConfig.DISABLED
 
         val textSizePx = (if (ReadBookConfig.usesAppAppearance) 10f else 12f).spToPx()
@@ -3636,6 +3711,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             footerPaddingTopPx = footerPaddingTopPx,
             footerPaddingRightPx = footerPaddingRightPx,
             footerPaddingBottomPx = footerPaddingBottomPx,
+            footerLabelGapPx = resources.getDimensionPixelSize(R.dimen.reader_footer_label_gap),
             textSizePx = textSizePx,
             textColor = textColor,
             dividerColor = dividerColor,
@@ -3643,12 +3719,12 @@ class ReadBookActivity : BaseReadBookActivity(),
             footerDividerEnabled = ReadBookConfig.showFooterLine && !ReadBookConfig.usesAppAppearance,
             backgroundColor = Color.TRANSPARENT,
             backgroundAlpha = 0f,
-            headerLeft = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderLeft),
-            headerCenter = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderMiddle),
-            headerRight = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipHeaderRight),
-            footerLeft = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterLeft),
-            footerCenter = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterMiddle),
-            footerRight = EpubReaderChromeLegacyFieldPolicy.resolve(ReadTipConfig.tipFooterRight),
+            headerLeft = headerLeft,
+            headerCenter = headerCenter,
+            headerRight = headerRight,
+            footerLeft = footerLeft,
+            footerCenter = footerCenter,
+            footerRight = footerRight,
             geometryRevision = geometryRevision
         )
     }
@@ -3680,20 +3756,10 @@ class ReadBookActivity : BaseReadBookActivity(),
         binding.epubReadView.invalidate()
     }
 
-    private fun refreshEpubReaderBackgroundImmediately() {
-        val backgroundColor = prepareEpubReaderBackground()
-        upEpubRendererStyle(backgroundColor)
-        val currentConfig = binding.epubReadView.layoutConfig ?: return
-        binding.epubReadView.refreshDirectReaderBackground(
-            currentConfig.copy(
-                backgroundColor = backgroundColor,
-                readerBackgroundImage = epubReaderUsesImageBackground()
-            )
-        )
-    }
-
     private fun prepareEpubReaderBackground(): Int {
-        if (selectedReaderTemplate() != null) return android.graphics.Color.WHITE
+        if (selectedReaderTemplate() != null) {
+            return EpubTemplateLayoutPolicy.surfaceColor(AppConfig.isNightTheme)
+        }
         val metrics = resources.displayMetrics
         val width = binding.epubReadView.width.takeIf { it > 0 } ?: metrics.widthPixels
         val height = binding.epubReadView.height.takeIf { it > 0 } ?: metrics.heightPixels
@@ -3707,24 +3773,23 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     private fun epubReaderBackgroundColor(): Int {
-        if (selectedReaderTemplate() != null) return android.graphics.Color.WHITE
         return ReadBookConfig.solidPageBackgroundColor()
             ?: ReadBookConfig.bgMeanColor.takeIf {
-                ReadBookConfig.pageHasImageBackground && android.graphics.Color.alpha(it) > 0
+                Color.alpha(it) > 0
             }
-            ?: android.graphics.Color.rgb(250, 248, 241)
+            ?: ContextCompat.getColor(this, R.color.background)
     }
 
-    private fun epubCoreReaderFontName(): String? {
-        return if (ReadBookConfig.textFont.isBlank()) {
-            if (ReadBookConfig.usesAppAppearance) return if (ReadBookConfig.editorialAppearance) "serif" else "sans-serif"
-            when (AppConfig.systemTypefaces) {
-                1 -> "serif"
-                2 -> "monospace"
-                else -> "sans-serif"
-            }
-        } else {
-            "legado-reader-font"
+    private fun epubCoreReaderFontName(): String {
+        if (ReadBookConfig.textFont.isNotBlank()) return "legado-reader-font"
+        if (ReadBookConfig.usesBundledReadingSans) return ReadingSans.FAMILY
+        if (ReadBookConfig.usesAppAppearance) {
+            return if (ReadBookConfig.editorialAppearance) "serif" else "sans-serif"
+        }
+        return when (AppConfig.systemTypefaces) {
+            1 -> "serif"
+            2 -> "monospace"
+            else -> "sans-serif"
         }
     }
 
@@ -3791,21 +3856,23 @@ class ReadBookActivity : BaseReadBookActivity(),
         index: Int,
         resetPageOffset: Boolean,
         boundaryTransition: Boolean = false,
-        targetFragmentId: String? = null
+        targetFragmentId: String? = null,
+        bookmarkPage: Int? = null
     ) {
         val chapterIndex = if (boundaryTransition || ReadBook.book?.isEpub == false) {
             index.takeIf { it >= 0 } ?: return
         } else {
             index.coerceIn(0, (ReadBook.chapterSize - 1).coerceAtLeast(0))
         }
-        if (!BaseReadAloudService.isRun) {
+        if (bookmarkPage == null && !BaseReadAloudService.isRun) {
             ReadBook.durChapterPos = if (resetPageOffset) 0 else ReadBook.durChapterPos
         }
         loadEpubCoreContent(
             targetChapterIndex = chapterIndex,
             resetPageOffset = resetPageOffset,
             boundaryTransition = boundaryTransition,
-            targetFragmentId = targetFragmentId
+            targetFragmentId = targetFragmentId,
+            bookmarkPage = bookmarkPage
         )
     }
 
@@ -3948,7 +4015,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         navigationMode: EpubCoreNavigationMode,
         boundaryTransition: Boolean = false,
         targetFragmentId: String? = null,
-        fromReadAloud: Boolean = false
+        fromReadAloud: Boolean = false,
+        bookmarkPage: Int? = null
     ) {
         if (!fromReadAloud) {
             ReadBook.markReadAloudUserNavigation()
@@ -3974,6 +4042,10 @@ class ReadBookActivity : BaseReadBookActivity(),
             chapterIndex == currentRealPage?.chapterIndex &&
             !epubCoreLoading
         ) {
+            if (bookmarkPage != null) {
+                skipToEpubCorePage(bookmarkPage)
+                return
+            }
             if (!targetFragmentId.isNullOrBlank()) {
                 val navigationSeq = ++epubDirectLinkRequestSeq
                 val scheduled = binding.epubReadView.navigateDirectToFragment(targetFragmentId) { success ->
@@ -4019,7 +4091,8 @@ class ReadBookActivity : BaseReadBookActivity(),
             index = chapterIndex,
             resetPageOffset = resetPageOffset,
             boundaryTransition = boundaryTransition,
-            targetFragmentId = targetFragmentId
+            targetFragmentId = targetFragmentId,
+            bookmarkPage = bookmarkPage
         )
     }
 
@@ -5154,8 +5227,8 @@ class ReadBookActivity : BaseReadBookActivity(),
         WindowCompat.getInsetsController(window, binding.root).isAppearanceLightNavigationBars = light
     }
 
-    override fun onNightThemeChanged() = binding.run {
-        ThemeConfig.applyTheme(this@ReadBookActivity)
+    private fun refreshReadModeAppearance() = binding.run {
+        readView.upStatusBar()
         readMenu.reset()
         if (epubCoreActive) {
             if (epubReadView.width > 0 && epubReadView.height > 0) {
@@ -5758,10 +5831,10 @@ class ReadBookActivity : BaseReadBookActivity(),
     /**
      * colorSelectDialog
      */
-    override fun onColorSelected(dialogId: Int, color: Int) = ReadBookConfig.durConfig.run {
+    override fun onColorSelected(dialogId: Int, color: Int) {
         when (dialogId) {
             TEXT_COLOR -> {
-                setCurTextColor(color)
+                ReadBookConfig.setPageTextColor(color)
                 postEvent(EventBus.UP_CONFIG, arrayListOf(2, 6, 9, 11))
                 if (AppConfig.readBarStyleFollowPage) {
                     postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
@@ -5769,7 +5842,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
 
             TEXT_ACCENT_COLOR -> {
-                setCurTextAccentColor(color)
+                ReadBookConfig.setPageAccentColor(color)
                 postEvent(EventBus.UP_CONFIG, arrayListOf(2, 6, 9, 11))
                 if (AppConfig.readBarStyleFollowPage) {
                     postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
@@ -5777,7 +5850,7 @@ class ReadBookActivity : BaseReadBookActivity(),
             }
 
             BG_COLOR -> {
-                setCurBg(0, "#${color.hexString}")
+                ReadBookConfig.setPageBackground(0, "#${color.hexString}")
                 postEvent(EventBus.UP_CONFIG, arrayListOf(1))
                 if (AppConfig.readBarStyleFollowPage) {
                     postEvent(EventBus.UPDATE_READ_ACTION_BAR, true)
@@ -5839,7 +5912,8 @@ class ReadBookActivity : BaseReadBookActivity(),
     /* 进度条跳转到指定章节 */
     private fun openEpubTocChapter(
         index: Int,
-        targetFragmentId: String?
+        targetFragmentId: String?,
+        bookmarkPage: Int?
     ) {
         ReadBook.saveCurrentBookProgress()
         // The selected index belongs to the persisted chapter list. The Direct
@@ -5849,7 +5923,8 @@ class ReadBookActivity : BaseReadBookActivity(),
             index = index,
             resetPageOffset = true,
             navigationMode = EpubCoreNavigationMode.ExplicitReplace,
-            targetFragmentId = targetFragmentId
+            targetFragmentId = targetFragmentId,
+            bookmarkPage = bookmarkPage
         )
     }
 
@@ -6183,7 +6258,7 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun showPageAnim() {
-        showPageAnimConfig(::applyPageAnimationChange)
+        showPageAnimConfig()
     }
 
     override fun editMenu() {
@@ -6449,6 +6524,9 @@ class ReadBookActivity : BaseReadBookActivity(),
     }
 
     override fun observeLiveBus() = binding.run {
+        observeEvent<Boolean>(EventBus.DISPLAY_MODE_APPLIED) {
+            refreshReadModeAppearance()
+        }
         observeEvent<String>(EventBus.TIME_CHANGED) {
             readView.upTime()
             updateEpubReaderChromeData()

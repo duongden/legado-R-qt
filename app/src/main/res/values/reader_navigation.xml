@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_toc_chapters">Chapters</string>
+    <string name="reader_close_list_search">Close search</string>
+    <string name="reader_current_chapter">Current chapter</string>
+    <string name="reader_chapter_online">Online chapter</string>
+    <string name="reader_list_no_matches">No matches</string>
+    <string name="reader_no_bookmarks">No bookmarks</string>
+    <string name="reader_search_failed">Unable to search this book</string>
+    <string name="reader_search_invalid_regex">Invalid regular expression</string>
+    <string name="reader_previous_result">Previous result</string>
+    <string name="reader_next_result">Next result</string>
+    <string name="reader_search_results">Results</string>
+    <plurals name="reader_search_matches">
+        <item quantity="one">%d match</item>
+        <item quantity="other">%d matches</item>
+    </plurals>
+    <string name="reader_toolbar_add_bookmark">Add bookmark</string>
+    <string name="reader_toolbar_refresh_options">Refresh options</string>
+    <string name="reader_toolbar_switch_source">Switch book source</string>
+    <string name="reader_toolbar_switch_chapter_source">Switch current chapter source</string>
+    <string name="reader_toolbar_open_chapter">Open chapter from source</string>
+    <string name="reader_toolbar_open_external">Open in external browser</string>
+    <string name="reader_toolbar_cloud_error">Connection error</string>
+    <string name="reader_toolbar_cloud_debug">Cloud library diagnostics</string>
+    <string name="reader_toolbar_refresh_cloud">Refresh cloud library</string>
+    <string name="reader_toolbar_custom_secondary">Secondary source action</string>
+    <string name="reader_toolbar_auto_page">Auto page turn</string>
+    <string name="reader_toolbar_assistant">Reading assistant</string>
+    <string name="reader_toolbar_ai_summary">AI summary</string>
+    <string name="reader_layout_settings">Reading layout</string>
+    <string name="reader_layout_text">Text and spacing</string>
+    <string name="reader_layout_margins">Page margins</string>
+    <string name="reader_layout_chrome">Header and footer</string>
+    <string name="reader_layout_chinese">Chinese conversion</string>
+    <string name="reader_profile_weread">WeRead</string>
+    <string name="reader_profile_preset">Preset %1$d</string>
+</resources>

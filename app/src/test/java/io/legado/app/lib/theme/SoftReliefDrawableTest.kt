@@ -78,14 +78,31 @@ class SoftReliefDrawableTest {
         assertEquals(Color.TRANSPARENT, tab.getPixel(211, 80))
     }
 
+    @Test
+    fun compactPressedFaceKeepsTheRaisedFootprint() {
+        for (night in listOf(false, true)) {
+            AppConfig.themeMode = if (night) "2" else "1"
+            val raised = render(150, 82, depth = 12f)
+            val pressed = render(150, 82, recessed = true, insetFace = true, depth = 12f)
+            fun faceStart(frame: Bitmap): Int =
+                (0 until frame.height / 2).first { Color.alpha(frame.getPixel(frame.width / 2, it)) >= 250 }
+            assertTrue(abs(faceStart(raised) - faceStart(pressed)) <= 1)
+            assertEquals(0, Color.alpha(pressed.getPixel(75, 1)))
+            assertEquals(0, Color.alpha(raised.getPixel(149, 81)))
+            assertTrue(pressed.getPixel(75, 22) != raised.getPixel(75, 22))
+        }
+    }
+
     private fun render(
         width: Int,
         height: Int,
         recessed: Boolean = false,
-        color: Int = Color.rgb(231, 237, 247)
+        color: Int = Color.rgb(231, 237, 247),
+        insetFace: Boolean = !recessed,
+        depth: Float = 18f
     ): Bitmap {
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        SoftReliefDrawable(color, 34f, 18f, recessed).apply {
+        SoftReliefDrawable(color, 34f, depth, recessed, insetFace).apply {
             setBounds(0, 0, width, height)
             draw(Canvas(result))
         }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_list_no_matches">未找到匹配项</string>
+    <string name="reader_no_bookmarks">暂无书签</string>
+    <string name="reader_search_failed">无法在此书中搜索</string>
+    <string name="reader_search_invalid_regex">正则表达式无效</string>
+    <string name="reader_previous_result">上一个结果</string>
+    <string name="reader_next_result">下一个结果</string>
+    <string name="reader_search_results">搜索结果</string>
+    <plurals name="reader_search_matches">
+        <item quantity="other">%d 个结果</item>
+    </plurals>
+</resources>

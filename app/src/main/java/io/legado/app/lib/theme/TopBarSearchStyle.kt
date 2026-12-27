@@ -20,6 +20,7 @@ object TopBarSearchStyle {
     }
 
     fun surfaceColor(context: Context): Int {
+        if (context.usesDefaultAppColors()) return context.themeSearchFieldBackgroundColorOrDefault()
         val configured = context.themeSearchFieldBackgroundColorOrNull()
         if (configured != null) {
             val alpha = if (AppConfig.isNightTheme) 0.42f else 0.18f
@@ -37,6 +38,9 @@ object TopBarSearchStyle {
     }
 
     fun pressedSurfaceColor(context: Context): Int {
+        if (context.usesDefaultAppColors()) {
+            return ColorUtils.blendARGB(context.themeSearchFieldBackgroundColorOrDefault(), context.accentColor, 0.12f)
+        }
         val configured = context.themeSearchFieldBackgroundColorOrNull()
         if (configured != null) {
             val alpha = if (AppConfig.isNightTheme) 0.50f else 0.28f

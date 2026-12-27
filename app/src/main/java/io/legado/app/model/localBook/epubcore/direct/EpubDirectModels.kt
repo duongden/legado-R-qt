@@ -368,7 +368,7 @@ class EpubDirectSession internal constructor(
         append(config.alignment).append('|').append(config.textFullJustify).append('|')
         append(config.textBottomJustify).append('|')
         append(config.scrollMode).append('|').append(config.backgroundColor).append('|')
-        append(config.readerBackgroundImage)
+        append(config.selectionColor).append('|').append(config.readerBackgroundImage)
         config.readerChromeGeometryKey.takeIf { it.isNotEmpty() }?.let {
             append('|').append(it)
         }

@@ -24,6 +24,7 @@ data class EpubReaderChromeConfig(
     val footerPaddingTopPx: Int = 0,
     val footerPaddingRightPx: Int = 0,
     val footerPaddingBottomPx: Int = 0,
+    val footerLabelGapPx: Int = 0,
     val textSizePx: Float = 12f,
     val textColor: Int = Color.TRANSPARENT,
     val dividerColor: Int = Color.TRANSPARENT,
@@ -68,6 +69,7 @@ data class EpubReaderChromeConfig(
             footerPaddingTopPx = footerPaddingTopPx.coerceAtLeast(0),
             footerPaddingRightPx = footerPaddingRightPx.coerceAtLeast(0),
             footerPaddingBottomPx = footerPaddingBottomPx.coerceAtLeast(0),
+            footerLabelGapPx = footerLabelGapPx.coerceAtLeast(0),
             textSizePx = textSizePx.takeIf { it.isFinite() && it > 0f } ?: 12f,
             backgroundAlpha = backgroundAlpha.coerceIn(0f, 1f)
         )
@@ -83,6 +85,7 @@ data class EpubReaderChromeConfig(
         append(headerPaddingRightPx).append(',').append(headerPaddingBottomPx).append('|')
         append(footerPaddingLeftPx).append(',').append(footerPaddingTopPx).append(',')
         append(footerPaddingRightPx).append(',').append(footerPaddingBottomPx).append('|')
+        append(footerLabelGapPx).append('|')
         append(textSizePx).append('|').append(textColor).append('|')
         append(dividerColor).append('|').append(headerDividerEnabled).append('|')
         append(footerDividerEnabled).append('|').append(backgroundColor).append('|')

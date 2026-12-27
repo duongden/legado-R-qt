@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_appearance">Aparência</string>
+    <string name="general_settings">Configurações gerais</string>
+    <string name="settings_sources_rules">Fontes e regras</string>
+    <string name="settings_data_storage">Dados e armazenamento</string>
+    <string name="settings_tools_connections">Ferramentas e conexões</string>
+    <string name="settings_info_help">Informações e ajuda</string>
+    <string name="settings_app_home">App e tela inicial</string>
+    <string name="settings_reading_audio">Leitura e áudio</string>
+    <string name="settings_download_cache">Downloads e cache</string>
+    <string name="settings_advanced">Avançado</string>
+    <string name="settings_search">Buscar configurações</string>
+    <string name="settings_no_results">Nenhuma configuração encontrada</string>
+    <string name="settings_source_row_limit_help">Limita as linhas visíveis em cada campo do editor de fontes.</string>
+</resources>

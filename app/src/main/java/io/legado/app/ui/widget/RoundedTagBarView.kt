@@ -24,7 +24,8 @@ import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.themeColorOrNull
 import io.legado.app.lib.theme.themeMutedColorOrDefault
 import io.legado.app.lib.theme.uiTypeface
-import io.legado.app.utils.ColorUtils
+import androidx.core.graphics.ColorUtils
+import io.legado.app.help.config.ThemeConfig
 import kotlin.math.ceil
 
 class RoundedTagBarView @JvmOverloads constructor(
@@ -97,13 +98,10 @@ class RoundedTagBarView @JvmOverloads constructor(
             }
         val selectedColor = config.tagSelectedColor
             ?: context.themeCardColorOrDefault()
-        background = when (displayMode) {
-            DisplayMode.TEXT -> null
-            else -> UiCorner.opaqueRounded(
-                backgroundOverrideColor ?: TopBarConfig.withOpacity(tagBarColor, config.tagBarAlpha),
-                UiCorner.panelRadius(context)
-            )
-        }
+        val barSurface = if (hasTabSurface) {
+            backgroundOverrideColor ?: TopBarConfig.withOpacity(tagBarColor, config.tagBarAlpha)
+        } else Color.TRANSPARENT
+        background = if (hasTabSurface) UiCorner.opaqueRounded(barSurface, UiCorner.panelRadius(context)) else null
         val horizontalPadding = when {
             !hasTabSurface -> 0
             neumorphism -> 8.dp
@@ -119,7 +117,8 @@ class RoundedTagBarView @JvmOverloads constructor(
         setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
         recyclerView.setPadding(0, recyclerPadding, 0, recyclerPadding)
         adapter.selectedBackgroundColor = TopBarConfig.withOpacity(selectedColor, config.tagSelectedAlpha)
-        adapter.selectedTextColor = readableTagTextColor(context.accentColor, adapter.selectedBackgroundColor)
+        val canvas = ColorUtils.setAlphaComponent(ThemeConfig.getFallbackBackgroundColor(context), 255)
+        adapter.barSurface = ColorUtils.compositeColors(barSurface, canvas)
         adapter.normalTextColor = context.primaryTextColor
         adapter.notifyDataSetChanged()
     }
@@ -131,19 +130,6 @@ class RoundedTagBarView @JvmOverloads constructor(
         labelPaint.typeface = context.uiTypeface()
         val labelHeight = ceil(labelPaint.fontSpacing).toInt() + neumorphismLabelInset * 2
         return maxOf(48.dp, labelHeight) + neumorphismBarInset * 2
-    }
-
-    private fun readableTagTextColor(preferredColor: Int, backgroundColor: Int): Int {
-        if (Color.alpha(backgroundColor) < 40) return preferredColor
-        val preferredIsLight = ColorUtils.isColorLight(preferredColor)
-        val backgroundIsLight = ColorUtils.isColorLight(backgroundColor)
-        return if (preferredIsLight != backgroundIsLight) {
-            preferredColor
-        } else if (backgroundIsLight) {
-            Color.BLACK
-        } else {
-            Color.WHITE
-        }
     }
 
     fun setLabelTextSizeSp(size: Float) {
@@ -254,37 +240,20 @@ class RoundedTagBarView @JvmOverloads constructor(
     private inner class TagAdapter : RecyclerView.Adapter<TagViewHolder>() {
 
         var selectedBackgroundColor: Int = context.themeCardColorOrDefault()
-        var selectedTextColor: Int = context.accentColor
+        var barSurface: Int = Color.WHITE
         var normalTextColor: Int = context.primaryTextColor
 
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): TagViewHolder {
             val textView = LayoutInflater.from(parent.context)
                 .inflate(R.layout.item_bookshelf_group_tag, parent, false) as TextView
-            textView.background = UiCorner.actionSelector(
-                android.graphics.Color.TRANSPARENT,
-                selectedBackgroundColor,
-                UiCorner.actionRadius(parent.context)
-            )
-            textView.setTextColor(
-                ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                    intArrayOf(selectedTextColor, normalTextColor)
-                )
-            )
+            textView.isFocusable = true
             return TagViewHolder(textView)
         }
 
         override fun onBindViewHolder(holder: TagViewHolder, position: Int) {
             val item = items[position]
-            holder.textView.background = UiCorner.actionSelector(
-                android.graphics.Color.TRANSPARENT,
-                when {
-                    !selectedBackgroundVisible -> android.graphics.Color.TRANSPARENT
-                    displayMode == DisplayMode.TEXT -> android.graphics.Color.TRANSPARENT
-                    else -> selectedBackgroundColor
-                },
-                UiCorner.actionRadius(holder.textView.context)
-            )
+            val selectedFill = if (selectedBackgroundVisible && hasTabSurface) selectedBackgroundColor else Color.TRANSPARENT
+            holder.textView.background = UiCorner.actionSelector(Color.TRANSPARENT, selectedFill, UiCorner.actionRadius(context))
             val verticalPadding = when {
                 !hasTabSurface -> 0
                 neumorphism -> neumorphismLabelInset
@@ -306,6 +275,14 @@ class RoundedTagBarView @JvmOverloads constructor(
                 height = maxOf(minHeight, ceil(holder.textView.paint.fontSpacing).toInt() + verticalPadding * 2)
                 marginStart = margin
                 marginEnd = margin
+            }
+            val selectedSurface = ColorUtils.compositeColors(selectedFill, barSurface)
+            val accent = context.accentColor
+            val selectedTextColor = when {
+                ColorUtils.calculateContrast(accent, selectedSurface) >= 4.5 -> accent
+                ColorUtils.calculateContrast(normalTextColor, selectedSurface) >= 4.5 -> normalTextColor
+                ColorUtils.calculateContrast(Color.WHITE, selectedSurface) >= 4.5 -> Color.WHITE
+                else -> Color.BLACK
             }
             holder.textView.setTextColor(
                 ColorStateList(

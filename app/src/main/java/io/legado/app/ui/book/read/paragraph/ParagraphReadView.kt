@@ -7,20 +7,14 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.Parcelable
 import android.text.Spannable
-import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.UnderlineSpan
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
-import android.graphics.Typeface
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.text.style.ReplacementSpan
-import io.legado.app.help.book.ChapterHeading
+import android.os.Build
 import android.text.TextUtils
-import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -32,13 +26,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerViewAccessibilityDelegate
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.model.ImageProvider
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
@@ -376,7 +370,10 @@ class ParagraphReadView @JvmOverloads constructor(
     fun upStyle() {
         upBackground()
         message.setTextColor(ReadBookConfig.textColor)
-        progress.setTextColor(ReadBookConfig.textColor)
+        val progressColor = if (ReadBookConfig.readerAppearance == AppAppearance.Style.DEFAULT) {
+            ReadBookConfig.inheritedPagePalette?.mutedInk
+        } else null
+        progress.setTextColor(progressColor ?: ReadBookConfig.textColor)
         progress.setPadding(
             ReadBookConfig.paddingLeft.dpToPx(), 6.dpToPx(),
             ReadBookConfig.paddingRight.dpToPx(), 6.dpToPx()
@@ -406,18 +403,6 @@ class ParagraphReadView @JvmOverloads constructor(
     }
 
     private inner class ItemHolder(val container: LinearLayout) : RecyclerView.ViewHolder(container) {
-        private fun headerLabel(size: Float) = TextView(context).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.SANS_SERIF
-            textSize = size
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            includeFontPadding = false
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val bookName = headerLabel(ReaderChapterHeader.bookSizeSp)
-        val chapterLabel = headerLabel(ReaderChapterHeader.chapterSizeSp)
-        val rule = View(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         val text = TextView(context)
         val image = ImageView(context)
         var imageJob: Job? = null
@@ -426,12 +411,7 @@ class ParagraphReadView @JvmOverloads constructor(
 
         init {
             container.orientation = VERTICAL
-            container.addView(bookName, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            container.addView(chapterLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             container.addView(text, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            container.addView(rule, LayoutParams(ReaderChapterHeader.ruleWidthDp.toInt().dpToPx(), 1.dpToPx()).apply {
-                topMargin = ReaderChapterHeader.ruleGapDp.toInt().dpToPx()
-            })
             image.adjustViewBounds = true
             image.scaleType = ImageView.ScaleType.FIT_CENTER
             container.addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -465,15 +445,6 @@ class ParagraphReadView @JvmOverloads constructor(
         }
     }
 
-    private object HiddenChapterPrefix : ReplacementSpan() {
-        override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int = 0
-
-        override fun draw(
-            canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float,
-            top: Int, y: Int, bottom: Int, paint: Paint
-        ) = Unit
-    }
-
     private inner class ItemAdapter : RecyclerView.Adapter<ItemHolder>() {
         init { setHasStableIds(true) }
 
@@ -496,63 +467,24 @@ class ParagraphReadView @JvmOverloads constructor(
             val item = items[position]
             holder.boundId = item.id
             holder.releaseImage()
-            val chapterHeader = ReadBook.book?.takeIf { position == 0 && item.isTitle && ReadBookConfig.usesAppAppearance }?.let {
-                ReaderChapterHeader.create(context, it.name)
-            }
-            val heading = chapterHeader?.let {
-                ChapterHeading.splitRenderedTitle(item.text.toString(), chapter?.title.orEmpty())
-            }
-            val bookName = chapterHeader?.bookName.orEmpty()
-            val chapterLabel = chapterHeader?.label(heading).orEmpty()
-            holder.bookName.isVisible = bookName.isNotBlank()
-            holder.chapterLabel.isVisible = chapterLabel.isNotBlank()
-            holder.chapterLabel.updateLayoutParams<LayoutParams> {
-                topMargin = if (chapterHeader != null && bookName.isNotBlank() && chapterLabel.isNotBlank()) {
-                    chapterHeader.chapterGapDp.toInt().dpToPx()
-                } else 0
-            }
-            holder.rule.isVisible = chapterHeader != null
-            chapterHeader?.let { header ->
-                val gravity = if (header.editorial) Gravity.CENTER_HORIZONTAL else Gravity.START
-                holder.rule.updateLayoutParams<LayoutParams> {
-                    this.gravity = gravity
-                    bottomMargin = header.contentGapDp.toInt().dpToPx()
-                }
-                holder.rule.setBackgroundColor(header.rule)
-                holder.bookName.gravity = gravity
-                holder.chapterLabel.gravity = gravity
-                holder.bookName.text = bookName
-                holder.bookName.setTextColor(header.muted)
-                holder.chapterLabel.text = chapterLabel
-                holder.chapterLabel.setTextColor(header.accent)
-            }
             holder.text.isVisible = !item.isImage
             holder.image.isVisible = item.isImage
-            holder.text.updateLayoutParams<LayoutParams> {
-                topMargin = if (chapterHeader != null && (bookName.isNotBlank() || chapterLabel.isNotBlank())) {
-                    chapterHeader.titleGapDp.toInt().dpToPx()
-                } else 0
-            }
-            val paragraphSpacing = if (chapterHeader != null) 0 else {
-                (ChapterProvider.contentPaintTextHeight * ReadBookConfig.pageParagraphSpacing / 10f).toInt()
-            }
-            holder.container.setPadding(0, 0, 0,
-                paragraphSpacing)
+            val paragraphSpacing = (ChapterProvider.contentPaintTextHeight *
+                ReadBookConfig.pageParagraphSpacing / 10f).toInt()
+            holder.container.setPadding(0, 0, 0, paragraphSpacing)
             if (!item.isImage) {
-                val displayText = SpannableString(item.text)
-                if (heading != null && heading.titleStart > 0) {
-                    displayText.setSpan(HiddenChapterPrefix, 0, heading.titleStart, 0)
-                    if (heading.title.isBlank()) holder.text.isVisible = false
-                }
-                holder.text.setText(displayText, TextView.BufferType.SPANNABLE)
+                holder.text.setText(item.text, TextView.BufferType.SPANNABLE)
                 holder.text.setTextColor(ReadBookConfig.textColor)
                 holder.text.setTextSize(TypedValue.COMPLEX_UNIT_PX,
                     if (item.isTitle) ChapterProvider.titlePaint.textSize else ChapterProvider.contentPaint.textSize)
-                holder.text.typeface = if (item.isTitle) ChapterProvider.titlePaint.typeface else ChapterProvider.contentPaint.typeface
-                val lineSpacing = if (item.isTitle && ReadBookConfig.usesAppAppearance) {
-                    ReaderChapterHeader.titleLineHeight
-                } else (ReadBookConfig.lineSpacingExtra / 10f).coerceAtLeast(1f)
-                holder.text.setLineSpacing(0f, lineSpacing)
+                val textPaint = if (item.isTitle) ChapterProvider.titlePaint else ChapterProvider.contentPaint
+                holder.text.typeface = textPaint.typeface
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    holder.text.textLocales = textPaint.textLocales
+                } else {
+                    holder.text.textLocale = textPaint.textLocale
+                }
+                holder.text.setLineSpacing(0f, (ReadBookConfig.lineSpacingExtra / 10f).coerceAtLeast(1f))
                 holder.text.letterSpacing = ReadBookConfig.letterSpacing
                 holder.text.gravity = if (item.isTitle && ReadBookConfig.isMiddleTitle) Gravity.CENTER else Gravity.START
                 ViewCompat.setAccessibilityHeading(holder.text, item.isTitle)

@@ -8,6 +8,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import io.legado.app.help.book.ChapterHeading
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
@@ -37,7 +38,8 @@ object EpubDirectDocumentBuilder {
         scripted: Boolean = false,
         publisherPageBackground: Boolean = false,
         resourceHost: String = EpubDirectSession.HOST,
-        pageProgressionDirection: String? = null
+        pageProgressionDirection: String? = null,
+        bookLanguage: String? = null
     ): EpubDirectChapter {
         return build(
             chapterIndex = chapterIndex,
@@ -60,7 +62,8 @@ object EpubDirectDocumentBuilder {
             scripted = scripted,
             publisherPageBackground = publisherPageBackground,
             resourceHost = resourceHost,
-            pageProgressionDirection = pageProgressionDirection
+            pageProgressionDirection = pageProgressionDirection,
+            bookLanguage = bookLanguage
         )
     }
 
@@ -85,7 +88,8 @@ object EpubDirectDocumentBuilder {
         scripted: Boolean = false,
         publisherPageBackground: Boolean = false,
         resourceHost: String = EpubDirectSession.HOST,
-        pageProgressionDirection: String? = null
+        pageProgressionDirection: String? = null,
+        bookLanguage: String? = null
     ): EpubDirectChapter {
         val sourceDocument = parsedSource.document()
         val writingMode = sourceDocument?.let(::resolveRootWritingMode)
@@ -101,9 +105,18 @@ object EpubDirectDocumentBuilder {
         // A numeric viewport is common in reflowable EPUB 2 content too. The package and
         // spine metadata are the authoritative fixed-layout signal.
         val effectiveLayoutMode = layoutMode
+        val typographySupported = EpubDirectReaderTypographyPolicy.isSupported(
+            EpubDirectReaderTypographyPolicy.Input(
+                effectiveLayoutMode, fullPageArtwork, implicitSinglePage, duokanGallery, scripted
+            )
+        )
+        val bundledFont = config.readerFontFamily == ReadingSans.FAMILY
+        val cssConfig = if (bundledFont && !typographySupported) config.copy(readerFontFamily = null) else config
+        val htmlLanguage = if (typographySupported) inheritedLanguage(sourceDocument, bookLanguage) else null
         val header = config.chapterHeader?.takeIf {
             effectiveLayoutMode == EpubDirectLayoutMode.REFLOWABLE &&
-                !fullPageArtwork && !scripted && writingMode?.startsWith("vertical") != true
+                !fullPageArtwork && !scripted && writingMode?.startsWith("vertical") != true &&
+                sourceDocument?.selectFirst("body") != null
         }
         val originalPlainText = if (header != null) extractReadableText(sourceDocument) else null
         val headerApplied = sourceDocument != null && header != null &&
@@ -112,7 +125,7 @@ object EpubDirectDocumentBuilder {
             sourceHtml = parsedSource.sourceHtml,
             chapterHref = href,
             css = readerCss(
-                config = config,
+                config = cssConfig,
                 density = density.coerceAtLeast(1f),
                 layoutMode = effectiveLayoutMode,
                 viewport = viewport,
@@ -124,12 +137,14 @@ object EpubDirectDocumentBuilder {
                     resourceHost = resourceHost,
                     readerFontUrl = config.readerFontUrl,
                     readerFontRevision = config.readerFontRevision
-                )
+                ),
+                resourceHost = resourceHost
             ),
             resourceHost = resourceHost,
             sourceDocument = sourceDocument,
             useStructuredDocument = headerApplied,
-            readableTextOverride = originalPlainText?.takeIf { headerApplied }
+            readableTextOverride = originalPlainText?.takeIf { headerApplied },
+            inheritedLanguage = htmlLanguage
         )
         return EpubDirectChapter(
             chapterIndex = chapterIndex,
@@ -168,20 +183,23 @@ object EpubDirectDocumentBuilder {
     ): Boolean {
         val target = startFragmentId?.let(document::getElementById) ?: document.selectFirst("body") ?: return false
         val selectors = "h1,h2,h3,h4,h5,h6"
-        val toc = ChapterHeading.split(chapterTitle.trim())
+        val toc = ChapterHeading.splitForReader(chapterTitle.trim(), header.bookTitle)
         val candidates = target.select(selectors)
-        val heading = target.takeIf { it.tagName().lowercase(Locale.ROOT) in selectors.split(',') }
+        val matchedHeading = target.takeIf { it.tagName().lowercase(Locale.ROOT) in selectors.split(',') }
             ?: candidates.firstOrNull {
                 val title = it.text().trim()
-                val parts = ChapterHeading.split(title)
+                val parts = ChapterHeading.splitForReader(title, header.bookTitle)
                 title.equals(chapterTitle.trim(), ignoreCase = true) ||
-                    (toc.title.isNotBlank() && toc.title.equals(parts.title, ignoreCase = true))
+                    (toc.title.isNotBlank() && toc.title.equals(parts.title, ignoreCase = true)) ||
+                    (toc.title.isBlank() && toc.number != null && toc.number == parts.number)
             }
-            ?: candidates.firstOrNull()
-            ?: Element("div").attr("data-reader-chapter-title", toc.title).also {
+        val heading = matchedHeading ?: run {
+            if (candidates.isNotEmpty() || chapterTitle.isBlank()) return false
+            Element("div").attr("data-reader-chapter-title", toc.title).also {
                 if (target.tagName() in setOf("body", "section", "div", "article")) target.prependChild(it)
                 else target.before(it)
             }
+        }
         heading.addClass("legado-reader-chapter-heading")
         val generated = heading.hasAttr("data-reader-chapter-title")
         val nodes = mutableListOf<TextNode>()
@@ -190,7 +208,9 @@ object EpubDirectDocumentBuilder {
             else node.childNodes().forEach(::collectText)
         }
         collectText(heading)
-        val parts = if (generated) toc else ChapterHeading.split(nodes.joinToString("") { it.wholeText })
+        val parts = if (generated) toc else ChapterHeading.splitForReader(
+            nodes.joinToString("") { it.wholeText }, header.bookTitle
+        )
         var prefixLeft = if (generated) 0 else parts.titleStart
         for (node in nodes) {
             if (prefixLeft <= 0) break
@@ -203,10 +223,26 @@ object EpubDirectDocumentBuilder {
             }
         }
         val labelParts = if (parts.number == null && !parts.startsWithMarker && toc.number != null) toc else parts
-        heading.prependElement("span").addClass("legado-reader-chapter-meta").attr("aria-hidden", "true")
-            .attr("data-book", header.bookName.trim())
-            .attr("data-chapter", header.label(labelParts))
+        val number = header.label(labelParts)
+        if (number.isNotBlank()) {
+            heading.prependElement("span").addClass("legado-reader-chapter-meta").attr("aria-hidden", "true")
+                .attr("data-chapter", number)
+        }
+        if (header.bookTitle.isNotBlank()) {
+            heading.prependElement("span").addClass("legado-reader-book-meta").attr("aria-hidden", "true")
+                .attr("data-book", header.bookTitle)
+        }
         return true
+    }
+
+    private fun inheritedLanguage(document: Document?, bookLanguage: String?): String? {
+        val root = document?.getElementsByTag("html")?.firstOrNull()
+        if (root?.hasAttr("lang") == true) return null
+        val declared = root?.attr("xml:lang")?.trim()?.takeIf(String::isNotEmpty)
+            ?: bookLanguage?.trim()
+        if (declared.isNullOrEmpty() || declared.length > 64) return null
+        return runCatching { Locale.Builder().setLanguageTag(declared).build().toLanguageTag() }
+            .getOrNull()?.takeUnless { it == "und" }
     }
 
     internal fun prepareDocument(
@@ -216,14 +252,16 @@ object EpubDirectDocumentBuilder {
         resourceHost: String,
         sourceDocument: Document?,
         useStructuredDocument: Boolean = false,
-        readableTextOverride: String? = null
+        readableTextOverride: String? = null,
+        inheritedLanguage: String? = null
     ): PreparedDocument {
         val hasScopedXmlBase = sourceDocument?.allElements?.any { it.hasAttr("xml:base") } == true
         if (!useStructuredDocument && !sourceHtml.contains(CONTINUATION_MARKER, ignoreCase = true) && !hasScopedXmlBase) {
             return prepareRawDocument(
                 sourceHtml = sourceHtml,
                 css = css,
-                plainText = extractReadableText(sourceDocument)
+                plainText = extractReadableText(sourceDocument),
+                inheritedLanguage = inheritedLanguage
             )
         }
         return runCatching {
@@ -235,6 +273,7 @@ object EpubDirectDocumentBuilder {
 
             val html = document.getElementsByTag("html").firstOrNull() ?: document.appendElement("html")
             html.attr("xmlns", XHTML_NAMESPACE)
+            if (inheritedLanguage != null && !html.hasAttr("lang")) html.attr("lang", inheritedLanguage)
             val head = html.directChild("head") ?: Element("head").also(html::prependChild)
             val body = html.directChild("body") ?: Element("body").also(html::appendChild)
 
@@ -253,7 +292,8 @@ object EpubDirectDocumentBuilder {
             prepareRawDocument(
                 sourceHtml = sourceHtml,
                 css = css,
-                plainText = runCatching { extractReadableText(Jsoup.parse(sourceHtml)) }.getOrDefault("")
+                plainText = runCatching { extractReadableText(Jsoup.parse(sourceHtml)) }.getOrDefault(""),
+                inheritedLanguage = inheritedLanguage
             )
         }
     }
@@ -261,12 +301,19 @@ object EpubDirectDocumentBuilder {
     internal fun prepareRawDocument(
         sourceHtml: String,
         css: String,
-        plainText: String = ""
+        plainText: String = "",
+        inheritedLanguage: String? = null
     ): PreparedDocument {
-        val cleaned = READER_STYLE_TAG.replace(
+        var cleaned = READER_STYLE_TAG.replace(
             VIEWPORT_META.replace(sourceHtml, ""),
             ""
         )
+        val languageAttribute = inheritedLanguage?.let { " lang=\"$it\"" }.orEmpty()
+        if (languageAttribute.isNotEmpty()) {
+            HTML_OPEN.find(cleaned)?.let { root ->
+                cleaned = cleaned.replaceRange(root.range, root.value.dropLast(1) + languageAttribute + ">")
+            }
+        }
         val injection = buildString(css.length + 128) {
             append("<meta name=\"viewport\" content=\"")
             append(READER_VIEWPORT)
@@ -284,7 +331,7 @@ object EpubDirectDocumentBuilder {
                 htmlOpen.range,
                 htmlOpen.value + "<head>$injection</head>"
             )
-            else -> "<!doctype html><html><head>$injection</head><body>" +
+            else -> "<!doctype html><html$languageAttribute><head>$injection</head><body>" +
                 cleaned + "</body></html>"
         }
         val extractedText = plainText.ifBlank {
@@ -301,7 +348,7 @@ object EpubDirectDocumentBuilder {
      * never duplicated.
      */
     private fun extractReadableText(document: Document?): String {
-        val body = document?.body() ?: return ""
+        val root = document?.selectFirst("body") ?: document ?: return ""
         val blockTags = setOf(
             "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt",
             "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -323,7 +370,7 @@ object EpubDirectDocumentBuilder {
                 }
                 is Element -> {
                     val tag = node.normalName()
-                    if (tag in setOf("script", "style", "noscript", "template")) return
+                    if (tag in setOf("head", "script", "style", "noscript", "template")) return
                     val block = tag in blockTags
                     if (block || tag == "br") separator()
                     node.childNodes().forEach(::visit)
@@ -331,7 +378,7 @@ object EpubDirectDocumentBuilder {
                 }
             }
         }
-        body.childNodes().forEach(::visit)
+        root.childNodes().forEach(::visit)
         return text.toString()
             .replace(Regex("[ \\t]+\\n"), "\n")
             .replace(Regex(" +([,.;:!?%\\)\\]»、。！？；：])"), "$1")
@@ -648,7 +695,8 @@ object EpubDirectDocumentBuilder {
         implicitSinglePage: Boolean,
         duokanGallery: Boolean,
         scripted: Boolean = false,
-        readerFontUrl: String?
+        readerFontUrl: String?,
+        resourceHost: String = EpubDirectSession.HOST
     ): String {
         fun cssPx(value: Number): String = String.format(Locale.US, "%.3fpx", value.toFloat() / density)
         // Reader chrome is deliberately admitted only to ordinary horizontal
@@ -706,9 +754,19 @@ object EpubDirectDocumentBuilder {
             config.readerFontFamily,
             config.readerFontOverridePublisher
         )
-        val fontFace = readerFontUrl?.takeIf { it.isNotBlank() }?.let {
-            "@font-face{font-family:'legado-reader-font';src:url('${it.replace("'", "%27")}');font-display:block;}"
-        }.orEmpty()
+        val fontFace = when {
+            !readerFontUrl.isNullOrBlank() ->
+                "@font-face{font-family:'legado-reader-font';src:url('${readerFontUrl.replace("'", "%27")}');font-display:block;}"
+            config.readerFontFamily == ReadingSans.FAMILY -> {
+                val regular = EpubDirectSession.baseUrl(ReadingSans.REGULAR_WEB_PATH.removePrefix("/"), resourceHost)
+                val italic = EpubDirectSession.baseUrl(ReadingSans.ITALIC_WEB_PATH.removePrefix("/"), resourceHost)
+                """
+                @font-face{font-family:'${ReadingSans.FAMILY}';src:url('$regular');font-weight:100 900;font-style:normal;font-display:swap;}
+                @font-face{font-family:'${ReadingSans.FAMILY}';src:url('$italic');font-weight:100 900;font-style:italic;font-display:swap;}
+                """.trimIndent()
+            }
+            else -> ""
+        }
         val overlayCss = """
             #legado-epub-image-overlay{position:fixed!important;inset:0!important;z-index:2147483646!important;box-sizing:border-box!important;display:none!important;align-items:center!important;justify-content:center!important;width:100vw!important;height:100vh!important;margin:0!important;padding:16px!important;background:rgba(0,0,0,.96)!important;touch-action:none!important;}
             #legado-epub-image-overlay.legado-visible{display:flex!important;}
@@ -777,19 +835,16 @@ object EpubDirectDocumentBuilder {
             """.trimIndent()
         }
         val chapterHeaderCss = config.chapterHeader?.let { header ->
-            val headingFont = if (header.editorial) "serif" else "sans-serif"
-            val headingWeight = if (header.editorial) 400 else 500
-            val headingAlignment = if (header.editorial) "center" else "start"
-            val ruleAlignment = if (header.editorial) "center" else "left"
+            val headingAlignment = if (header.centered) "center" else "start"
+            val ruleAlignment = if (header.centered) "center" else "left"
             """
-                .legado-reader-chapter-heading{box-sizing:border-box!important;max-inline-size:100%!important;overflow-wrap:anywhere!important;font-family:$headingFont!important;font-size:min(.8em,${ReaderChapterHeader.titleMaxSp}px)!important;font-weight:$headingWeight!important;line-height:${ReaderChapterHeader.titleLineHeight}!important;letter-spacing:normal!important;text-align:$headingAlignment!important;text-indent:0!important;margin:.13em 0 ${header.contentGapDp}px!important;padding:0 0 ${ReaderChapterHeader.ruleGapDp}px!important;background:linear-gradient(${color(header.rule)},${color(header.rule)}) $ruleAlignment bottom / ${ReaderChapterHeader.ruleWidthDp}px 1px no-repeat!important;break-inside:avoid;break-after:avoid;}
+                .legado-reader-chapter-heading{box-sizing:border-box!important;max-inline-size:100%!important;overflow-wrap:anywhere!important;font-family:serif!important;font-size:min(${ReaderChapterHeader.titleSizeRatio}em,${ReaderChapterHeader.titleMaxSp}px)!important;font-weight:400!important;line-height:${ReaderChapterHeader.titleLineHeight}!important;letter-spacing:normal!important;text-align:$headingAlignment!important;text-indent:0!important;margin:.13em 0 ${ReaderChapterHeader.contentGapDp}px!important;padding:0 0 ${ReaderChapterHeader.ruleGapDp}px!important;background:linear-gradient(${color(header.ruleColor)},${color(header.ruleColor)}) $ruleAlignment bottom / ${ReaderChapterHeader.ruleWidthDp}px 1px no-repeat!important;break-inside:avoid;break-after:avoid;}
                 .legado-reader-chapter-heading[data-reader-chapter-title]::after{content:attr(data-reader-chapter-title);}
                 .legado-reader-chapter-prefix{position:absolute!important;clip-path:inset(50%);width:1px;height:1px;overflow:hidden!important;white-space:nowrap;}
-                .legado-reader-chapter-meta{display:block!important;font:400 ${ReaderChapterHeader.bookSizeSp}px/1.18 sans-serif!important;text-align:$headingAlignment!important;margin:0 auto ${header.titleGapDp}px!important;padding:0!important;}
-                .legado-reader-chapter-meta::before,.legado-reader-chapter-meta::after{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-                .legado-reader-chapter-meta:not([data-book=""])::before{content:attr(data-book);color:${color(header.muted)};}
-                .legado-reader-chapter-meta:not([data-chapter=""])::after{content:attr(data-chapter);color:${color(header.accent)};font-size:${ReaderChapterHeader.chapterSizeSp}px;}
-                .legado-reader-chapter-meta:not([data-book=""]):not([data-chapter=""])::after{margin-top:${header.chapterGapDp}px;}
+                .legado-reader-chapter-meta{display:block!important;font:400 ${header.numberSizeSp}px/1.18 sans-serif!important;color:${color(header.numberColor)}!important;text-align:$headingAlignment!important;margin:0 0 ${ReaderChapterHeader.titleGapDp}px!important;padding:0!important;}
+                .legado-reader-book-meta{display:block!important;font:400 ${header.numberSizeSp}px/1.18 sans-serif!important;color:${color(header.bookColor)}!important;margin:0 0 ${ReaderChapterHeader.bookGapDp}px!important;padding:0!important;}
+                .legado-reader-book-meta::before{content:attr(data-book);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+                .legado-reader-chapter-meta::before{content:attr(data-chapter);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
             """.trimIndent()
         }.orEmpty()
         val common = """
@@ -888,16 +943,15 @@ object EpubDirectDocumentBuilder {
         readerFontFamily: String?,
         overridePublisher: Boolean
     ): ReaderFontRules {
-        val escapedFamily = readerFontFamily
-            ?.takeIf { it.isNotBlank() }
-            ?.replace("\\", "\\\\")
-            ?.replace("'", "\\'")
-            ?.let { "'$it'" }
-            ?: return ReaderFontRules("", "")
+        val family = readerFontFamily?.takeIf(String::isNotBlank) ?: return ReaderFontRules("", "")
+        val fontStack = when (family) {
+            "serif", "sans-serif", "monospace" -> family
+            else -> "'${family.replace("\\", "\\\\").replace("'", "\\'")}',sans-serif"
+        }
         return ReaderFontRules(
-            inherited = ":where(html){font-family:$escapedFamily,sans-serif;}",
+            inherited = ":where(html){font-family:$fontStack;}",
             publisherOverride = if (overridePublisher) {
-                "body,body *{font-family:$escapedFamily,sans-serif!important;}"
+                "body,body *{font-family:$fontStack!important;}"
             } else {
                 ""
             }
@@ -947,7 +1001,7 @@ object EpubDirectDocumentBuilder {
 
     private fun resolveRootDirection(document: Document): String? {
         resolveRootProperty(document, DIRECTION) { normalizeDirection(it) }?.let { return it }
-        listOfNotNull(document.body(), document.selectFirst("html")).forEach { element ->
+        listOfNotNull(document.selectFirst("body"), document.selectFirst("html")).forEach { element ->
             normalizeDirection(element.attr("dir"))?.let { return it }
         }
         return null
@@ -963,7 +1017,8 @@ object EpubDirectDocumentBuilder {
         normalize: (String) -> T?
     ): T? {
         val html = document.selectFirst("html")
-        val body = document.body()
+        // An XML fragment may lack a body. Document.body() would insert one into the parsed source.
+        val body = document.selectFirst("body")
         var htmlValue: T? = null
         var bodyValue: T? = null
         document.select("style").forEach { style ->
@@ -980,7 +1035,7 @@ object EpubDirectDocumentBuilder {
                 }
             }
         }
-        body.attr("style").let { declaration ->
+        body?.attr("style")?.let { declaration ->
             property.findAll(declaration).lastOrNull()?.groupValues?.getOrNull(1)?.let(normalize)?.let {
                 bodyValue = it
             }

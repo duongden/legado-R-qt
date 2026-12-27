@@ -7,13 +7,13 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,7 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
@@ -73,6 +72,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
+import io.legado.app.lib.theme.usesDefaultAppColors
+import io.legado.app.lib.theme.onAppAccentColor
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
@@ -83,8 +84,8 @@ import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.rememberThemeUiPalette
 import io.legado.app.lib.theme.themeDividerColorOrDefault
-import io.legado.app.lib.theme.titleTypeface
-import io.legado.app.lib.theme.uiTypeface
+import io.legado.app.lib.theme.titleFontFamily
+import io.legado.app.lib.theme.uiFontFamily
 import io.legado.app.utils.ColorUtils
 import kotlin.math.roundToInt
 
@@ -131,9 +132,10 @@ fun rememberAppDialogStyle(): AppDialogStyle {
         AppConfig.dialogAlpha.coerceIn(0, 100) / 100f
     }
     val themeUiPalette = rememberThemeUiPalette()
-    val customSurface = themeUiPalette.cardColor.takeIf { themeUiPalette.hasCustomCardColor }
+    val stockColors = context.usesDefaultAppColors()
+    val customSurface = themeUiPalette.cardColor.takeIf { themeUiPalette.hasCustomCardColor || stockColors }
     val customFieldSurface = when {
-        useAppPalette -> themeUiPalette.searchFieldBackgroundColor
+        useAppPalette || stockColors -> themeUiPalette.searchFieldBackgroundColor
         themeUiPalette.hasCustomMutedColor -> themeUiPalette.mutedColor
         else -> null
     }
@@ -153,7 +155,7 @@ fun rememberAppDialogStyle(): AppDialogStyle {
     // 文字色按对话框实际背景明暗推导，而非全局 night 标志，避免深底深字/浅底白字
     return AppDialogStyle(
         accent = Color(accent),
-        onAccent = if (ColorUtils.isColorLight(accent)) Color.Black else Color.White,
+        onAccent = Color(context.onAppAccentColor(accent)),
         surface = Color(ColorUtils.withAlpha(surfaceBase, layoutAlpha)),
         fieldSurface = Color(ColorUtils.withAlpha(fieldSurface, fieldAlpha)),
         primaryText = Color(context.primaryTextColor),
@@ -162,11 +164,12 @@ fun rememberAppDialogStyle(): AppDialogStyle {
         danger = Color(ContextCompat.getColor(context, R.color.md_red_500)),
         panelRadius = context.composePanelRadius(),
         actionRadius = context.composeActionRadius(),
-        bodyFontFamily = FontFamily(context.uiTypeface()),
-        titleFontFamily = FontFamily(context.titleTypeface())
+        bodyFontFamily = context.uiFontFamily(),
+        titleFontFamily = context.titleFontFamily()
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppDialogFrame(
     title: String,
@@ -178,25 +181,20 @@ fun AppDialogFrame(
     actions: @Composable () -> Unit
 ) {
     val style = rememberAppDialogStyle()
-    val frameShape = RoundedCornerShape(style.panelRadius)
     CompositionLocalProvider(
         LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = style.bodyFontFamily)
     ) {
-        LegadoMiuixCard(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-                .shadow(14.dp, frameShape, clip = false)
-                .border(1.dp, style.stroke, frameShape),
+        AppFloatingSurface(
+            modifier = modifier.fillMaxWidth().padding(10.dp),
             color = style.surface,
             contentColor = style.primaryText,
-            cornerRadius = style.panelRadius,
-            insidePadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp)
+            radius = style.panelRadius
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
+                    .padding(AppControlDefaults.PanelPadding)
             ) {
                 Text(
                     text = translatedUiText(title),
@@ -218,7 +216,7 @@ fun AppDialogFrame(
                 val shouldScrollContent = scrollContent || messageInContent
                 if (shouldScrollContent) {
                     Column(
-                        modifier = contentModifier.verticalScroll(rememberScrollState())
+                        modifier = contentModifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                     ) {
                         AppDialogContent(
                             message = message,
@@ -238,12 +236,10 @@ fun AppDialogFrame(
                     }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppControlDefaults.Gap, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(AppControlDefaults.Gap)
                 ) {
                     actions()
                 }
@@ -816,7 +812,7 @@ class ComposeTextFormDialog : ComposeDialogFragment() {
                                         colors = CheckboxDefaults.colors(
                                             checkedColor = style.accent,
                                             uncheckedColor = style.secondaryText,
-                                            checkmarkColor = style.surface
+                                            checkmarkColor = style.onAccent
                                         )
                                     )
                                     Text(
@@ -1036,17 +1032,9 @@ class ComposeNumberPickerDialog : ComposeDialogFragment() {
                                 cornerRadius = style.actionRadius,
                                 insidePadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                             ) {
-                                Text(
-                                    text = "${currentValue.coerceIn(safeMin, safeMax)}%",
-                                    color = style.primaryText,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
                                 AppThemedStepperSlider(
                                     value = currentValue.coerceIn(safeMin, safeMax),
+                                    valueText = "${currentValue.coerceIn(safeMin, safeMax)}%",
                                     range = safeMin..safeMax,
                                     onValueChange = {
                                         currentValue = it.coerceIn(safeMin, safeMax)
@@ -1952,18 +1940,11 @@ fun AppDialogSliderRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = displayValue,
-                    color = style.secondaryText,
-                    fontSize = if (compact) 12.sp else 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             Spacer(modifier = Modifier.height(if (compact) 4.dp else 6.dp))
             AppThemedStepperSlider(
                 value = safeValue,
+                valueText = displayValue,
                 range = range,
                 onValueChange = { onValueChange(it.coerceIn(range)) },
                 palette = palette,

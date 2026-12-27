@@ -17,6 +17,7 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.webView.WebViewPool
 import io.legado.app.ui.book.SearchBookOpenHelper
 import io.legado.app.ui.widget.compose.LegadoComposeTheme
+import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
 import io.legado.app.ui.widget.number.NumberPickerDialog
 import io.legado.app.utils.TranslateUtils
 import io.legado.app.utils.UiTranslation
@@ -49,19 +50,29 @@ class ExploreShowActivity : VMBaseActivity<ActivityExploreShowBinding, ExploreSh
     private var isClearAll = false
 
     private var menuPage: MenuItem? = null
-    private var menuHideCover: MenuItem? = null
+    private var menuLayout: MenuItem? = null
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
         super.onCompatCreateOptionsMenu(menu)
-        menuHideCover = menu.add(uiString(R.string.book_list_hide_covers)).apply {
-            setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
-            isCheckable = true
-            isChecked = !composeShowCover.value
+        menuLayout = menu.add(uiString(R.string.bookshelf_layout)).apply {
+            setIcon(R.drawable.ic_view_quilt)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener {
-                val showCover = !composeShowCover.value
-                AppConfig.exploreShowCover = showCover
-                composeShowCover.value = showCover
-                isChecked = !showCover
+                showComposeChoiceListDialog(
+                    title = uiString(R.string.bookshelf_layout),
+                    labels = listOf(
+                        uiString(R.string.discovery_page_layout_list),
+                        uiString(R.string.book_list_no_cover)
+                    ),
+                    selectedIndex = if (composeShowCover.value) 0 else 1,
+                    negativeText = uiString(R.string.cancel),
+                    bottomSheet = true,
+                    onSelected = { index ->
+                        val showCover = index == 0
+                        AppConfig.exploreShowCover = showCover
+                        composeShowCover.value = showCover
+                    }
+                )
                 true
             }
         }
@@ -100,7 +111,7 @@ class ExploreShowActivity : VMBaseActivity<ActivityExploreShowBinding, ExploreSh
         lifecycleScope.launch {
             TranslateUtils.updates.collectLatest {
                 menuPage?.title = uiString(R.string.menu_page, viewModel.pageLiveData.value ?: 1)
-                menuHideCover?.title = uiString(R.string.book_list_hide_covers)
+                menuLayout?.title = uiString(R.string.bookshelf_layout)
                 binding.titleBar.title = if (UiTranslation.isEnabled()) {
                     UiTranslation.translate(exploreName)
                 } else exploreName

@@ -37,9 +37,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.legado.app.R
 import io.legado.app.constant.EventBus
-import io.legado.app.constant.PageAnim
 import io.legado.app.help.CacheManager
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.reader.ReaderAssets
 import io.legado.app.help.reader.ReaderTemplateAssetStyle
@@ -209,29 +209,48 @@ class ReaderTemplateDialog : ReaderBottomSheetComposeDialogFragment() {
                     )
                 }
             }
-            if (model.templates.any { it.id == model.appliedId }) {
+            if (ReadBook.book?.isEpub == false && ReadBookConfig.usingEpubLayout && !AppConfig.isEInkMode) {
+                item(key = "reader-layout") {
+                    ReaderTextAction(
+                        text = stringResource(R.string.reader_page_mode_follow_reader) +
+                            if (model.appliedId.isEmpty()) " · " + stringResource(R.string.reader_template_selected) else "",
+                        style = style,
+                        onClick = { if (!model.busy) applyTemplate("") }
+                    )
+                }
+            }
+            model.templates.firstOrNull { it.id == model.appliedId }?.let { template ->
                 item(key = "page-animation") {
-                    ReaderSectionCard(style = style, title = stringResource(R.string.reader_template_page_animation)) {
-                        Text(
-                            text = model.templates.first { it.id == model.appliedId }.name,
-                            color = style.secondaryText,
-                            fontSize = 12.sp
-                        )
-                        if (!model.templates.first { it.id == model.appliedId }.isScrolling) ReaderSegmentedOptions(
-                            options = templatePageAnimationOptions(),
-                            selectedValue = (model.pageAnimation ?: -1).toString(),
-                            style = style,
-                            scrollable = true,
-                            pillStyle = true
-                        ) { value ->
-                            if (!model.busy) changePageAnimation(value.toIntOrNull()?.takeIf { it >= 0 })
+                    ReaderSectionCard(style = style, title = template.name) {
+                        if (template.isScrolling) {
+                            Text(
+                                text = stringResource(R.string.reader_page_mode_template_locked),
+                                color = style.secondaryText,
+                                fontSize = 13.sp
+                            )
+                        } else {
+                            ReaderPageModeAction(
+                                title = R.string.reader_page_mode_template,
+                                selected = model.pageAnimation,
+                                direct = true,
+                                style = style,
+                                followLabel = R.string.reader_page_mode_follow_reader,
+                                enabled = !model.busy
+                            ) {
+                                requireContext().showReaderPageModePicker(
+                                    title = R.string.reader_page_mode_template,
+                                    selected = model.pageAnimation,
+                                    direct = true,
+                                    followLabel = R.string.reader_page_mode_follow_reader
+                                ) { animation ->
+                                    if (!model.busy && model.appliedId == template.id &&
+                                        model.pageAnimation != animation
+                                    ) {
+                                        changePageAnimation(animation)
+                                    }
+                                }
+                            }
                         }
-                        Text(
-                            text = stringResource(if (model.templates.first { it.id == model.appliedId }.isScrolling)
-                                R.string.reader_template_scroll_locked else R.string.reader_template_page_animation_hint),
-                            color = style.secondaryText,
-                            fontSize = 12.sp
-                        )
                     }
                 }
             }
@@ -269,27 +288,21 @@ class ReaderTemplateDialog : ReaderBottomSheetComposeDialogFragment() {
         }
     }
 
-    @Composable
-    private fun templatePageAnimationOptions(): List<ReaderOption> = listOf(
-        ReaderOption("-1", stringResource(R.string.reader_template_page_animation_follow)),
-        ReaderOption(PageAnim.coverPageAnim.toString(), stringResource(R.string.page_anim_cover)),
-        ReaderOption(PageAnim.linkedCoverPageAnim.toString(), stringResource(R.string.page_anim_linked_cover)),
-        ReaderOption(PageAnim.slidePageAnim.toString(), stringResource(R.string.page_anim_slide)),
-        ReaderOption(PageAnim.simulationPageAnim.toString(), stringResource(R.string.page_anim_simulation)),
-        ReaderOption(PageAnim.fadePageAnim.toString(), stringResource(R.string.page_anim_fade)),
-        ReaderOption(PageAnim.parallaxPageAnim.toString(), stringResource(R.string.page_anim_parallax)),
-        ReaderOption(PageAnim.scrollPageAnim.toString(), stringResource(R.string.page_anim_scroll)),
-        ReaderOption(PageAnim.noAnim.toString(), stringResource(R.string.page_anim_none))
-    )
-
     private fun changePageAnimation(animation: Int?) {
         val id = model.appliedId
-        model.perform {
-            val previousPageAnim = ReadBook.pageAnim()
-            withContext(Dispatchers.IO) { EpubReaderTemplateStore.savePageAnimation(id, animation) }
-            model.pageAnimation = animation
-            if (ReadBook.usesPageTemplate() && EpubBookTemplateSelection.selectedId(ReadBook.book) == id) {
-                (activity as? ReadBookActivity)?.applyPageAnimationChange(previousPageAnim)
+        val reader = activity as? ReadBookActivity
+        val book = ReadBook.book
+        if (reader != null && book != null && ReadBook.usesPageTemplate() &&
+            EpubBookTemplateSelection.selectedId(book) == id
+        ) {
+            reader.changeReaderPageMode(animation ?: book.getPageAnim()) {
+                EpubReaderTemplateStore.savePageAnimation(id, animation)
+                if (model.appliedId == id) model.pageAnimation = animation
+            }
+        } else {
+            model.perform {
+                withContext(Dispatchers.IO) { EpubReaderTemplateStore.savePageAnimation(id, animation) }
+                if (model.appliedId == id) model.pageAnimation = animation
             }
         }
     }
@@ -568,7 +581,7 @@ class ReaderTemplateDialog : ReaderBottomSheetComposeDialogFragment() {
 
     private suspend fun applyTemplateNow(id: String, scopeError: String) {
         val book = requireNotNull(ReadBook.book) { scopeError }
-        require(ReadBookConfig.usingEpubLayout && (book.isEpub || id.isNotEmpty())) { scopeError }
+        require(ReadBookConfig.usingEpubLayout) { scopeError }
         withContext(NonCancellable) {
             withContext(Dispatchers.IO) {
                 if (book.isEpub) EpubBookTemplateSelection.save(book, id)
@@ -640,12 +653,12 @@ internal class ReaderTemplateViewModel : ViewModel() {
         withContext(NonCancellable) {
             val previousId = EpubBookTemplateSelection.selectedId(ReadBook.book)
             val library = withContext(Dispatchers.IO) {
-                if (ReadBook.book?.isEpub == false && ReadBook.usesPageTemplate()) EpubReaderTemplateStore.ensureReaderSelection()
                 EpubReaderTemplateStore.list() to EpubReaderTemplateStore.hasHiddenBuiltIns()
             }
-            appliedId = EpubBookTemplateSelection.selectedId(ReadBook.book)
-            pageAnimation = EpubReaderTemplateStore.pageAnimation(appliedId)
-            if (previousId != appliedId) postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
+            val selectedId = EpubBookTemplateSelection.selectedId(ReadBook.book)
+            appliedId = EpubBookTemplateSelection.activeId(ReadBook.book) ?: selectedId
+            pageAnimation = appliedId.takeIf { it.isNotBlank() }?.let(EpubReaderTemplateStore::pageAnimation)
+            if (previousId != selectedId) postEvent(EventBus.UP_CONFIG, arrayListOf(8, 5))
             templates = library.first
             hasHiddenBuiltIns = library.second
         }

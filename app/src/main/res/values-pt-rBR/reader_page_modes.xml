@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">Modo de leitura</string>
+    <string name="reader_page_mode_book">Modo de leitura deste livro</string>
+    <string name="reader_page_mode_template">Modo de leitura deste modelo</string>
+    <string name="reader_page_mode_vertical">Rolagem vertical</string>
+    <string name="reader_page_mode_horizontal">Paginação horizontal</string>
+    <string name="reader_page_mode_no_effect">Sem efeito</string>
+    <string name="reader_page_mode_follow_global">Usar as configurações gerais</string>
+    <string name="reader_page_mode_follow_reader">Usar as configurações de leitura</string>
+    <string name="reader_page_mode_paragraph_locked">A leitura por parágrafos usa rolagem vertical</string>
+    <string name="reader_page_mode_template_locked">Este modelo sempre usa rolagem vertical</string>
+    <string name="reader_page_mode_change_failed">Não foi possível alterar o modo de página. O modo anterior continua ativo.</string>
+</resources>

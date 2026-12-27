@@ -1,37 +1,48 @@
 package io.legado.app.ui.book.toc
 
 import io.legado.app.ui.widget.compose.translatedText
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -40,18 +51,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,30 +92,31 @@ import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.exoplayer.ExoPlayerHelper
-import io.legado.app.lib.theme.UiCorner
 import io.legado.app.model.localBook.epubcore.facade.EpubChapterMetadata
 import io.legado.app.model.localBook.epubcore.facade.EpubCoreProvider
 import io.legado.app.constant.AppLog
 import kotlinx.coroutines.CancellationException
-import io.legado.app.ui.widget.compose.AppManagementCard
-import io.legado.app.ui.widget.compose.AppManagementIconAction
 import io.legado.app.ui.widget.compose.AppManagementMenuAction
 import io.legado.app.ui.widget.compose.AppManagementMoreActionButton
 import io.legado.app.ui.widget.compose.AppManagementPalette
 import io.legado.app.ui.widget.compose.ComposeLazyListFastScroller
 import io.legado.app.ui.widget.compose.LegadoComposeTheme
-import io.legado.app.ui.widget.compose.appSettingPanelBackground
 import io.legado.app.ui.widget.compose.rememberAppManagementPalette
+import io.legado.app.ui.book.bookmark.BookmarkListRow
+import io.legado.app.ui.book.read.config.ReaderSheetDefaults
 import io.legado.app.ui.book.read.epub.EpubTocNavigationPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 private enum class TocPage {
     Chapters,
     Bookmarks
 }
+
+private const val TOC_ROOT_VOLUME = "rootVolume"
 
 @Composable
 fun TocComposeScreen(
@@ -113,9 +136,27 @@ fun TocComposeScreen(
 ) {
     LegadoComposeTheme {
         val context = LocalContext.current
-        val palette = rememberAppManagementPalette()
-        var selectedPage by remember { mutableStateOf(TocPage.Chapters) }
-        var searchQuery by remember { mutableStateOf("") }
+        var selectedPage by rememberSaveable(bookUrl) { mutableStateOf(TocPage.Chapters) }
+        var chapterQuery by rememberSaveable(bookUrl) { mutableStateOf("") }
+        var bookmarkQuery by rememberSaveable(bookUrl) { mutableStateOf("") }
+        var searchOpen by rememberSaveable(bookUrl) { mutableStateOf(false) }
+        val searchQuery = if (selectedPage == TocPage.Chapters) chapterQuery else bookmarkQuery
+        val keyboard = LocalSoftwareKeyboardController.current
+        fun closeSearch() {
+            keyboard?.hide()
+            searchOpen = false
+            chapterQuery = ""
+            bookmarkQuery = ""
+        }
+        val closeSearchAction by rememberUpdatedState(::closeSearch)
+        val activity = context as? AppCompatActivity
+        DisposableEffect(activity, searchOpen) {
+            val callback = object : OnBackPressedCallback(searchOpen) {
+                override fun handleOnBackPressed() = closeSearchAction()
+            }
+            activity?.onBackPressedDispatcher?.addCallback(activity, callback)
+            onDispose(callback::remove)
+        }
         var refreshTick by remember { mutableIntStateOf(0) }
         // 字数仅是显示开关(值已在解析时入库到 chapter.wordCount)，用 Compose 状态即时切换，
         // 避免像替换/翻转那样触发整页 DB 重查 + 全量标题重建。
@@ -133,9 +174,8 @@ fun TocComposeScreen(
         var collapsedVolumeIndexes by remember { mutableStateOf<Set<Int>>(emptySet()) }
         val chapterListState = rememberLazyListState()
         val bookmarkListState = rememberLazyListState()
+        var positionedBookmarkQuery by rememberSaveable(bookUrl) { mutableStateOf<String?>(null) }
         val scope = rememberCoroutineScope()
-        // 卷标题吸顶后会盖住其下章节，定位当前章时上移一个标题高度，让当前章露在标题下方。
-        val volumeHeaderOffsetPx = with(LocalDensity.current) { -48.dp.roundToPx() }
         val hasVolumes by remember { derivedStateOf { chapterList.any { it.isVolume } } }
         val exportText = stringResource(R.string.export)
         val exportMdText = stringResource(R.string.export_md)
@@ -156,6 +196,8 @@ fun TocComposeScreen(
             }
             bookLoaded = true
         }
+        val tree = remember(chapterList) { TocChapterTree(chapterList) }
+        val currentChapterIndex = book?.let { tree.logicalIndex(it.durChapterIndex) } ?: -1
 
         LaunchedEffect(book) {
             book?.let(onBookLoaded)
@@ -197,25 +239,25 @@ fun TocComposeScreen(
             }
         }
 
-        LaunchedEffect(book, searchQuery, refreshTick, contentRefreshTick, epubHierarchy) {
+        LaunchedEffect(book, chapterQuery, refreshTick, contentRefreshTick, epubHierarchy) {
             val currentBook = book ?: return@LaunchedEffect
-            if (searchQuery.isNotBlank()) {
+            if (chapterQuery.isNotBlank()) {
                 delay(180)
             }
             chaptersLoaded = false
             val end = currentBook.simulatedTotalChapterNum() - 1
             val chapters = withContext(Dispatchers.IO) {
-                if (searchQuery.isBlank() || currentBook.isEpub) {
+                if (chapterQuery.isBlank() || currentBook.isEpub) {
                     appDb.bookChapterDao.getChapterList(currentBook.bookUrl, 0, end)
                 } else {
-                    appDb.bookChapterDao.search(currentBook.bookUrl, searchQuery, 0, end)
+                    appDb.bookChapterDao.search(currentBook.bookUrl, chapterQuery, 0, end)
                 }
             }
             val displayChapters = withContext(Dispatchers.Default) {
                 if (currentBook.isEpub) TocChapterTree.withHierarchy(chapters, epubHierarchy) else chapters
             }
-            val (collapsedIndexes, nextVisibleChapters, nextHasVolumes) = withContext(Dispatchers.Default) {
-                val nextCollapsedIndexes = if (searchQuery.isBlank()) {
+            val (collapsedIndexes, nextVisibleChapters) = withContext(Dispatchers.Default) {
+                val nextCollapsedIndexes = if (chapterQuery.isBlank()) {
                     collapsedVolumeIndexesFor(
                         chapters = displayChapters,
                         durChapterIndex = currentBook.durChapterIndex
@@ -223,13 +265,9 @@ fun TocComposeScreen(
                 } else {
                     collapsedVolumeIndexes
                 }
-                Triple(
-                    nextCollapsedIndexes,
-                    visibleChapters(displayChapters, searchQuery, nextCollapsedIndexes),
-                    displayChapters.any { it.isVolume }
-                )
+                nextCollapsedIndexes to visibleChapters(displayChapters, chapterQuery, nextCollapsedIndexes)
             }
-            if (searchQuery.isBlank()) {
+            if (chapterQuery.isBlank()) {
                 chapterList = displayChapters
                 collapsedVolumeIndexes = collapsedIndexes
             } else if (currentBook.isEpub) {
@@ -242,11 +280,10 @@ fun TocComposeScreen(
                 nextVisibleChapters.isNotEmpty() &&
                 !chapterListState.isScrollInProgress
             ) {
-                if (searchQuery.isBlank()) {
-                    val pos = visiblePositionOf(nextVisibleChapters, currentBook.durChapterIndex)
-                    chapterListState.scrollToItem(
-                        pos.coerceIn(0, nextVisibleChapters.lastIndex),
-                        if (nextHasVolumes) volumeHeaderOffsetPx else 0
+                if (chapterQuery.isBlank()) {
+                    chapterListState.revealChapter(
+                        nextVisibleChapters,
+                        TocChapterTree(displayChapters).logicalIndex(currentBook.durChapterIndex)
                     )
                 } else {
                     chapterListState.scrollToItem(0)
@@ -293,43 +330,45 @@ fun TocComposeScreen(
             }
         }
 
-        LaunchedEffect(book, searchQuery, selectedPage, refreshTick, contentRefreshTick) {
-            val currentBook = book ?: return@LaunchedEffect
+        LaunchedEffect(book?.name, book?.author, bookmarkQuery, selectedPage) {
             if (selectedPage != TocPage.Bookmarks) return@LaunchedEffect
-            if (searchQuery.isNotBlank()) {
-                delay(180)
-            }
+            val currentBook = book ?: return@LaunchedEffect
+            if (bookmarkQuery.isNotBlank()) delay(180)
             bookmarksLoaded = false
-            val result = withContext(Dispatchers.IO) {
-                if (searchQuery.isBlank()) {
-                    appDb.bookmarkDao.getByBook(currentBook.name, currentBook.author)
-                } else {
-                    appDb.bookmarkDao.search(currentBook.name, currentBook.author, searchQuery)
-                }
+            val dao = appDb.bookmarkDao
+            val results = if (bookmarkQuery.isBlank()) {
+                dao.flowByBook(currentBook.name, currentBook.author)
+            } else {
+                dao.flowSearch(currentBook.name, currentBook.author, bookmarkQuery)
             }
-            bookmarks = result
-            bookmarksLoaded = true
-            if (bookmarks.isNotEmpty()) {
-                val pos = if (searchQuery.isBlank()) {
-                    bookmarks.indexOfLast { it.chapterIndex < currentBook.durChapterIndex }
-                        .coerceAtLeast(0)
-                } else {
-                    0
+            results.collect { items ->
+                bookmarks = items
+                bookmarksLoaded = true
+                if (positionedBookmarkQuery != bookmarkQuery && items.isNotEmpty()) {
+                    val position = if (bookmarkQuery.isBlank()) {
+                        items.indexOfLast { it.chapterIndex < currentBook.durChapterIndex }
+                            .coerceAtLeast(0)
+                    } else 0
+                    bookmarkListState.scrollToItem(position)
                 }
-                bookmarkListState.scrollToItem(pos.coerceIn(0, bookmarks.lastIndex))
+                positionedBookmarkQuery = bookmarkQuery
             }
         }
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Transparent)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             TocTopBar(
                 selectedPage = selectedPage,
+                searchOpen = searchOpen,
                 searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
+                onSearchQueryChange = {
+                    if (selectedPage == TocPage.Chapters) chapterQuery = it else bookmarkQuery = it
+                },
                 onBack = onBack,
+                onToggleSearch = { if (searchOpen) closeSearch() else searchOpen = true },
                 onSelectPage = { selectedPage = it },
                 chapterActions = {
                     buildChapterActions(
@@ -345,12 +384,6 @@ fun TocComposeScreen(
                                         .putExtra("index", it.durChapterIndex)
                                         .putExtra("chapterPos", 0)
                                 )
-                                scope.launch {
-                                    chapterListState.scrollToItem(
-                                        visiblePositionOf(visibleChapters, it.durChapterIndex),
-                                        if (hasVolumes) volumeHeaderOffsetPx else 0
-                                    )
-                                }
                             }
                         },
                         onToggleUseReplace = { refreshTick++ },
@@ -379,16 +412,17 @@ fun TocComposeScreen(
                             visibleChapters.isNotEmpty() -> {
                                 TocChapterList(
                                     book = book,
+                                    currentChapterIndex = currentChapterIndex,
                                     chapters = visibleChapters,
                                     chapterTitleMap = chapterTitleMap,
                                     collapsedVolumeIndexes = collapsedVolumeIndexes,
                                     chapterCacheMap = chapterCacheMap,
                                     countWords = countWords,
                                     hasVolumes = hasVolumes,
-                                    canToggle = searchQuery.isBlank(),
+                                    canToggle = chapterQuery.isBlank(),
                                     listState = chapterListState,
                                     onToggleVolume = { chapter ->
-                                        if (!chapter.isVolume || searchQuery.isNotBlank()) return@TocChapterList
+                                        if (!chapter.isVolume || chapterQuery.isNotBlank()) return@TocChapterList
                                         val nextCollapsedVolumeIndexes = if (chapter.index in collapsedVolumeIndexes) {
                                             collapsedVolumeIndexes - chapter.index
                                         } else {
@@ -399,7 +433,7 @@ fun TocComposeScreen(
                                             visibleChapters = withContext(Dispatchers.Default) {
                                                 visibleChapters(
                                                     chapterList,
-                                                    searchQuery,
+                                                    chapterQuery,
                                                     nextCollapsedVolumeIndexes
                                                 )
                                             }
@@ -411,8 +445,13 @@ fun TocComposeScreen(
                                 )
                             }
                             bookLoaded && book == null -> TocEmptyState(text = stringResource(R.string.empty))
-                            chaptersLoaded -> TocEmptyState(text = stringResource(R.string.empty))
-                            else -> Box(modifier = Modifier.fillMaxSize())
+                            chaptersLoaded -> TocEmptyState(
+                                text = stringResource(
+                                    if (chapterQuery.isBlank()) R.string.chapter_list_empty
+                                    else R.string.reader_list_no_matches
+                                )
+                            )
+                            else -> TocLoadingState()
                         }
                     }
 
@@ -429,6 +468,7 @@ fun TocComposeScreen(
                                                 android.content.Intent()
                                                     .putExtra("index", bookmark.chapterIndex)
                                                     .putExtra("chapterPos", bookmark.chapterPos)
+                                                    .putExtra(TocActivityResult.EXTRA_FROM_BOOKMARK, true)
                                             )
                                             finish()
                                         }
@@ -437,23 +477,31 @@ fun TocComposeScreen(
                                 )
                             }
                             bookLoaded && book == null -> TocEmptyState(text = stringResource(R.string.empty))
-                            bookmarksLoaded -> TocEmptyState(text = stringResource(R.string.empty))
-                            else -> Box(modifier = Modifier.fillMaxSize())
+                            bookmarksLoaded -> TocEmptyState(
+                                text = stringResource(
+                                    if (bookmarkQuery.isBlank()) R.string.reader_no_bookmarks
+                                    else R.string.reader_list_no_matches
+                                )
+                            )
+                            else -> TocLoadingState()
                         }
                     }
                 }
             }
 
-            if (selectedPage == TocPage.Chapters) {
+            if (selectedPage == TocPage.Chapters && chapterList.isNotEmpty() && chapterQuery.isBlank()) {
                 TocBottomBar(
                     book = book,
                     onCurrentClick = {
                         book?.let {
                             scope.launch {
-                                chapterListState.scrollToItem(
-                                    visiblePositionOf(visibleChapters, it.durChapterIndex),
-                                    if (hasVolumes) volumeHeaderOffsetPx else 0
-                                )
+                                val revealed = tree.reveal(it.durChapterIndex, collapsedVolumeIndexes)
+                                collapsedVolumeIndexes = revealed
+                                val rows = tree.visible("", revealed)
+                                visibleChapters = rows
+                                snapshotFlow { chapterListState.layoutInfo.totalItemsCount }
+                                    .first { count -> count == rows.size }
+                                chapterListState.revealChapter(rows, tree.logicalIndex(it.durChapterIndex))
                             }
                         }
                     },
@@ -482,29 +530,36 @@ private fun TocEmptyState(text: String) {
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
-        AppManagementCard(
-            palette = palette,
-            insidePadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-            drawPanelImage = true
-        ) {
-            Text(
-                text = text,
-                color = palette.settings.secondaryText,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = palette.settings.bodyFontFamily,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        Text(
+            text = text,
+            color = palette.settings.secondaryText,
+            fontSize = 14.sp,
+            fontFamily = palette.settings.bodyFontFamily
+        )
+    }
+}
+
+@Composable
+private fun TocLoadingState() {
+    val palette = rememberAppManagementPalette()
+    val label = stringResource(R.string.loading)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(24.dp).semantics { contentDescription = label },
+            color = palette.settings.accent,
+            strokeWidth = 2.dp
+        )
     }
 }
 
 @Composable
 private fun TocTopBar(
     selectedPage: TocPage,
+    searchOpen: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     onBack: () -> Unit,
+    onToggleSearch: () -> Unit,
     onSelectPage: (TocPage) -> Unit,
     chapterActions: @Composable () -> List<AppManagementMenuAction>,
     bookmarkActions: @Composable () -> List<AppManagementMenuAction>
@@ -515,53 +570,36 @@ private fun TocTopBar(
     } else {
         chapterActions()
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppManagementIconAction(
-                iconRes = R.drawable.ic_arrow_back,
-                contentDescription = null,
-                tint = palette.settings.primaryText,
-                onClick = onBack
-            )
-            Text(
-                text = stringResource(
-                    if (selectedPage == TocPage.Bookmarks) R.string.bookmark else R.string.chapter_list
-                ),
-                color = palette.settings.primaryText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = palette.settings.titleFontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
-            AppManagementMoreActionButton(
-                actionsProvider = { moreActions },
-                palette = palette,
-                contentDescription = stringResource(R.string.more_menu)
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        val stackTabs = maxWidth < 304.dp || LocalDensity.current.fontScale >= 1.25f
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TocIconButton(R.drawable.ic_arrow_back, stringResource(R.string.back), onBack)
+                if (stackTabs) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    TocTabs(selectedPage, onSelectPage, Modifier.weight(1f))
+                }
+                TocIconButton(
+                    iconRes = if (searchOpen) R.drawable.ic_close_x else R.drawable.ic_search,
+                    contentDescription = stringResource(
+                        if (searchOpen) R.string.reader_close_list_search else R.string.search
+                    ),
+                    onClick = onToggleSearch
+                )
+                AppManagementMoreActionButton(
+                    actionsProvider = { moreActions },
+                    modifier = Modifier.size(ReaderSheetDefaults.ActionHeight),
+                    palette = palette,
+                    contentDescription = stringResource(R.string.more_menu)
+                )
+            }
+            if (stackTabs) TocTabs(selectedPage, onSelectPage, Modifier.fillMaxWidth())
+            if (searchOpen) {
+                Spacer(Modifier.height(4.dp))
+                TocSearchField(searchQuery, onSearchQueryChange)
+            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        TocSearchField(
-            query = searchQuery,
-            onQueryChange = onSearchQueryChange
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        TocTabs(
-            selectedPage = selectedPage,
-            onSelectPage = onSelectPage,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
@@ -571,37 +609,49 @@ private fun TocSearchField(
     onQueryChange: (String) -> Unit
 ) {
     val palette = rememberAppManagementPalette()
-    Box(
+    val label = stringResource(R.string.search)
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusRequester) {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
+            .clip(RoundedCornerShape(palette.miuix.actionRadius ?: 12.dp))
             .background(Color(palette.settings.row))
-            .padding(horizontal = 12.dp, vertical = 9.dp)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_search),
-                contentDescription = null,
-                tint = palette.settings.secondaryText,
-                modifier = Modifier.size(18.dp)
-            )
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = palette.settings.primaryText,
-                    fontSize = 14.sp,
-                    fontFamily = palette.settings.bodyFontFamily
-                ),
-                cursorBrush = SolidColor(palette.settings.accent),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp),
-                decorationBox = { inner ->
-                    if (query.isBlank()) {
+        Icon(
+            painter = painterResource(R.drawable.ic_search),
+            contentDescription = null,
+            tint = palette.settings.secondaryText,
+            modifier = Modifier.size(20.dp)
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = TextStyle(
+                color = palette.settings.primaryText,
+                fontSize = 14.sp,
+                fontFamily = palette.settings.bodyFontFamily
+            ),
+            cursorBrush = SolidColor(palette.settings.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                    if (query.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.search),
+                            text = label,
                             color = palette.settings.secondaryText,
                             fontSize = 14.sp,
                             fontFamily = palette.settings.bodyFontFamily
@@ -609,6 +659,13 @@ private fun TocSearchField(
                     }
                     inner()
                 }
+            }
+        )
+        if (query.isNotEmpty()) {
+            TocIconButton(
+                iconRes = R.drawable.ic_close_x,
+                contentDescription = stringResource(R.string.clear),
+                onClick = { onQueryChange("") }
             )
         }
     }
@@ -620,16 +677,12 @@ private fun TocTabs(
     onSelectPage: (TocPage) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = rememberAppManagementPalette()
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(palette.settings.row))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+        modifier = modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TocTabButton(
-            text = stringResource(R.string.chapter_list),
+            text = stringResource(R.string.reader_toc_chapters),
             selected = selectedPage == TocPage.Chapters,
             onClick = { onSelectPage(TocPage.Chapters) },
             modifier = Modifier.weight(1f)
@@ -651,30 +704,28 @@ private fun TocTabButton(
     modifier: Modifier = Modifier
 ) {
     val palette = rememberAppManagementPalette()
-    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(
-                if (selected) palette.settings.accent.copy(alpha = 0.16f) else Color.Transparent
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (selected) palette.settings.accent else palette.settings.primaryText,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            color = if (selected) palette.settings.accent else palette.settings.secondaryText,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             fontFamily = palette.settings.bodyFontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            textAlign = TextAlign.Center
         )
+        if (selected) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .size(width = 24.dp, height = 2.dp)
+                    .background(palette.settings.accent)
+            )
+        }
     }
 }
 
@@ -682,6 +733,7 @@ private fun TocTabButton(
 @Composable
 private fun TocChapterList(
     book: Book?,
+    currentChapterIndex: Int,
     chapters: List<BookChapter>,
     chapterTitleMap: Map<String, String>,
     collapsedVolumeIndexes: Set<Int>,
@@ -715,6 +767,7 @@ private fun TocChapterList(
                         TocVolumeHeaderRow(
                             palette = palette,
                             title = chapterTitleMap[chapter.primaryStr()] ?: chapter.title,
+                            isCurrent = chapter.index == currentChapterIndex,
                             collapsed = canToggle && collapsedVolumeIndexes.contains(chapter.index),
                             depth = depth,
                             canToggle = canToggle,
@@ -732,16 +785,20 @@ private fun TocChapterList(
                         )
                     }
                     // Only root headings stick; nested headings remain in their actual tree position.
-                    if (depth == 0) stickyHeader(key = key, contentType = "volume", content = { header() })
-                    else item(key = key, contentType = "volume", content = { header() })
+                    if (depth == 0) {
+                        stickyHeader(key = key, contentType = TOC_ROOT_VOLUME) { header() }
+                    } else {
+                        item(key = key, contentType = "volume") { header() }
+                    }
                 } else {
                     item(key = key, contentType = "chapter") {
                         TocChapterRow(
                             palette = palette,
                             book = book,
                             chapter = chapter,
+                            isCurrent = currentChapterIndex == chapter.index,
                             title = chapterTitleMap[chapter.primaryStr()] ?: chapter.title,
-                            cached = chapterCacheMap[chapter.primaryStr()] ?: true,
+                            cached = chapterCacheMap[chapter.primaryStr()],
                             countWords = countWords,
                             depth = depth,
                             onClick = { onOpenChapter(chapter) }
@@ -761,6 +818,7 @@ private fun TocChapterList(
 private fun TocVolumeHeaderRow(
     palette: AppManagementPalette,
     title: String,
+    isCurrent: Boolean,
     collapsed: Boolean,
     depth: Int,
     canToggle: Boolean,
@@ -783,8 +841,8 @@ private fun TocVolumeHeaderRow(
             .background(occludingBackground)
             .background(palette.settings.accent.copy(alpha = 0.08f))
             .clickable(enabled = canOpen || canToggle, onClick = onClick)
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(start = (14 + depth.coerceAtMost(8) * 12).dp, end = 14.dp),
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
+            .padding(start = (16 + depth.coerceAtMost(4) * 12).dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -796,14 +854,22 @@ private fun TocVolumeHeaderRow(
         )
         Text(
             text = translatedText(title, io.legado.app.utils.TranslateUtils.Kind.TITLE),
-            color = palette.settings.primaryText,
+            color = if (isCurrent) palette.settings.accent else palette.settings.primaryText,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = palette.settings.titleFontFamily,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).padding(vertical = 10.dp)
         )
+        if (isCurrent) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = stringResource(R.string.reader_current_chapter),
+                tint = palette.settings.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         if (onToggle == null) {
             Icon(
                 painter = painterResource(
@@ -837,13 +903,13 @@ private fun TocChapterRow(
     palette: AppManagementPalette,
     book: Book?,
     chapter: BookChapter,
+    isCurrent: Boolean,
     title: String,
-    cached: Boolean,
+    cached: Boolean?,
     countWords: Boolean,
     depth: Int,
     onClick: () -> Unit
 ) {
-    val isCurrent = book?.durChapterIndex == chapter.index
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val rowBackground = when {
@@ -857,16 +923,13 @@ private fun TocChapterRow(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = onClick,
+                role = Role.Button
             )
-            // 当前章/按压态整行通栏高亮（去掉内缩圆角药丸，看着更清爽）。
             .background(rowBackground)
-            .padding(
-                start = (14 + depth.coerceAtMost(8) * 12).dp,
-                end = 12.dp,
-                top = 11.dp,
-                bottom = 11.dp
-            ),
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
+            .padding(start = (16 + depth.coerceAtMost(4) * 12).dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (chapter.isVip && !chapter.isPay) {
@@ -874,9 +937,7 @@ private fun TocChapterRow(
                 painter = painterResource(id = R.drawable.ic_lock_outline),
                 contentDescription = null,
                 tint = palette.settings.secondaryText,
-                modifier = Modifier
-                    .size(18.dp)
-                    .padding(end = 4.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -886,7 +947,7 @@ private fun TocChapterRow(
                 fontSize = 14.sp,
                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                 fontFamily = palette.settings.bodyFontFamily,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             val meta = listOfNotNull(
@@ -905,16 +966,27 @@ private fun TocChapterRow(
                 )
             }
         }
-        val iconRes = when {
-            isCurrent -> R.drawable.ic_check
-            !cached -> R.drawable.ic_outline_cloud_24
+        val cacheIcon = when {
+            book?.isLocal != false -> null
+            cached == true -> R.drawable.ic_download_line
+            cached == false -> R.drawable.ic_outline_cloud_24
             else -> null
         }
-        iconRes?.let {
+        if (isCurrent) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = stringResource(R.string.reader_current_chapter),
+                tint = palette.settings.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        cacheIcon?.let {
             Icon(
                 painter = painterResource(id = it),
-                contentDescription = null,
-                tint = if (isCurrent) palette.settings.accent else palette.settings.secondaryText,
+                contentDescription = stringResource(
+                    if (cached == true) R.string.theme_downloaded else R.string.reader_chapter_online
+                ),
+                tint = palette.settings.secondaryText,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -938,7 +1010,7 @@ private fun TocBookmarkList(
                 items = bookmarks,
                 key = { _, bookmark -> bookmark.time }
             ) { index, bookmark ->
-                TocBookmarkRow(
+                BookmarkListRow(
                     bookmark = bookmark,
                     onClick = { onClick(bookmark) },
                     onLongClick = { onLongClick(bookmark, index) }
@@ -953,54 +1025,6 @@ private fun TocBookmarkList(
 }
 
 @Composable
-private fun TocBookmarkRow(
-    bookmark: Bookmark,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    val palette = rememberAppManagementPalette()
-    AppManagementCard(
-        palette = palette,
-        insidePadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        drawPanelImage = true,
-        onClick = onClick,
-        onLongClick = onLongClick
-    ) {
-        Text(
-            text = translatedText(bookmark.chapterName, io.legado.app.utils.TranslateUtils.Kind.TITLE),
-            color = palette.settings.primaryText,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = palette.settings.bodyFontFamily,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (bookmark.bookText.isNotBlank()) {
-            Text(
-                text = translatedText(bookmark.bookText, io.legado.app.utils.TranslateUtils.Kind.CONTENT),
-                color = palette.settings.primaryText,
-                fontSize = 13.sp,
-                fontFamily = palette.settings.bodyFontFamily,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-        }
-        if (bookmark.content.isNotBlank()) {
-            Text(
-                text = translatedText(bookmark.content, io.legado.app.utils.TranslateUtils.Kind.CONTENT),
-                color = palette.settings.secondaryText,
-                fontSize = 12.sp,
-                fontFamily = palette.settings.bodyFontFamily,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
 private fun TocBottomBar(
     book: Book?,
     onCurrentClick: () -> Unit,
@@ -1011,77 +1035,53 @@ private fun TocBottomBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppManagementCard(
-            palette = palette,
-            modifier = Modifier.weight(1f),
-            insidePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            drawPanelImage = true,
-            onClick = onCurrentClick
-        ) {
-            Text(
-                text = book?.let {
-                    "${translatedText(it.durChapterTitle.orEmpty(), io.legado.app.utils.TranslateUtils.Kind.TITLE)}(${it.durChapterIndex + 1}/${it.simulatedTotalChapterNum()})"
+        if (book != null) {
+            Column(
+                Modifier.weight(1f)
+                    .heightIn(min = ReaderSheetDefaults.ActionHeight)
+                    .clickable(role = Role.Button, onClick = onCurrentClick)
+                    .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                val title = book.durChapterTitle.orEmpty()
+                if (title.isNotBlank()) {
+                    Text(
+                        text = translatedText(title, io.legado.app.utils.TranslateUtils.Kind.TITLE),
+                        color = palette.settings.primaryText,
+                        fontSize = 13.sp,
+                        fontFamily = palette.settings.bodyFontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                    ?: stringResource(R.string.chapter_list),
-                color = palette.settings.primaryText,
-                fontSize = 12.sp,
-                fontFamily = palette.settings.bodyFontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
-            )
+                Text(
+                    text = "${book.durChapterIndex + 1} / ${book.simulatedTotalChapterNum()}",
+                    color = palette.settings.secondaryText,
+                    fontSize = 12.sp,
+                    fontFamily = palette.settings.bodyFontFamily
+                )
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
-        TocBottomIconButton(
-            iconRes = R.drawable.ic_arrow_drop_up,
-            contentDescription = stringResource(R.string.go_to_top),
-            onClick = onTopClick
-        )
-        TocBottomIconButton(
-            iconRes = R.drawable.ic_arrow_drop_down,
-            contentDescription = stringResource(R.string.go_to_bottom),
-            onClick = onBottomClick
-        )
+        TocIconButton(R.drawable.ic_arrow_drop_up, stringResource(R.string.go_to_top), onTopClick)
+        TocIconButton(R.drawable.ic_arrow_drop_down, stringResource(R.string.go_to_bottom), onBottomClick)
     }
 }
 
 @Composable
-private fun TocBottomIconButton(
-    iconRes: Int,
-    contentDescription: String,
-    onClick: () -> Unit
-) {
-    val context = LocalContext.current
+private fun TocIconButton(iconRes: Int, contentDescription: String, onClick: () -> Unit) {
     val palette = rememberAppManagementPalette()
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val panelRadiusPx = palette.settings.panelRadiusPx
-    val panelImage = remember(context, panelRadiusPx, palette.settings.themeSignature) {
-        UiCorner.panelImageDrawable(context, panelRadiusPx)
-    }
-    Box(
-        modifier = Modifier
-            .padding(start = 8.dp)
-            .defaultMinSize(minWidth = 42.dp, minHeight = 42.dp)
-            .clip(RoundedCornerShape(palette.miuix.actionRadius ?: 12.dp))
-            .appSettingPanelBackground(
-                normalColor = if (pressed) palette.settings.rowPressed else palette.settings.row,
-                panelImage = panelImage,
-                borderColor = palette.settings.border,
-                radiusPx = panelRadiusPx
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(9.dp),
-        contentAlignment = Alignment.Center
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(ReaderSheetDefaults.ActionHeight)
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = painterResource(iconRes),
             contentDescription = contentDescription,
             tint = palette.settings.primaryText,
             modifier = Modifier.size(22.dp)
@@ -1164,6 +1164,19 @@ private fun visibleChapters(
     collapsedVolumeIndexes: Set<Int>
 ): List<BookChapter> {
     return TocChapterTree(chapters).visible(searchKey, collapsedVolumeIndexes)
+}
+
+private suspend fun LazyListState.revealChapter(chapters: List<BookChapter>, chapterIndex: Int) {
+    if (chapters.isEmpty()) return
+    val index = visiblePositionOf(chapters, chapterIndex)
+    scrollToItem(index)
+    val layout = layoutInfo
+    val target = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val pinnedVolume = layout.visibleItemsInfo.firstOrNull {
+        it.contentType == TOC_ROOT_VOLUME && it.index < index && it.offset <= layout.viewportStartOffset
+    } ?: return
+    val overlap = pinnedVolume.offset + pinnedVolume.size - target.offset
+    if (overlap > 0) scrollBy(-overlap.toFloat())
 }
 
 private fun visiblePositionOf(chapters: List<BookChapter>, chapterIndex: Int): Int {

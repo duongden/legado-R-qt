@@ -92,6 +92,7 @@ import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.defaultThemeTextColor
+import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.defaultThemeTextColorHex
 import io.legado.app.lib.theme.loadUiTypeface
 import io.legado.app.lib.theme.primaryTextColor
@@ -169,6 +170,7 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
     private var pendingUiCornerScale = 1f
     private var pendingUiLayoutAlpha = 100
     private var pendingDialogAlpha = 100
+    private var initialEditorColors = emptyList<String?>()
     private var pendingCardColor: String? = null
     private var pendingMutedColor: String? = null
     private var pendingSearchFieldBackgroundColor: String? = null
@@ -567,6 +569,7 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
             setupInterfaceRows(this)
             setupEditGroups(this)
             etName.isEnabled = entry?.source != ThemePackageManager.Source.REMOTE
+            initialEditorColors = editorColors(this)
         }
     }
 
@@ -1215,6 +1218,16 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
         }
     }
 
+    private fun editorColors(binding: DialogThemePackageEditBinding): List<String?> = listOf(
+        binding.rowPrimary.tvValue.text.toString(),
+        binding.rowAccent.tvValue.text.toString(),
+        binding.rowBackground.tvValue.text.toString(),
+        binding.rowBottomBackground.tvValue.text.toString(),
+        pendingPanelBorderColor, pendingCardColor, pendingMutedColor,
+        pendingSearchFieldBackgroundColor, pendingTabBackgroundColor, pendingShelfColor,
+        pendingUiFontColor, pendingTitleFontColor
+    ).map(::normalizeOptionalColor)
+
     private fun saveTheme(dialogBinding: DialogThemePackageEditBinding): Boolean {
         val name = dialogBinding.etName.text?.toString()?.trim().orEmpty()
             .ifBlank { uiString(if (isNightTheme) R.string.theme_night else R.string.theme_day) }
@@ -1271,11 +1284,11 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
         }.onFailure {
             toastOnUi(R.string.color_format_error)
         }.getOrNull() ?: return false
-        addTheme(config)
+        addTheme(config, preserveColorChoice = editorColors(dialogBinding) == initialEditorColors)
         return true
     }
 
-    private fun addTheme(config: ThemeConfig.Config) {
+    private fun addTheme(config: ThemeConfig.Config, preserveColorChoice: Boolean) {
         val oldEntry = editingEntry
         lifecycleScope.launch {
             kotlin.runCatching {
@@ -1298,7 +1311,7 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
                     }
                 }
                 if (wasApplied) {
-                    ThemePackageManager.apply(this@ThemeManageActivity, entry, switchNightMode = false)
+                    ThemePackageManager.apply(this@ThemeManageActivity, entry, switchNightMode = false, preserveColorChoice = preserveColorChoice)
                     AppearanceKitManager.syncCurrentThemeRef(entry.packageInfo.isNightTheme, entry)
                     if (entry.packageInfo.isNightTheme) {
                         appliedNightThemeOverride = entry.dirName
@@ -1378,22 +1391,23 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
     }
 
     private fun currentConfig(): ThemeConfig.Config {
+        val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, isNightTheme)
         val name = uiString(if (isNightTheme) R.string.theme_night else R.string.theme_day)
         val primary = getPrefInt(
             if (isNightTheme) PreferKey.cNPrimary else PreferKey.cPrimary,
-            getCompatColor(if (isNightTheme) R.color.md_blue_grey_600 else R.color.md_brown_500)
+            palette.canvas
         )
         val accent = getPrefInt(
             if (isNightTheme) PreferKey.cNAccent else PreferKey.cAccent,
-            getCompatColor(if (isNightTheme) R.color.md_deep_orange_800 else R.color.md_red_600)
+            palette.accent
         )
         val background = getPrefInt(
             if (isNightTheme) PreferKey.cNBackground else PreferKey.cBackground,
-            getCompatColor(if (isNightTheme) R.color.md_grey_900 else R.color.md_grey_100)
+            palette.canvas
         )
         val bottom = getPrefInt(
             if (isNightTheme) PreferKey.cNBBackground else PreferKey.cBBackground,
-            getCompatColor(if (isNightTheme) R.color.md_grey_850 else R.color.md_grey_200)
+            palette.panel
         )
         return ThemeConfig.Config(
             themeName = name,
@@ -1433,10 +1447,10 @@ class ThemeManageActivity : BaseActivity<ActivityThemeManageBinding>(),
             titleFontPath = getPrefString(ThemeRuntimeKeys.titleFontPath(isNightTheme)).orEmpty(),
             uiFontColor = getPrefString(ThemeRuntimeKeys.uiFontColor(isNightTheme)).orEmpty()
                 .takeIf { it.isNotBlank() }
-                ?: defaultThemeTextColorHex(isNightTheme),
+                ?: "#${palette.ink.hexString}",
             titleFontColor = getPrefString(ThemeRuntimeKeys.titleFontColor(isNightTheme)).orEmpty()
                 .takeIf { it.isNotBlank() }
-                ?: defaultThemeTextColorHex(isNightTheme)
+                ?: "#${palette.ink.hexString}"
         )
     }
 

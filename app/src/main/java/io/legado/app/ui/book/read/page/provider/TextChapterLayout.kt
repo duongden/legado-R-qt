@@ -31,7 +31,6 @@ import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.ParagraphRuleProcessor
 import io.legado.app.help.book.getBookSource
 import io.legado.app.help.book.isEpub
-import io.legado.app.help.book.ChapterHeading
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.AdvancedTitleConfig
 import io.legado.app.help.config.ReadBookConfig
@@ -85,9 +84,6 @@ import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.EpubImageBox
 import io.legado.app.model.localBook.EpubLayoutDocument
 import io.legado.app.model.localBook.EpubPageColor
-import io.legado.app.model.localBook.EpubRuleLine
-import io.legado.app.model.localBook.EpubTextRun
-import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 import io.legado.app.utils.spToPx
 import splitties.init.appCtx
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
@@ -110,6 +106,7 @@ class TextChapterLayout(
     private val textPages: ArrayList<TextPage>,
     private val book: Book,
     private val bookContent: BookContent,
+    private val pageAnim: Int,
 ) {
 
     @Volatile
@@ -147,18 +144,11 @@ class TextChapterLayout(
     }
     private val directText = !book.isEpub && book.usesDirectReader
     private val paragraphIndent = if (directText) "" else ReadBookConfig.paragraphIndent
-    private val chapterHeader = book.takeIf { ReadBookConfig.usesAppAppearance && !directText }
-        ?.let { ReaderChapterHeader.create(appCtx, it.name) }
-    private val titleMode = when {
-        chapterHeader != null -> if (chapterHeader.editorial) 1 else 0
-        directText -> 0
-        else -> ReadBookConfig.titleMode
-    }
+    private val titleMode = if (directText && ReadBookConfig.titleMode != 2) 0 else ReadBookConfig.titleMode
     private val useZhLayout = !directText && ReadBookConfig.useZhLayout
     private val isMiddleTitle = ReadBookConfig.isMiddleTitle
     private val textFullJustify = ReadBookConfig.textFullJustify
     private val adaptSpecialStyle = !directText && AppConfig.adaptSpecialStyle
-    private val pageAnim = book.getPageAnim()
 
     private var pendingTextPage = TextPage()
 
@@ -284,28 +274,18 @@ class TextChapterLayout(
         val contents = bookContent.textList
         val imageStyle = book.getImageStyle()
         val isSingleImageStyle = imageStyle.equals(Book.imgStyleSingle, true)
-        var consumedHeading = false
-
-        if (!book.isEpub && (titleMode != 2 || bookChapter.isVolume || contents.isEmpty())) {
-            val heading = if (chapterHeader != null && !bookChapter.isVolume && contents.isNotEmpty() && displayTitle.isNotBlank()) {
-                ChapterHeading.split(displayTitle).also { addChapterHeader(chapterHeader, it) }
-            } else null
-            val first = contents.firstOrNull()?.trim().orEmpty()
-            val sourceHeading = if (heading?.number != null) ChapterHeading.split(first) else null
-            consumedHeading = heading?.number != null && sourceHeading != null && sourceHeading.number == heading.number &&
-                sourceHeading.title.isNotBlank() && first.length <= 140 &&
-                (heading.title.isBlank() || sourceHeading.title.equals(heading.title, ignoreCase = true))
-            val visualTitle = if (consumedHeading) sourceHeading?.title.orEmpty() else heading?.title ?: displayTitle
-            if (heading != null && heading.titleStart > 0) {
-                val prefix = displayTitle.substring(0, heading.titleStart)
-                val hidden = TextLine(
-                    text = prefix, isTitle = true, isReadAloudOnly = true, isParagraphEnd = visualTitle.isBlank()
-                )
-                calcTextLinePosition(textPages, hidden, stringBuilder.length)
-                pendingTextPage.addLine(hidden)
-                stringBuilder.append(prefix)
-                if (hidden.isParagraphEnd) stringBuilder.append('\n')
+        val hideGeneratedTitle = !directText && !book.isEpub &&
+            ReadBookConfig.usesCompactChapterTitle && !bookChapter.isVolume && contents.isNotEmpty()
+        if (hideGeneratedTitle) {
+            // Keep the title's text coordinates without drawing a synthetic heading.
+            // All paragraphs supplied by the source are laid out below.
+            if (displayTitle.isNotBlank() && !displayTitle.equals(contents.first().trim(), ignoreCase = true)) {
+                val title = TextLine(text = displayTitle, isTitle = true, isReadAloudOnly = true, isParagraphEnd = true)
+                calcTextLinePosition(textPages, title, stringBuilder.length)
+                pendingTextPage.addLine(title)
+                stringBuilder.append(displayTitle).append('\n')
             }
+        } else if (!book.isEpub && (titleMode != 2 || bookChapter.isVolume || contents.isEmpty())) {
             var firstLine = true
             //标题非隐藏
             val advancedTitleHandled = titleMode == AdvancedTitleConfig.TITLE_MODE_ADVANCED &&
@@ -316,7 +296,7 @@ class TextChapterLayout(
             val titleLines: Array<String> = if (advancedTitleHandled) {
                 emptyArray()
             } else {
-                visualTitle.splitNotBlank("\n")
+                displayTitle.splitNotBlank("\n")
             }
             for (text in titleLines) {
                 val srcList = LinkedList<String>()
@@ -385,7 +365,6 @@ class TextChapterLayout(
                 pendingTextPage.lines.last().isParagraphEnd = true
                 stringBuilder.append("\n")
             }
-            if (heading != null && chapterHeader != null) addChapterSeparator(chapterHeader)
             if (!advancedTitleHandled) {
                 durY += titleBottomSpacing
             }
@@ -402,7 +381,6 @@ class TextChapterLayout(
         var isSetTypedImage = false
         var wordCount = 0
         contents.forEachIndexed { contentIndex, content ->
-            if (consumedHeading && contentIndex == 0) return@forEachIndexed
             currentCoroutineContext().ensureActive()
             currentSourceIndex = bookContent.sourceIndexes.getOrElse(contentIndex) { contentIndex }
             if (adaptSpecialStyle) {
@@ -773,62 +751,6 @@ class TextChapterLayout(
             clickList = null
         )
         prepareNextPageIfNeed()
-    }
-
-    private fun addChapterHeader(header: ReaderChapterHeader, heading: ChapterHeading.Parts) {
-        val rows = listOf(
-            Triple(header.bookName, ReaderChapterHeader.bookSizeSp, header.muted),
-            Triple(header.label(heading), ReaderChapterHeader.chapterSizeSp, header.accent)
-        ).filter { (text) -> text.isNotBlank() }
-        if (rows.isEmpty()) return
-
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.SANS_SERIF
-        }
-        val width = visibleWidth.toFloat().coerceAtLeast(0f)
-        var top = 2f.dpToPx()
-        val commands = rows.mapIndexed { index, (text, size, color) ->
-            if (index > 0) top += header.chapterGapDp.dpToPx()
-            paint.textSize = size.spToPx()
-            val line = TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END).toString()
-            val lineWidth = paint.measureText(line)
-            val baseline = top - paint.ascent()
-            val lineHeight = paint.descent() - paint.ascent()
-            val left = if (header.editorial) (width - lineWidth) / 2f else 0f
-            EpubTextRun(
-                line, left, top, baseline, lineWidth, lineHeight, paint.textSize,
-                color, null, false, false, Typeface.SANS_SERIF, false, false, false, null, null,
-                0f, 0f, 0f, 0f, 0f, 0f, null, null, ""
-            ).also { top += lineHeight }
-        }
-        val height = top + header.titleGapDp.dpToPx()
-        if (height + titlePaintTextHeight > visibleHeight / 2f) return
-        pendingTextPage.epubEmbeddedBlocks.add(
-            TextPage.EpubEmbeddedBlock(
-                offsetX = absStartX.toFloat(),
-                offsetY = paddingTop + durY,
-                width = width,
-                height = height,
-                commands = commands
-            )
-        )
-        durY += height
-    }
-
-    private fun addChapterSeparator(header: ReaderChapterHeader) {
-        val gap = ReaderChapterHeader.ruleGapDp.dpToPx()
-        val width = minOf(ReaderChapterHeader.ruleWidthDp.dpToPx(), visibleWidth.toFloat())
-        val height = gap + header.contentGapDp.dpToPx()
-        if (durY + height > visibleHeight || width <= 0f) return
-        val left = if (header.editorial) (visibleWidth - width) / 2f else 0f
-        pendingTextPage.epubEmbeddedBlocks.add(
-            TextPage.EpubEmbeddedBlock(
-                offsetX = absStartX.toFloat(), offsetY = paddingTop + durY,
-                width = visibleWidth.toFloat(), height = height,
-                commands = listOf(EpubRuleLine(left, gap, width, 1f, header.rule, ""))
-            )
-        )
-        durY += height
     }
 
     private suspend fun setTypeAdvancedTitle(book: Book, title: String): Boolean {
@@ -2193,7 +2115,7 @@ class TextChapterLayout(
             val textPage = pendingTextPage
             textPage.addLine(textLine)
             durY += layoutTextHeight *
-                if (chapterHeader != null && isTitle) ReaderChapterHeader.titleLineHeight else lineSpacingExtra
+                lineSpacingExtra
             if (textPage.height < durY) {
                 textPage.height = durY
             }
@@ -2286,7 +2208,7 @@ class TextChapterLayout(
         srcList: LinkedList<String>?,
         clickList: LinkedList<String?>?
     ) {
-        if (!textFullJustify || (textLine.isTitle && chapterHeader != null)) {
+        if (!textFullJustify) {
             addCharsToLineNatural(
                 book, absStartX, textLine, words,
                 startX, false, textWidths, srcList,

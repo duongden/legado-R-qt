@@ -117,6 +117,7 @@ class BookshelfFragment1() : BaseBookshelfFragment(R.layout.fragment_bookshelf1)
         binding.topBar.applyStatusBarPadding(withInitialPadding = true)
         binding.viewPagerBookshelf.setEdgeEffectColor(primaryColor)
         binding.topBar.setMode(MainTopBarView.Mode.BOOKSHELF)
+        binding.topBar.layoutButton.setOnClickListener { configBookshelf() }
         binding.topBar.moreButton.setOnClickListener {
             showModernBookshelfMenu(it)
         }

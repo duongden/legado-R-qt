@@ -4,9 +4,6 @@ import android.annotation.SuppressLint
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import androidx.appcompat.widget.ActionMenuView
-import androidx.appcompat.widget.Toolbar
-import androidx.core.view.children
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.LiveData
@@ -95,20 +92,6 @@ abstract class BaseBookshelfFragment(layoutId: Int) : VMBaseFragment<BookshelfVi
 
     override fun onCompatCreateOptionsMenu(menu: Menu) {
         menuInflater.inflate(R.menu.main_bookshelf, menu)
-    }
-
-    protected fun installModernBookshelfOverflow(toolbar: Toolbar) {
-        toolbar.post {
-            toolbar.children
-                .filterIsInstance<ActionMenuView>()
-                .firstOrNull()
-                ?.children
-                ?.forEach { itemView ->
-                    itemView.setOnClickListener {
-                        showModernBookshelfMenu(itemView)
-                    }
-                }
-        }
     }
 
     protected fun showModernBookshelfMenu(anchor: View) {

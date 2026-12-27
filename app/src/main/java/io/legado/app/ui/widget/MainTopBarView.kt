@@ -16,20 +16,19 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.LayoutParams
-import android.widget.Space
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.TopBarConfig
 import io.legado.app.lib.theme.TopBarSearchStyle
 import io.legado.app.lib.theme.UiCorner
+import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.backgroundColor
@@ -57,7 +56,8 @@ class MainTopBarView @JvmOverloads constructor(
     private val searchEntryIcon = AppCompatImageView(context)
     val moreButton = actionButton(R.drawable.ic_more_vert, R.string.menu)
     val searchButton = actionButton(R.drawable.ic_search, R.string.search)
-    val filterButton = actionButton(R.drawable.ic_sort, R.string.sort)
+    val filterButton = actionButton(R.drawable.ic_sort, R.string.screen)
+    val layoutButton = actionButton(R.drawable.ic_view_quilt, R.string.bookshelf_layout)
     val starButton = actionButton(R.drawable.ic_star, R.string.favorite)
     val refreshButton = actionButton(R.drawable.ic_refresh_black_24dp, R.string.refresh)
     val loginButton = actionButton(R.drawable.ic_bottom_person, R.string.login)
@@ -66,7 +66,7 @@ class MainTopBarView @JvmOverloads constructor(
     val tagsBar = RoundedTagBarView(context)
     private val primaryFilterRow = LinearLayout(context)
     private val filterToggleButton = actionButton(R.drawable.ic_expand_more, R.string.screen)
-    private val titleSpacer = Space(context)
+    private val titleSlot = FrameLayout(context)
     private val titleRow = buildTitleRow()
     private val surfaceLayout = ContentMeasuredFrameLayout(context)
     private val contentLayout = LinearLayout(context).apply {
@@ -89,6 +89,7 @@ class MainTopBarView @JvmOverloads constructor(
     }
     private var backdropGlassActive = false
     private var mode = Mode.BOOKSHELF
+    private val compactBrowse get() = mode == Mode.BOOKSHELF || mode == Mode.DISCOVERY
     private var styleSignature: String? = null
     private var primaryBarRequested = false
     private var selectsBarRequested = false
@@ -174,21 +175,26 @@ class MainTopBarView @JvmOverloads constructor(
 
     fun setMode(mode: Mode) {
         this.mode = mode
+        val toggleParent = if (mode == Mode.BOOKSHELF) titleRow else primaryFilterRow
+        if (filterToggleButton.parent != toggleParent) {
+            (filterToggleButton.parent as ViewGroup).removeView(filterToggleButton)
+            if (toggleParent == titleRow) {
+                titleRow.addView(filterToggleButton, titleRow.indexOfChild(layoutButton))
+            } else {
+                primaryFilterRow.addView(filterToggleButton)
+            }
+        }
         moreButton.isVisible = mode == Mode.BOOKSHELF || mode == Mode.READ_RECORD
         searchButton.isVisible = mode == Mode.DISCOVERY || mode == Mode.RSS
         filterButton.isVisible = mode == Mode.DISCOVERY
         starButton.isVisible = mode == Mode.RSS
         refreshButton.isVisible = mode == Mode.RSS
         loginButton.isVisible = mode == Mode.DISCOVERY || mode == Mode.RSS
-        val browseMode = mode == Mode.BOOKSHELF || mode == Mode.DISCOVERY
-        titleText.textSize = when (mode) {
-            Mode.BOOKSHELF -> 26f
-            Mode.DISCOVERY -> 22f
-            else -> 20f
-        }
-        searchEntryText.textSize = if (browseMode) 16f else 14f
+        layoutButton.isVisible = compactBrowse
+        titleText.textSize = if (compactBrowse) 19f else 20f
+        searchEntryText.textSize = 14f
         listOf(primaryBar, selectsBar, tagsBar).forEach {
-            it.setLabelTextSizeSp(if (browseMode) 15f else 13f)
+            it.setLabelTextSizeSp(if (compactBrowse) 14f else 13f)
         }
         titleText.applyUiTitleTypeface(context)
         applyTopBarStyle(force = true)
@@ -256,10 +262,10 @@ class MainTopBarView @JvmOverloads constructor(
         applyTopBarStyle(force = true, resetFilters = false)
     }
 
-    fun refreshStyle() {
+    fun refreshStyle(preserveFilters: Boolean = false) {
         styleSignature = null
         listOf(primaryBar, selectsBar, tagsBar).forEach { it.applyTopBarStyle(force = true) }
-        applyTopBarStyle(force = true)
+        applyTopBarStyle(force = true, resetFilters = !preserveFilters)
         requestLayout()
         invalidate()
     }
@@ -327,7 +333,7 @@ class MainTopBarView @JvmOverloads constructor(
             applyDefaultStyle()
         }
         val tagBarHeight = browseTagBarHeight()
-        listOf(primaryFilterRow, selectsBar, tagsBar).forEach {
+        listOf(selectsBar, tagsBar).forEach {
             val params = it.layoutParams
             if (params.height != tagBarHeight) {
                 params.height = tagBarHeight
@@ -357,13 +363,10 @@ class MainTopBarView @JvmOverloads constructor(
         post { onHeightChanged?.invoke() }
     }
     private fun updateTitleRowControlHeight(height: Int) {
-        val contentHeight = if (mode == Mode.BOOKSHELF || mode == Mode.DISCOVERY) {
-            maxOf(height, kotlin.math.ceil(titleText.paint.fontSpacing).toInt() + 8.dp)
-        } else height
-        searchEntry.layoutParams = (searchEntry.layoutParams as? LayoutParams ?: LayoutParams(0, height, 1f)).apply {
-            this.height = contentHeight
-        }
-        titleSelect.layoutParams = (titleSelect.layoutParams as? LayoutParams ?: LayoutParams(LayoutParams.WRAP_CONTENT, height)).apply {
+        val lineHeight = maxOf(titleText.paint.fontSpacing, searchEntryText.paint.fontSpacing)
+        val contentHeight = maxOf(height, kotlin.math.ceil(lineHeight).toInt() + 8.dp)
+        searchEntry.layoutParams = (searchEntry.layoutParams as LayoutParams).apply { this.height = contentHeight }
+        titleSelect.layoutParams = (titleSelect.layoutParams as FrameLayout.LayoutParams).apply {
             this.height = contentHeight
         }
     }
@@ -384,24 +387,15 @@ class MainTopBarView @JvmOverloads constructor(
         updateTitleRowControlHeight(resources.getDimensionPixelSize(R.dimen.bookshelf_title_select_height))
         val config = TopBarConfig.currentConfig(context, AppConfig.isNightTheme)
         // 顶栏搜索按钮：包自身开启，或悬浮底栏隐藏了搜索时自动顶上来，保证搜索始终可达。
-        val showSearch = config.showSearchInDefaultStyle || isFloatingSearchHidden()
+        val showSearch = compactBrowse || config.showSearchInDefaultStyle || isFloatingSearchHidden()
         searchEntry.isVisible = false
-        titleSelect.isVisible = true
-        titleSpacer.isVisible = true
+        titleSlot.isVisible = true
         if (mode == Mode.BOOKSHELF) {
             searchButton.isVisible = showSearch
         }
-        titleSelect.background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
-        listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
-            it.background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
-            it.layoutParams = (it.layoutParams as LayoutParams).apply {
-                width = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
-                height = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
-                marginStart = 8.dp
-            }
-            val padding = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_padding)
-            it.setPadding(padding, padding, padding, padding)
-        }
+        titleSelect.background = UiCorner.actionRipple(context)
+        if (compactBrowse) titleSelect.setPaddingRelative(4.dp, 0, 4.dp, 0)
+        styleActionButtons()
         titleText.gravity = Gravity.CENTER_VERTICAL
         titleText.setTextColor(context.titleTextColor)
         searchEntryText.setTextColor(context.primaryTextColor)
@@ -421,7 +415,7 @@ class MainTopBarView @JvmOverloads constructor(
             contentLayout.layoutTransition = createTopBarLayoutTransition()
         }
         val horizontal = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_margin_horizontal)
-        val vertical = 5.dp
+        val vertical = resources.getDimensionPixelSize(R.dimen.bookshelf_title_row_margin_top)
         contentLayout.setPadding(horizontal, statusBarInsetTop + vertical, horizontal, vertical)
         background = if (overlayOpaqueBackground && !backdropGlassActive) {
             ColorDrawable(context.backgroundColor)
@@ -435,24 +429,15 @@ class MainTopBarView @JvmOverloads constructor(
         )
         titleRow.background = null
         titleRow.setPadding(0, 0, 0, 0)
-        updateTitleRowControlHeight(resources.getDimensionPixelSize(R.dimen.top_bar_regular_action_size))
-        titleSelect.isVisible = !searchEntryRequested
-        searchEntry.isVisible = searchEntryRequested
-        titleSpacer.isVisible = !searchEntryRequested
-        titleSelect.background = null
+        updateTitleRowControlHeight(resources.getDimensionPixelSize(R.dimen.bookshelf_title_select_height))
+        titleSlot.isVisible = compactBrowse || !searchEntryRequested
+        searchEntry.isVisible = !compactBrowse && searchEntryRequested
+        if (mode == Mode.BOOKSHELF) searchButton.isVisible = true
+        titleSelect.background = UiCorner.actionRipple(context)
         searchEntry.background = TopBarSearchStyle.actionBackground(context)
         searchEntry.setPadding(14.dp, 0, 14.dp, 0)
-        titleSelect.setPadding(12.dp, 0, 8.dp, 0)
-        listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
-            it.background = null
-            it.layoutParams = (it.layoutParams as LayoutParams).apply {
-                width = resources.getDimensionPixelSize(R.dimen.top_bar_regular_action_size)
-                height = resources.getDimensionPixelSize(R.dimen.top_bar_regular_action_size)
-                marginStart = 6.dp
-            }
-            val padding = 8.dp
-            it.setPadding(padding, padding, padding, padding)
-        }
+        titleSelect.setPaddingRelative(if (compactBrowse) 4.dp else 12.dp, 0, 4.dp, 0)
+        styleActionButtons()
         titleText.gravity = Gravity.CENTER_VERTICAL
         titleText.setTextColor(context.titleTextColor)
         searchEntryText.setTextColor(context.primaryTextColor)
@@ -465,6 +450,13 @@ class MainTopBarView @JvmOverloads constructor(
         primaryBar.setSelectedBackgroundVisible(true)
         selectsBar.setSelectedBackgroundVisible(true)
         tagsBar.setSelectedBackgroundVisible(mode == Mode.DISCOVERY)
+    }
+
+    private fun styleActionButtons() {
+        listOf(moreButton, searchButton, filterButton, layoutButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
+            it.background = UiCorner.actionRipple(context)
+            it.layoutParams = (it.layoutParams as LayoutParams).apply { marginStart = if (compactBrowse) 0 else 4.dp }
+        }
     }
 
     private fun buildTitleRow(): LinearLayout {
@@ -497,31 +489,37 @@ class MainTopBarView @JvmOverloads constructor(
                     }
                 })
             })
-            addView(titleSelect.apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
-                layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, resources.getDimensionPixelSize(R.dimen.bookshelf_title_select_height))
-                addView(titleText.apply {
-                    includeFontPadding = false
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(context.titleTextColor)
-                    applyUiTitleTypeface(context)
-                })
-                addView(titleArrow.apply {
-                    setImageResource(R.drawable.ic_arrow_drop_down)
-                    layoutParams = LayoutParams(
-                        resources.getDimensionPixelSize(R.dimen.bookshelf_title_arrow_size),
-                        resources.getDimensionPixelSize(R.dimen.bookshelf_title_arrow_size)
+            addView(titleSlot.apply {
+                layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                addView(titleSelect.apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = FrameLayout.LayoutParams(
+                        LayoutParams.WRAP_CONTENT,
+                        resources.getDimensionPixelSize(R.dimen.bookshelf_title_select_height)
                     )
+                    addView(titleText.apply {
+                        includeFontPadding = false
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTextColor(context.titleTextColor)
+                        applyUiTitleTypeface(context)
+                        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addView(titleArrow.apply {
+                        setImageResource(R.drawable.ic_arrow_drop_down)
+                        layoutParams = LayoutParams(
+                            resources.getDimensionPixelSize(R.dimen.bookshelf_title_arrow_size),
+                            resources.getDimensionPixelSize(R.dimen.bookshelf_title_arrow_size)
+                        )
+                    })
                 })
             })
-            addView(titleSpacer, LayoutParams(0, 1, 1f))
             addAction(searchButton)
             addAction(filterButton)
+            addAction(layoutButton)
             addAction(starButton)
             addAction(refreshButton)
             addAction(loginButton)
@@ -532,8 +530,8 @@ class MainTopBarView @JvmOverloads constructor(
     private fun LinearLayout.addAction(view: View) {
         addView(view.apply {
             layoutParams = (layoutParams as? LayoutParams ?: LayoutParams(
-                resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size),
-                resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
+                resources.getDimensionPixelSize(R.dimen.main_navigation_action_min_size),
+                resources.getDimensionPixelSize(R.dimen.main_navigation_action_min_size)
             )).apply {
                 marginStart = 8.dp
             }
@@ -544,13 +542,12 @@ class MainTopBarView @JvmOverloads constructor(
         return AppCompatImageButton(context).apply {
             setImageResource(drawableRes)
             contentDescription = context.getString(contentDescRes)
-            background = ContextCompat.getDrawable(context, R.drawable.bg_discover_embedded_action)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             val padding = resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_padding)
             setPadding(padding, padding, padding, padding)
             layoutParams = LayoutParams(
-                resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size),
-                resources.getDimensionPixelSize(R.dimen.bookshelf_action_button_size)
+                resources.getDimensionPixelSize(R.dimen.main_navigation_action_min_size),
+                resources.getDimensionPixelSize(R.dimen.main_navigation_action_min_size)
             )
         }
     }
@@ -566,7 +563,7 @@ class MainTopBarView @JvmOverloads constructor(
         if (AppAppearance.isNeumorphism(context)) return primaryBar.neumorphismHeight()
         val base = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_height)
         if (mode != Mode.BOOKSHELF && mode != Mode.DISCOVERY) return base
-        val textHeight = kotlin.math.ceil(15f * resources.displayMetrics.scaledDensity * 1.3f).toInt()
+        val textHeight = kotlin.math.ceil(14f * resources.displayMetrics.scaledDensity * 1.3f).toInt()
         val padding = resources.getDimensionPixelSize(R.dimen.bookshelf_tag_recycler_padding_vertical) * 4 +
             resources.getDimensionPixelSize(R.dimen.bookshelf_tag_bar_padding_vertical) * 2
         return maxOf(base, textHeight + padding)
@@ -576,18 +573,19 @@ class MainTopBarView @JvmOverloads constructor(
         val color = context.primaryTextColor
         titleArrow.setColorFilter(color)
         searchEntryIcon.setColorFilter(color)
-        listOf(moreButton, searchButton, filterButton, starButton, refreshButton, loginButton, filterToggleButton).forEach {
+        listOf(moreButton, searchButton, filterButton, layoutButton, starButton, refreshButton, loginButton).forEach {
             it.setColorFilter(color)
         }
+        filterToggleButton.imageTintList = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+            intArrayOf(context.accentColor, color)
+        )
     }
 
     private fun renderBackgroundLayer(config: TopBarConfig.Config?, radius: Float) {
-        val state = if (config == null) {
-            ComposeThemeImageState(
-                file = null,
-                fallbackColor = Color.TRANSPARENT
-            )
-        } else {
+        backgroundLayer.isVisible = config != null
+        if (config == null) return
+        val state = run {
             val file = TopBarConfig.currentWallpaperFile(context, AppConfig.isNightTheme)
             val alpha = config.wallpaperAlpha.coerceIn(0, 100) / 100f
             ComposeThemeImageState(
@@ -620,8 +618,10 @@ class MainTopBarView @JvmOverloads constructor(
     }
 
     private fun updatePrimaryBarVisibility() {
-        primaryBar.isVisible = isRegularStyle() && primaryBarRequested
-        primaryFilterRow.isVisible = primaryBar.isVisible || filterToggleButton.isVisible
+        primaryBar.isVisible = isRegularStyle() && primaryBarRequested &&
+            (!compactBrowse || filtersExpanded)
+        primaryFilterRow.isVisible = primaryBar.isVisible ||
+            (filterToggleButton.parent == primaryFilterRow && filterToggleButton.isVisible)
     }
 
     private fun updateFilterBarsVisibility() {
@@ -642,7 +642,14 @@ class MainTopBarView @JvmOverloads constructor(
             selectsBar.isVisible = selectsBarRequested
             tagsBar.isVisible = tagsBarRequested
         }
-        primaryFilterRow.isVisible = (isRegularStyle() && primaryBarRequested) || filterToggleButton.isVisible
+        updatePrimaryBarVisibility()
+        val minimumHeight = if (filterToggleButton.isVisible) filterToggleButton.layoutParams.height else 0
+        val rowHeight = maxOf(browseTagBarHeight(), minimumHeight)
+        val rowParams = primaryFilterRow.layoutParams
+        if (rowParams.height != rowHeight) {
+            rowParams.height = rowHeight
+            primaryFilterRow.layoutParams = rowParams
+        }
         if (
             oldRowVisible != primaryFilterRow.isVisible ||
             oldToggleVisible != filterToggleButton.isVisible ||
@@ -656,7 +663,7 @@ class MainTopBarView @JvmOverloads constructor(
     }
 
     private fun animateFilterToggle(expanded: Boolean) {
-        filterToggleButton.setImageResource(R.drawable.ic_expand_more)
+        filterToggleButton.isSelected = expanded
         val targetRotation = if (expanded) 180f else 0f
         filterToggleButton.animate().cancel()
         if (!isAttachedToWindow) {

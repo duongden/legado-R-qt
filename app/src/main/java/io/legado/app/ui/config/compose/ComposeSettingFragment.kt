@@ -34,6 +34,8 @@ abstract class ComposeSettingFragment : Fragment(),
 
     protected open val drawPanelImage: Boolean = true
 
+    protected open val flatList: Boolean = false
+
     private val refreshTick = mutableIntStateOf(0)
     private val scrollTargetKey = mutableStateOf<String?>(null)
     private var targetKeyHandled = false
@@ -60,6 +62,7 @@ abstract class ComposeSettingFragment : Fragment(),
                         page = buildPageSpec(),
                         scrollTargetKey = scrollTargetKey.value,
                         drawPanelImage = drawPanelImage,
+                        flatList = flatList,
                         onTargetReady = ::handleTargetReady,
                         onTargetMissing = ::consumeMissingTarget,
                         onItemClick = ::handleItemClick
@@ -199,6 +202,8 @@ abstract class ComposeSettingFragment : Fragment(),
             title = item.title,
             labels = item.options.map { it.label },
             selectedIndex = item.options.indexOfFirst { it.value == item.selectedValue },
+            message = item.summary?.takeIf { flatList },
+            bottomSheet = flatList,
             descriptions = item.options.map { it.description?.toString().orEmpty() },
             iconNames = item.options.map { it.iconName.orEmpty() },
             negativeText = getString(R.string.cancel),

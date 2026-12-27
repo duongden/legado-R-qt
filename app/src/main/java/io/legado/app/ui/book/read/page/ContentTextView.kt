@@ -38,7 +38,6 @@ import io.legado.app.ui.book.read.page.provider.TextPageFactory
 import io.legado.app.ui.widget.dialog.PhotoDialog
 import io.legado.app.utils.activity
 import io.legado.app.utils.dpToPx
-import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.setHtml
 import io.legado.app.utils.showDialogFragment
 import io.legado.app.utils.startActivity
@@ -61,12 +60,7 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
     )
 
     var selectAble = AppConfig.textSelectAble
-    val selectedPaint by lazy {
-        Paint().apply {
-            color = context.getCompatColor(R.color.btn_bg_press_2)
-            style = Paint.Style.FILL
-        }
-    }
+    internal val selectedPaint = Paint().apply { style = Paint.Style.FILL }
     private var callBack: CallBack
     private val visibleRect = ChapterProvider.visibleRect
     val selectStart = TextPos(0, -1, -1)
@@ -89,6 +83,23 @@ class ContentTextView(context: Context, attrs: AttributeSet?) : View(context, at
 
     /** Current scroll offset of the first page (0 .. -height). Used by overlay Lottie. */
     fun getPageOffset(): Int = pageOffset
+
+    internal fun visibleChapterPosition(chapter: TextChapter): Int? {
+        if (!isScroll || textPage.textChapter !== chapter) return null
+        val viewportTop = ChapterProvider.paddingTop - pageOffset
+        return textPage.lines.firstOrNull { it.lineBottom > viewportTop }?.chapterPosition
+    }
+
+    internal fun restoreChapterPosition(position: Int) {
+        if (!isScroll || position <= textPage.chapterPosition) return
+        val line = textPage.lines.lastOrNull { it.chapterPosition <= position } ?: return
+        val desired = (line.lineTop - ChapterProvider.paddingTop).toInt().coerceAtLeast(0)
+        val available = (textPage.height - if (pageFactory.hasNext()) 0 else ChapterProvider.visibleHeight)
+            .toInt().coerceAtLeast(0)
+        pageOffset = -desired.coerceAtMost(available)
+        postInvalidateOnAnimation()
+    }
+
 
     /** Scroll-mode page at relative index (0=current, 1=next, 2=next+1). */
     fun scrollRelativePage(relativePos: Int): TextPage = relativePage(relativePos)

@@ -7,64 +7,56 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.legado.app.databinding.ViewNavigationBadgeBinding
-import io.legado.app.lib.theme.Selector
+import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.transparentNavBar
 import io.legado.app.ui.widget.text.BadgeView
 import io.legado.app.lib.theme.elevation
-import io.legado.app.utils.dpToPx
-import androidx.core.graphics.drawable.toDrawable
 
 class ThemeBottomNavigationVIew(context: Context, attrs: AttributeSet) :
     BottomNavigationView(context, attrs) {
 
-    private val defaultItemPaddingTop = itemPaddingTop
-
     init {
-        val transparentNavBar = context.transparentNavBar
-        if (transparentNavBar) {
-            setBackgroundColor(Color.TRANSPARENT)
-        } else {
-            setBackgroundColor(Color.TRANSPARENT)
-            elevation = context.elevation
-        }
-        val colorStateList = createThemeColorStateList()
-        itemIconTintList = colorStateList
-        itemTextColor = colorStateList
-        itemRippleColor = null
+        setBackgroundColor(Color.TRANSPARENT)
+        if (!context.transparentNavBar) elevation = context.elevation
+        applyTheme(hasCustomIcons = false)
         isItemHorizontalTranslationEnabled = false
         setItemActiveIndicatorEnabled(false)
         setItemActiveIndicatorColor(ColorStateList.valueOf(Color.TRANSPARENT))
         setItemActiveIndicatorWidth(0)
         setItemActiveIndicatorHeight(0)
         setItemActiveIndicatorMarginHorizontal(0)
-        itemBackground = Color.TRANSPARENT.toDrawable()
 
         ViewCompat.setOnApplyWindowInsetsListener(this, null)
     }
 
-    fun applyNeumorphismItemPadding(enabled: Boolean) {
-        // Material uses this padding above and below the icon for unlabeled tabs.
-        itemPaddingTop = if (enabled) 18.dpToPx() else defaultItemPaddingTop
-    }
-
     fun createThemeColorStateList(): ColorStateList {
-        val selectedColor = context.accentColor
-        val textColor = context.secondaryTextColor
-        return Selector.colorBuild()
-            .setDefaultColor(textColor)
-            .setSelectedColor(selectedColor)
-            .create()
+        return ColorStateList(
+            arrayOf(
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf(android.R.attr.state_selected),
+                intArrayOf()
+            ),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(context.secondaryTextColor, 110),
+                context.accentColor,
+                context.accentColor,
+                context.secondaryTextColor
+            )
+        )
     }
 
-    fun restoreThemeIconTint() {
-        val colorStateList = createThemeColorStateList()
-        itemIconTintList = colorStateList
-        itemTextColor = colorStateList
+    fun applyTheme(hasCustomIcons: Boolean) {
+        val colors = createThemeColorStateList()
+        itemIconTintList = if (hasCustomIcons) null else colors
+        itemTextColor = colors
+        itemBackground = UiCorner.actionRipple(context)
     }
 
     fun addBadgeView(index: Int): BadgeView {

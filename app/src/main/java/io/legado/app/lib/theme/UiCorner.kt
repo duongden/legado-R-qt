@@ -1,6 +1,7 @@
 package io.legado.app.lib.theme
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -13,8 +14,8 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
@@ -69,8 +70,6 @@ object UiCorner {
         }
     }
 
-    fun effectMode(): String = "solid"
-
     fun layoutAlpha(): Float {
         return if (AppAppearance.isEnabled(appCtx)) 1f else AppConfig.uiLayoutAlpha.coerceIn(0, 100) / 100f
     }
@@ -86,20 +85,14 @@ object UiCorner {
         return ColorUtils.setAlphaComponent(base, (alpha.coerceIn(0f, 0.5f) * 255).toInt())
     }
 
-    private fun roundedColor(color: Int, radius: Float, pressed: Boolean, transparent: Boolean): GradientDrawable {
+    fun rounded(color: Int, radius: Float): GradientDrawable = opaqueRounded(surfaceColor(color), radius)
+
+    fun opaqueRounded(color: Int, radius: Float): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius
-            setColor(if (transparent) surfaceColor(color, pressed) else color)
+            setColor(color)
         }
-    }
-
-    fun rounded(color: Int, radius: Float): GradientDrawable {
-        return roundedColor(color, radius, false, true)
-    }
-
-    fun opaqueRounded(color: Int, radius: Float): GradientDrawable {
-        return roundedColor(color, radius, false, false)
     }
 
     fun panelRounded(context: Context, color: Int, radius: Float): Drawable {
@@ -207,53 +200,41 @@ object UiCorner {
         }
     }
 
+    fun actionRipple(context: Context, radius: Float = actionRadius(context)): Drawable {
+        val accent = context.accentColor
+        val state = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused),
+                opaqueRoundedStroke(Color.TRANSPARENT, radius, 2.dpToPx(), accent))
+            addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_hovered),
+                opaqueRounded(ColorUtils.setAlphaComponent(accent, 26), radius))
+        }
+        val ripple = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed), intArrayOf()),
+            intArrayOf(ColorUtils.setAlphaComponent(accent, 48), Color.TRANSPARENT)
+        )
+        return RippleDrawable(ripple, state, opaqueRounded(Color.WHITE, radius))
+    }
+
     fun actionSelector(
         defaultColor: Int,
         pressedColor: Int,
         radius: Float,
         keepRaisedGutter: Boolean = false
-    ): StateListDrawable {
-        return StateListDrawable().apply {
-            if (AppAppearance.isNeumorphism(appCtx)) {
-                val depth = 5f.dpToPx()
-                val gutter = (depth * AppAppearance.reliefStyle.gutter).toInt()
-                fun recessed(): Drawable {
-                    val face = SoftReliefDrawable(pressedColor, radius, depth, recessed = true)
-                    return if (keepRaisedGutter) InsetDrawable(face, gutter) else face
-                }
-                addState(intArrayOf(android.R.attr.state_pressed), recessed())
-                addState(intArrayOf(android.R.attr.state_selected), recessed())
-                addState(intArrayOf(), SoftReliefDrawable(defaultColor, radius, depth))
-                return@apply
-            }
-            addState(intArrayOf(android.R.attr.state_pressed), roundedColor(pressedColor, radius, true, false))
-            addState(intArrayOf(android.R.attr.state_selected), roundedColor(pressedColor, radius, true, false))
-            addState(intArrayOf(), opaqueRounded(defaultColor, radius))
+    ): Drawable {
+        val neumorphism = AppAppearance.isNeumorphism(appCtx)
+        fun face(active: Boolean): Drawable {
+            val color = if (active) pressedColor else defaultColor
+            return if (neumorphism) {
+                SoftReliefDrawable(color, radius, 5f.dpToPx(), recessed = active, insetFace = !active || keepRaisedGutter)
+            } else opaqueRounded(color, radius)
         }
-    }
-
-    fun actionStrokeSelector(
-        defaultColor: Int,
-        pressedColor: Int,
-        radius: Float,
-        strokeWidth: Int,
-        strokeColor: Int
-    ): StateListDrawable {
-        return StateListDrawable().apply {
-            addState(
-                intArrayOf(android.R.attr.state_pressed),
-                roundedColor(pressedColor, radius, true, false).apply {
-                    setStroke(strokeWidth, strokeColor)
-                }
-            )
-            addState(
-                intArrayOf(android.R.attr.state_selected),
-                roundedColor(pressedColor, radius, true, false).apply {
-                    setStroke(strokeWidth, strokeColor)
-                }
-            )
-            addState(intArrayOf(), opaqueRoundedStroke(defaultColor, radius, strokeWidth, strokeColor))
+        val surface = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed), face(true))
+            addState(intArrayOf(android.R.attr.state_selected), face(true))
+            addState(intArrayOf(android.R.attr.state_checked), face(true))
+            addState(intArrayOf(), face(false))
         }
+        return LayerDrawable(arrayOf(surface, actionRipple(appCtx, radius)))
     }
 
     fun loadPanelBitmap(path: String?): Bitmap? {

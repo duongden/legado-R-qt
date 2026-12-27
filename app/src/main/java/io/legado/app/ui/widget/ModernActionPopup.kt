@@ -14,26 +14,23 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.annotation.MenuRes
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -52,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -60,22 +58,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
-import io.legado.app.lib.theme.UiCorner
+import io.legado.app.ui.widget.compose.AppControlDefaults
+import io.legado.app.ui.widget.compose.AppFloatingSurface
 import io.legado.app.ui.widget.compose.LegadoMiuixChoiceRow
 import io.legado.app.ui.widget.compose.installViewTreeOwnersFrom
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.toMiuixPalette
 import io.legado.app.utils.activity
 import io.legado.app.utils.dpToPx
+import kotlin.math.roundToInt
 
 object ModernActionPopup {
 
     private const val MIN_WIDTH_DP = 124
-    private const val MAX_WIDTH_DP = 244
-    private const val ROW_HEIGHT_DP = 48
+    private const val MAX_WIDTH_DP = 288
 
     data class Action(
         val title: String,
@@ -119,13 +120,9 @@ object ModernActionPopup {
     }
 
     private data class AnchorSnapshot(
-        val anchorLeft: Int,
-        val anchorTop: Int,
-        val anchorRight: Int,
-        val anchorBottom: Int,
-        val hostWidth: Int,
-        val hostHeight: Int,
-        val maxWidthPx: Int,
+        val anchor: IntRect,
+        val safeBounds: IntRect,
+        val anchorGap: Int,
         val maxHeightPx: Int,
         val fallbackWidthPx: Int,
         val fallbackHeightPx: Int
@@ -394,42 +391,40 @@ object ModernActionPopup {
         maxHeightRatio: Float,
         bottomGapDp: Int
     ): AnchorSnapshot {
-        val gap = 8.dpToPx()
-        val bottomGap = bottomGapDp.dpToPx()
-        val hostWidth = host.width.takeIf { it > 0 } ?: host.rootView.width
-        val hostHeight = host.height.takeIf { it > 0 } ?: host.rootView.height
-        val safeHostHeight = host.safePopupHostHeight(hostHeight)
-        val belowSpace = safeHostHeight - anchorBottom - gap - bottomGap
-        val aboveSpace = anchorTop - gap
-        val usableHeight = (safeHostHeight - gap * 2 - bottomGap).coerceAtLeast(1)
-        val minimumHeight = minOf(72.dpToPx(), usableHeight).coerceAtLeast(1)
-        val anchorSpace = maxOf(belowSpace, aboveSpace).coerceIn(
-            minOf(48.dpToPx(), usableHeight).coerceAtLeast(1),
-            usableHeight
+        val hostSize = IntSize(
+            host.width.takeIf { it > 0 } ?: host.rootView.width,
+            host.height.takeIf { it > 0 } ?: host.rootView.height
         )
-        val ratio = maxHeightRatio.coerceIn(0.35f, 0.9f)
-        val ratioHeight = (usableHeight * ratio).toInt().coerceAtLeast(minimumHeight)
-        val maxHeight = minOf(anchorSpace, ratioHeight)
+        val windowInsets = ViewCompat.getRootWindowInsets(host)
+        val safeInsets = windowInsets?.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        ) ?: Insets.NONE
+        val gestureBottom = windowInsets?.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.mandatorySystemGestures()
+        )?.bottom ?: 0
+        val anchorGap = AppControlDefaults.Gap.value.dpToPx().roundToInt()
+        val safe = ActionPopupPlacement.safeBounds(
+            hostSize,
+            Insets.of(safeInsets.left, safeInsets.top, safeInsets.right, maxOf(safeInsets.bottom, gestureBottom)),
+            margin = anchorGap,
+            bottomGap = bottomGapDp.coerceAtLeast(0).dpToPx()
+        )
+        val anchor = IntRect(anchorLeft, anchorTop, anchorRight, anchorBottom)
+        val belowSpace = safe.bottom - anchor.bottom - anchorGap
+        val aboveSpace = anchor.top - safe.top - anchorGap
+        val minimumHeight = minOf(72.dpToPx(), safe.height)
+        val availableHeight = maxOf(belowSpace, aboveSpace, minimumHeight).coerceAtMost(safe.height)
+        val ratioHeight = (safe.height * maxHeightRatio.coerceIn(0.35f, 0.9f)).toInt()
             .coerceAtLeast(minimumHeight)
-            .coerceAtMost(usableHeight)
-        val maxWidth = (hostWidth - gap * 2).coerceAtLeast(1)
-        val fallbackWidth = estimatePanelWidthPx(actions, maxWidth)
-        val rowHeight = ROW_HEIGHT_DP.dpToPx()
-        val fallbackHeight = minOf(
-            maxHeight,
-            (actions.size * rowHeight + 12.dpToPx()).coerceAtLeast(minimumHeight)
-        )
+        val maxHeight = minOf(availableHeight, ratioHeight)
+        val rowHeight = AppControlDefaults.TouchSize.value.dpToPx().roundToInt()
         return AnchorSnapshot(
-            anchorLeft = anchorLeft,
-            anchorTop = anchorTop,
-            anchorRight = anchorRight,
-            anchorBottom = anchorBottom,
-            hostWidth = hostWidth,
-            hostHeight = safeHostHeight,
-            maxWidthPx = maxWidth,
+            anchor = anchor,
+            safeBounds = safe,
+            anchorGap = anchorGap,
             maxHeightPx = maxHeight,
-            fallbackWidthPx = fallbackWidth,
-            fallbackHeightPx = fallbackHeight
+            fallbackWidthPx = estimatePanelWidthPx(actions, safe.width, host.resources.configuration.fontScale),
+            fallbackHeightPx = (actions.size * rowHeight + 16.dpToPx()).coerceIn(minimumHeight, maxHeight)
         )
     }
 
@@ -442,11 +437,8 @@ object ModernActionPopup {
     ) {
         val style = rememberAppDialogStyle()
         val palette = style.toMiuixPalette()
-        val panelShape = RoundedCornerShape(style.panelRadius)
         val context = LocalContext.current
         val menuTitle = context.getString(R.string.more_menu)
-        // 仅当主题确实设置了面板边框色才画边框；无边框主题不应再显描边线。
-        val hasPanelBorder = UiCorner.panelBorderColor(context) != null
         // 跟踪 persistent 项的 checked 状态
         var checkedStates by remember { mutableStateOf(actions.map { it.checked }) }
         val density = LocalDensity.current
@@ -455,7 +447,13 @@ object ModernActionPopup {
         var panelBounds by remember { mutableStateOf<ComposeRect?>(null) }
         val panelWidth = panelSize.width.takeIf { it > 0 } ?: snapshot.fallbackWidthPx
         val panelHeight = panelSize.height.takeIf { it > 0 } ?: snapshot.fallbackHeightPx
-        val panelOffset = calculatePanelOffset(snapshot, panelWidth, panelHeight)
+        val panelOffset = ActionPopupPlacement.position(
+            snapshot.anchor,
+            snapshot.safeBounds,
+            IntSize(panelWidth, panelHeight),
+            snapshot.anchorGap,
+            rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        )
         val panelTransformOrigin = calculateTransformOrigin(snapshot, panelOffset, panelWidth, panelHeight)
         val progress by animateFloatAsState(
             targetValue = if (visible) 1f else 0f,
@@ -480,9 +478,9 @@ object ModernActionPopup {
             CompositionLocalProvider(
                 LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = style.bodyFontFamily)
             ) {
-                Surface(
+                AppFloatingSurface(
                     modifier = Modifier
-                        .offset { panelOffset }
+                        .absoluteOffset { panelOffset }
                         .width(with(density) { snapshot.fallbackWidthPx.toDp() })
                         .heightIn(max = maxHeightDp)
                         .semantics {
@@ -503,25 +501,17 @@ object ModernActionPopup {
                             transformOrigin = panelTransformOrigin
                             scaleX = 0.96f + 0.04f * progress
                             scaleY = 0.96f + 0.04f * progress
-                            translationY = (if (panelOffset.y >= snapshot.anchorBottom) -6f else 6f) *
+                            translationY = (if (panelOffset.y >= snapshot.anchor.bottom) -6f else 6f) *
                                 (1f - progress)
-                        }
-                        // 边框放在 graphicsLayer 之后，随弹出动画一起淡入，不再先于动画整条显示。
-                        .then(
-                            if (hasPanelBorder) Modifier.border(1.dp, style.stroke, panelShape)
-                            else Modifier
-                        ),
-                    shape = panelShape,
+                        },
+                    radius = style.panelRadius,
                     color = style.surface,
-                    contentColor = style.primaryText,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp
+                    contentColor = style.primaryText
                 ) {
                     LazyColumn(
                         modifier = Modifier
-                            .heightIn(max = maxHeightDp)
-                            .padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                            .padding(AppControlDefaults.Gap),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         itemsIndexed(
                             items = actions,
@@ -548,13 +538,14 @@ object ModernActionPopup {
                                         anchorPostAction(action.invoke)
                                     }
                                 },
-                                minHeight = 48.dp,
+                                minHeight = AppControlDefaults.TouchSize,
                                 compact = true,
                                 showSelectedMark = action.checked || action.persistent,
                                 enabled = action.enabled,
                                 description = action.description,
                                 leadingIconName = action.iconName,
-                                textAlign = TextAlign.Start
+                                textAlign = TextAlign.Start,
+                                flat = true
                             )
                         }
                     }
@@ -590,76 +581,16 @@ object ModernActionPopup {
         maxHeightRatio: Float,
         bottomGapDp: Int
     ): AnchorSnapshot {
-        val gap = 8.dpToPx()
-        val bottomGap = bottomGapDp.dpToPx()
         val hostLocation = IntArray(2)
         val anchorLocation = IntArray(2)
         host.getLocationOnScreen(hostLocation)
         anchor.getLocationOnScreen(anchorLocation)
-        val hostWidth = host.width.takeIf { it > 0 } ?: anchor.rootView.width
-        val hostHeight = host.height.takeIf { it > 0 } ?: anchor.rootView.height
-        val safeHostHeight = host.safePopupHostHeight(hostHeight)
-        val anchorLeft = anchorLocation[0] - hostLocation[0]
-        val anchorTop = anchorLocation[1] - hostLocation[1]
-        val anchorRight = anchorLeft + anchor.width
-        val anchorBottom = anchorTop + anchor.height
-        val belowSpace = safeHostHeight - anchorBottom - gap - bottomGap
-        val aboveSpace = anchorTop - gap
-        val usableHeight = (safeHostHeight - gap * 2 - bottomGap).coerceAtLeast(1)
-        val minimumHeight = minOf(72.dpToPx(), usableHeight).coerceAtLeast(1)
-        val anchorSpace = maxOf(belowSpace, aboveSpace).coerceIn(
-            minOf(48.dpToPx(), usableHeight).coerceAtLeast(1),
-            usableHeight
+        val left = anchorLocation[0] - hostLocation[0]
+        val top = anchorLocation[1] - hostLocation[1]
+        return calculateAnchorSnapshotFromCoords(
+            left, top, left + anchor.width, top + anchor.height,
+            host, actions, maxHeightRatio, bottomGapDp
         )
-        val ratio = maxHeightRatio.coerceIn(0.35f, 0.9f)
-        val ratioHeight = (usableHeight * ratio).toInt().coerceAtLeast(minimumHeight)
-        val maxHeight = minOf(anchorSpace, ratioHeight)
-            .coerceAtLeast(minimumHeight)
-            .coerceAtMost(usableHeight)
-        val maxWidth = (hostWidth - gap * 2).coerceAtLeast(1)
-        val fallbackWidth = estimatePanelWidthPx(actions, maxWidth)
-        val rowHeight = ROW_HEIGHT_DP.dpToPx()
-        val fallbackHeight = minOf(
-            maxHeight,
-            (actions.size * rowHeight + 12.dpToPx()).coerceAtLeast(minimumHeight)
-        )
-        return AnchorSnapshot(
-            anchorLeft = anchorLeft,
-            anchorTop = anchorTop,
-            anchorRight = anchorRight,
-            anchorBottom = anchorBottom,
-            hostWidth = hostWidth,
-            hostHeight = safeHostHeight,
-            maxWidthPx = maxWidth,
-            maxHeightPx = maxHeight,
-            fallbackWidthPx = fallbackWidth,
-            fallbackHeightPx = fallbackHeight
-        )
-    }
-
-    private fun calculatePanelOffset(
-        snapshot: AnchorSnapshot,
-        panelWidth: Int,
-        panelHeight: Int
-    ): IntOffset {
-        val gap = 4.dpToPx()
-        val desiredX = snapshot.anchorRight - panelWidth
-        val x = desiredX.coerceIn(
-            gap,
-            (snapshot.hostWidth - panelWidth - gap).coerceAtLeast(gap)
-        )
-        val belowY = snapshot.anchorBottom + gap
-        val aboveY = snapshot.anchorTop - panelHeight - gap
-        val hasRoomBelow = belowY + panelHeight <= snapshot.hostHeight - gap
-        val y = if (hasRoomBelow || aboveY < gap) {
-            belowY
-        } else {
-            aboveY
-        }.coerceIn(
-            gap,
-            (snapshot.hostHeight - panelHeight - gap).coerceAtLeast(gap)
-        )
-        return IntOffset(x, y)
     }
 
     private fun calculateTransformOrigin(
@@ -668,8 +599,8 @@ object ModernActionPopup {
         panelWidth: Int,
         panelHeight: Int
     ): TransformOrigin {
-        val anchorCenterX = (snapshot.anchorLeft + snapshot.anchorRight) / 2f
-        val anchorCenterY = (snapshot.anchorTop + snapshot.anchorBottom) / 2f
+        val anchorCenterX = (snapshot.anchor.left + snapshot.anchor.right) / 2f
+        val anchorCenterY = (snapshot.anchor.top + snapshot.anchor.bottom) / 2f
         val pivotX = ((anchorCenterX - panelOffset.x) / panelWidth.coerceAtLeast(1))
             .coerceIn(0f, 1f)
         val pivotY = ((anchorCenterY - panelOffset.y) / panelHeight.coerceAtLeast(1))
@@ -677,17 +608,10 @@ object ModernActionPopup {
         return TransformOrigin(pivotX, pivotY)
     }
 
-    private fun estimatePanelWidthPx(actions: List<Action>, maxWidthPx: Int): Int {
+    private fun estimatePanelWidthPx(actions: List<Action>, maxWidthPx: Int, fontScale: Float): Int {
         val longest = actions.maxOfOrNull { it.title.length } ?: 0
-        val estimatedDp = (56 + longest.coerceAtMost(14) * 13)
-            .coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
-        return minOf(estimatedDp.dpToPx(), maxWidthPx).coerceAtLeast(1)
-    }
-
-    private fun View.safePopupHostHeight(hostHeight: Int): Int {
-        val navigationBottom = ViewCompat.getRootWindowInsets(this)
-            ?.getInsets(WindowInsetsCompat.Type.navigationBars())
-            ?.bottom ?: 0
-        return (hostHeight - navigationBottom).coerceAtLeast(1)
+        val textWidth = (longest.coerceAtMost(20) * 9 * fontScale.coerceAtLeast(1f)).toInt()
+        val estimatedDp = (64 + textWidth).coerceIn(MIN_WIDTH_DP, MAX_WIDTH_DP)
+        return minOf(estimatedDp.dpToPx(), maxWidthPx)
     }
 }

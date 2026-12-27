@@ -62,6 +62,9 @@
   var readerChromeFooterPaddingTopPx=typeof __LEGADO_CHROME_FOOTER_PADDING_TOP__==='undefined'?0:Number(__LEGADO_CHROME_FOOTER_PADDING_TOP__)||0;
   var readerChromeFooterPaddingRightPx=typeof __LEGADO_CHROME_FOOTER_PADDING_RIGHT__==='undefined'?0:Number(__LEGADO_CHROME_FOOTER_PADDING_RIGHT__)||0;
   var readerChromeFooterPaddingBottomPx=typeof __LEGADO_CHROME_FOOTER_PADDING_BOTTOM__==='undefined'?0:Number(__LEGADO_CHROME_FOOTER_PADDING_BOTTOM__)||0;
+  var readerChromeFooterLabelGapPx=0;
+  var readerChromeFooterCombinedSlots=[];
+  var readerChromeFooterCompactSlots=[];
   var readerChromeTextSizePx=typeof __LEGADO_CHROME_TEXT_SIZE__==='undefined'?12:Number(__LEGADO_CHROME_TEXT_SIZE__)||12;
   var readerChromeTextColor=typeof __LEGADO_CHROME_TEXT_COLOR__==='undefined'?0:Number(__LEGADO_CHROME_TEXT_COLOR__)||0;
   var readerChromeDividerColor=typeof __LEGADO_CHROME_DIVIDER_COLOR__==='undefined'?0:Number(__LEGADO_CHROME_DIVIDER_COLOR__)||0;
@@ -127,11 +130,13 @@
       'font-size:'+Math.max(1,readerChromeCssPx(readerChromeTextSizePx))+'px!important;line-height:1.2!important;'+
       'color:'+readerChromeColor(readerChromeTextColor)+'!important;background:transparent!important;'+
       'border:0!important;box-shadow:none!important;z-index:2!important;';
+    if(!header)slot.style.setProperty('direction','ltr','important');
     var spans=[];
     ['left','center','right'].forEach(function(position){
       var span=document.createElement('span');
       span.className='legado-epub-reader-chrome-'+position;
       span.setAttribute('data-legado-runtime','reader-chrome');
+      if(!header)span.setAttribute('dir','auto');
       span.style.cssText='display:block!important;min-width:0!important;overflow:hidden!important;'+
         'text-overflow:ellipsis!important;white-space:nowrap!important;pointer-events:none!important;'+
         'user-select:none!important;-webkit-user-select:none!important;background:transparent!important;'+
@@ -173,12 +178,60 @@
     readerChromeHeaderSpans=null;readerChromeFooterSpans=null;
   }
 
+  function applyReaderFooterData(data,labels){
+    var gap=readerChromeCssPx(readerChromeFooterLabelGapPx);
+    var left=!!labels[0],center=!!labels[1],right=!!labels[2];
+    var leftTrack=readerChromeFooterCompactSlots[0]?'minmax(min-content,1fr)':'minmax(0,1fr)';
+    var rightTrack=readerChromeFooterCompactSlots[2]?'minmax(min-content,1fr)':'minmax(0,1fr)';
+    var columns=leftTrack+' fit-content(45%) '+rightTrack;
+    if(!center){
+      columns=left&&right?leftTrack+' 0 '+rightTrack:
+        (left?'minmax(0,1fr) 0 0':'0 0 minmax(0,1fr)');
+    }else if(!left&&!right){
+      columns='0 minmax(0,1fr) 0';
+    }
+    // Leave the center anchored to the page when only one side is populated.
+    var columnGap=center?(left||right?gap:0):(left&&right?gap/2:0);
+    var insetWidth=readerChromeCssPx(readerChromeFooterPaddingLeftPx+readerChromeFooterPaddingRightPx+
+      readerSafeInsetLeftPx+readerSafeInsetRightPx);
+    var available=Math.max(0,window.innerWidth-insetWidth-2*columnGap);
+    readerChromeFooter.style.setProperty('grid-template-columns',columns,'important');
+    readerChromeFooter.style.setProperty('column-gap',columnGap+'px','important');
+    readerChromeFooterSpans.forEach(function(span,index){
+      var text=String(labels[index]||'');
+      // In a crowded footer, reserve the short label's width before using space for a title.
+      if(readerChromeFooterCompactSlots[index]&&left&&right&&index!==1){
+        var otherCompact=readerChromeFooterCompactSlots[2-index];
+        span.style.setProperty('max-width',(otherCompact?available/2:available)+'px','important');
+      }else{
+        span.style.removeProperty('max-width');
+      }
+      if(text&&readerChromeFooterCombinedSlots[index]&&data.page&&data.progress){
+        if(span.firstElementChild&&span.textContent===text)return;
+        span.textContent='';
+        var page=document.createElement('span');
+        page.textContent=String(data.page);
+        page.style.setProperty('font','inherit','important');
+        // The plain text has one space, while the rendered gap has a fixed width.
+        var separator=document.createElement('span');
+        separator.textContent=' ';
+        separator.style.cssText='display:inline-block!important;width:'+gap+'px!important;'+
+          'font-size:0!important;white-space:pre!important;';
+        span.appendChild(page);
+        span.appendChild(separator);
+        span.appendChild(document.createTextNode(String(data.progress)));
+      }else if(span.textContent!==text||span.firstElementChild){
+        span.textContent=text;
+      }
+    });
+  }
+
   function applyReaderChromeData(){
     var data=readerChromeData||{};
     var header=[data.headerLeft,data.headerCenter,data.headerRight];
     var footer=[data.footerLeft,data.footerCenter,data.footerRight];
     if(readerChromeHeaderSpans)readerChromeHeaderSpans.forEach(function(span,index){span.textContent=String(header[index]||'');});
-    if(readerChromeFooterSpans)readerChromeFooterSpans.forEach(function(span,index){span.textContent=String(footer[index]||'');});
+    if(readerChromeFooterSpans)applyReaderFooterData(data,footer);
     if(readerChromeHeader)readerChromeHeader.style.setProperty('border-bottom',readerChromeHeaderDividerEnabled?
       '1px solid '+readerChromeColor(readerChromeDividerColor):'0 solid transparent','important');
     if(readerChromeFooter)readerChromeFooter.style.setProperty('border-top',readerChromeFooterDividerEnabled?
@@ -237,6 +290,7 @@
       readerChromeHeaderPaddingRightPx,readerChromeHeaderPaddingBottomPx,
       readerChromeFooterPaddingLeftPx,readerChromeFooterPaddingTopPx,
       readerChromeFooterPaddingRightPx,readerChromeFooterPaddingBottomPx,
+      readerChromeFooterLabelGapPx,readerChromeFooterCombinedSlots.join(','),readerChromeFooterCompactSlots.join(','),
       readerChromeTextSizePx,readerChromeTextColor,readerChromeDividerColor,
       readerChromeHeaderDividerEnabled,readerChromeFooterDividerEnabled
     ].join('|');
@@ -258,6 +312,9 @@
     readerChromeFooterPaddingTopPx=Math.max(0,Number(config.footerPaddingTopPx)||0);
     readerChromeFooterPaddingRightPx=Math.max(0,Number(config.footerPaddingRightPx)||0);
     readerChromeFooterPaddingBottomPx=Math.max(0,Number(config.footerPaddingBottomPx)||0);
+    readerChromeFooterLabelGapPx=Math.max(0,Number(config.footerLabelGapPx)||0);
+    readerChromeFooterCombinedSlots=Array.isArray(config.footerCombinedSlots)?config.footerCombinedSlots:[];
+    readerChromeFooterCompactSlots=Array.isArray(config.footerCompactSlots)?config.footerCompactSlots:[];
     readerChromeTextSizePx=Math.max(1,Number(config.textSizePx)||12);
     readerChromeTextColor=Number(config.textColor)||0;
     readerChromeDividerColor=Number(config.dividerColor)||0;
@@ -2690,7 +2747,48 @@
     var block=blocks[found];
     return block?ordinaryTextRect(block,offset-Number(block.getAttribute('data-legado-text-offset'))):null;
   }
+  function captureModePosition(){
+    var anchor=captureViewportAnchor();
+    if(!anchor||!root.contains(anchor.node))return null;
+    if(anchor.kind==='text'){
+      var index=currentReadAloudTextIndex(),position=-1;
+      for(var i=0;i<index.segments.length;i++){
+        var part=index.segments[i];
+        if(part.node!==anchor.node||part.separator)continue;
+        position=part.start+Math.max(0,Math.min(part.end-part.start-1,anchor.offset-part.nodeStart));
+        if(anchor.offset<part.nodeStart+part.end-part.start)break;
+      }
+      if(position<0)return null;
+      var start=Math.max(0,position-24);
+      return '__legado_mode:'+JSON.stringify([
+        index.text.slice(start,position+56),position-start,position/Math.max(1,index.text.length-1)
+      ]);
+    }
+    var element=anchor.node.closest('[id]');
+    return element&&targetInsideFragmentWindow(element,fragmentWindowTargets())
+      ? '__legado_mode:'+JSON.stringify([element.id])
+      : null;
+  }
+
   function goToFragment(id,notifyNative){
+    if(String(id).indexOf('__legado_mode:')===0){
+      var modePosition;
+      try{modePosition=JSON.parse(String(id).substring('__legado_mode:'.length));}
+      catch(_){return false;}
+      if(!Array.isArray(modePosition))return false;
+      if(modePosition.length===1){
+        var element=fragmentTarget(modePosition[0]);
+        if(!element||!targetInsideFragmentWindow(element,fragmentWindowTargets()))return false;
+        lastFragmentPage=pageForRect(fragmentRect(element));
+      }else{
+        var locatedModePosition=locateReadAloud(modePosition[0],modePosition[1],modePosition[2]);
+        if(!locatedModePosition.accepted)return false;
+        lastFragmentPage=locatedModePosition.pageIndex;
+      }
+      if(lastFragmentPage<0)return false;
+      setPage(lastFragmentPage,0,'auto');
+      return true;
+    }
     if(String(id).indexOf('__legado_search:')===0){
       var match;
       try{match=JSON.parse(String(id).substring('__legado_search:'.length));}
@@ -2907,6 +3005,7 @@
     fixedPageSelection:fixedPageSelection,
     clearSelection:clearSelection,
     goToFragment:goToFragment,
+    captureModePosition:captureModePosition,
     dismissAnnotation:dismissAnnotation,
     annotationVisible:function(){return annotationVisible;},
     lastFragmentPage:function(){return lastFragmentPage;}

@@ -1,5 +1,8 @@
 package io.legado.app.ui.main.explore
 
+import io.legado.app.ui.book.BookBrowseTitleSize
+import io.legado.app.ui.book.BookBrowseTitle
+import io.legado.app.ui.book.BookBrowseTypography
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,18 +39,16 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import io.legado.app.R
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.help.config.AppConfig
-import io.legado.app.ui.main.bookshelf.compose.BookListCardSurface
 import io.legado.app.ui.main.bookshelf.compose.BookshelfListItemStyle
 import io.legado.app.ui.main.bookshelf.compose.BookshelfListRenderConfig
 import io.legado.app.ui.main.bookshelf.compose.rememberBookshelfListRenderConfig
+import io.legado.app.ui.widget.compose.BOOK_COVER_ASPECT_RATIO
 import io.legado.app.ui.widget.compose.BookCoverImage
 import io.legado.app.ui.widget.compose.ComposeLazyListFastScroller
 import io.legado.app.ui.widget.compose.SearchBookListItem
@@ -137,7 +138,7 @@ fun ExploreModernListScreen(
                 end = 8.dp,
                 bottom = 86.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(if (listItemStyle == BookshelfListItemStyle.RoundedCard) 4.dp else 2.dp)
+            verticalArrangement = Arrangement.spacedBy(renderConfig.rowSpacing())
         ) {
             lazyColumnItems(
                 items = books,
@@ -258,7 +259,7 @@ private fun ExploreModernGridScreen(
                 bottom = 86.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(renderConfig.rowSpacing())
         ) {
             items(
                 items = books,
@@ -333,7 +334,7 @@ private fun ExploreGridBookItem(
                 book = book,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.75f),
+                    .aspectRatio(BOOK_COVER_ASPECT_RATIO),
                 style = CoverImageView.CoverStyle.GRID,
                 loadOnlyWifi = AppConfig.loadCoverOnlyWifi,
                 fragment = fragment,
@@ -343,16 +344,12 @@ private fun ExploreGridBookItem(
                 onBoundsChanged = { coverBounds = it }
             )
         }
-        Text(
+        BookBrowseTitle(
             text = translatedText(book.name),
-            color = palette.primaryText,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = palette.titleFontFamily,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp)
+            palette = palette,
+            size = BookBrowseTitleSize.Grid,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = BookBrowseTypography.coverTitleGap(palette))
         )
     }
 }
@@ -375,6 +372,7 @@ private fun ExploreBookListItem(
         inBookshelf = inBookshelf,
         rounded = rounded,
         showCover = showCover,
+        discovery = true,
         renderConfig = renderConfig,
         fragment = fragment,
         lifecycle = lifecycle,

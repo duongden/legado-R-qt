@@ -80,5 +80,6 @@ data class SettingActionSpec(
     override val summary: CharSequence? = null,
     override val visible: Boolean = true,
     override val enabled: Boolean = true,
-    override val searchKeys: List<String> = emptyList()
+    override val searchKeys: List<String> = emptyList(),
+    val valueLabel: CharSequence? = null
 ) : SettingItemSpec

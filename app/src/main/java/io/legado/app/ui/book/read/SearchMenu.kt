@@ -9,7 +9,9 @@ import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.animation.Animation
 import android.widget.FrameLayout
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
+import androidx.core.widget.TextViewCompat
 import io.legado.app.R
 import io.legado.app.databinding.ViewSearchMenuBinding
 import io.legado.app.help.config.AppConfig
@@ -26,11 +28,9 @@ import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.searchContent.SearchResult
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.activity
-import io.legado.app.utils.applyNavigationBarPadding
-import io.legado.app.utils.dpToPx
-import io.legado.app.utils.getCompatColor
 import io.legado.app.utils.invisible
 import io.legado.app.utils.loadAnimation
+import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.visible
 
 /**
@@ -48,10 +48,6 @@ class SearchMenu @JvmOverloads constructor(
     private val accentColor: Int = context.accentColor
     private val bgColor: Int = context.bottomBackground
     private val textColor: Int = context.primaryTextColor
-    private var bottomBackgroundList: ColorStateList = Selector.colorBuild()
-        .setDefaultColor(context.themeCardColorOrDefault())
-        .setPressedColor(ColorUtils.darkenColor(context.themeCardColorOrDefault()))
-        .create()
     private var onMenuOutEnd: (() -> Unit)? = null
     private var isMenuOutAnimating = false
 
@@ -81,54 +77,37 @@ class SearchMenu @JvmOverloads constructor(
     }
 
     private fun initView() = binding.run {
-        val isBgLight = ColorUtils.isColorLight(bgColor)
-        val themeSurfaceColor = context.themeMutedColorOrDefault()
-        val themeCardColor = context.themeCardColorOrDefault()
-        val dividerColor = context.getCompatColor(R.color.divider)
-        val panelBaseColor = ColorUtils.blendColors(
-            bgColor,
-            themeSurfaceColor,
-            if (isBgLight) 0.90f else 0.82f
-        )
-        val panelInnerColor = ColorUtils.blendColors(
-            bgColor,
-            themeCardColor,
-            if (isBgLight) 0.80f else 0.70f
-        )
-        bottomBackgroundList = Selector.colorBuild()
-            .setDefaultColor(panelInnerColor)
-            .setPressedColor(ColorUtils.darkenColor(panelInnerColor))
+        val card = context.themeCardColorOrDefault()
+        val panelBaseColor = ColorUtils.blendColors(bgColor, context.themeMutedColorOrDefault(), 0.88f)
+        val buttonBackground = Selector.colorBuild()
+            .setDefaultColor(card)
+            .setPressedColor(ColorUtils.darkenColor(card))
             .create()
-        val panelStrokeColor = ColorUtils.adjustAlpha(
-            if (isBgLight) dividerColor else textColor,
-            if (isBgLight) 1f else 0.14f
-        )
         val menuOpacity = (AppConfig.readMenuAlpha / 100f).coerceIn(0.35f, 1f)
         llBottomMenu.background = GradientDrawable().apply {
-            cornerRadius = UiCorner.scaledDp(18F)
+            cornerRadius = UiCorner.scaledDp(18f)
             setColor(ColorUtils.withAlpha(panelBaseColor, menuOpacity))
-            setStroke(1.dpToPx(), panelStrokeColor)
-        }
-        llSearchBaseInfo.background = GradientDrawable().apply {
-            cornerRadius = UiCorner.searchRadius(14F)
-            setColor(ColorUtils.withAlpha(panelInnerColor, menuOpacity))
-            setStroke(1.dpToPx(), panelStrokeColor)
         }
         tvCurrentSearchInfo.setTextColor(textColor)
-        llBottomBg.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        fabLeft.backgroundTintList = bottomBackgroundList
-        fabLeft.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
-        fabRight.backgroundTintList = bottomBackgroundList
-        fabRight.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
-        tvMainMenu.setTextColor(textColor)
-        tvSearchResults.setTextColor(textColor)
-        tvSearchExit.setTextColor(textColor)
-        ivMainMenu.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
-        ivSearchResults.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
-        ivSearchExit.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
+        for (button in listOf(fabLeft, fabRight)) {
+            button.backgroundTintList = buttonBackground
+            button.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
+        }
+        for (action in listOf(llMainMenu, llSearchResults, llSearchExit)) {
+            action.setTextColor(textColor)
+            TextViewCompat.setCompoundDrawableTintList(action, ColorStateList.valueOf(textColor))
+        }
         ivSearchContentUp.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
         ivSearchContentDown.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
-        applyNavigationBarPadding()
+        fun applySafePadding() {
+            val safe = this@SearchMenu.readerViewportInsets()
+            this@SearchMenu.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+        }
+        setOnApplyWindowInsetsListenerCompat { _, insets ->
+            applySafePadding()
+            insets
+        }
+        doOnLayout { applySafePadding() }
     }
 
 
@@ -150,20 +129,28 @@ class SearchMenu @JvmOverloads constructor(
     }
 
     fun updateSearchInfo() {
-        ReadBook.curTextChapter?.let {
-            binding.tvCurrentSearchInfo.text = context.getString(
-                R.string.search_content_result_and_chapter, searchResultList.size, it.title
-            )
+        val count = searchResultList.size
+        val title = selectedSearchResult?.chapterTitle ?: ReadBook.curTextChapter?.title.orEmpty()
+        binding.tvCurrentSearchInfo.text = if (title.isBlank()) {
+            resources.getQuantityString(R.plurals.reader_search_matches, count, count)
+        } else {
+            context.getString(R.string.search_content_result_and_chapter, count, title)
         }
+        binding.ivSearchContentUp.isEnabled = count > 0
+        binding.ivSearchContentDown.isEnabled = count > 0
     }
 
     fun updateSearchResultIndex(updateIndex: Int) {
         lastSearchResultIndex = currentSearchResultIndex
-        currentSearchResultIndex = when {
-            updateIndex < 0 -> 0
-            updateIndex >= searchResultList.size -> searchResultList.size - 1
-            else -> updateIndex
-        }
+        currentSearchResultIndex = if (searchResultList.isEmpty()) -1
+        else updateIndex.coerceIn(searchResultList.indices)
+        updateSearchInfo()
+    }
+
+    private fun moveToResult(delta: Int) {
+        if (!hasSearchResult) return
+        updateSearchResultIndex(currentSearchResultIndex + delta)
+        selectedSearchResult?.let { callBack.navigateToSearch(it, currentSearchResultIndex) }
     }
 
     private fun bindEvent() = binding.run {
@@ -190,37 +177,10 @@ class SearchMenu @JvmOverloads constructor(
             }
         }
 
-        fabLeft.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex - 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
-        }
-
-        ivSearchContentUp.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex - 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
-        }
-
-        ivSearchContentDown.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex + 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
-        }
-
-        fabRight.setOnClickListener {
-            updateSearchResultIndex(currentSearchResultIndex + 1)
-            callBack.navigateToSearch(
-                searchResultList[currentSearchResultIndex],
-                currentSearchResultIndex
-            )
-        }
+        fabLeft.setOnClickListener { moveToResult(-1) }
+        ivSearchContentUp.setOnClickListener { moveToResult(-1) }
+        ivSearchContentDown.setOnClickListener { moveToResult(1) }
+        fabRight.setOnClickListener { moveToResult(1) }
     }
 
     private fun initAnimation() {

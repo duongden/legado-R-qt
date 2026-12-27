@@ -102,10 +102,22 @@ class ReaderPrimaryMenuAndroidTest {
                 .putExtra("bookUrl", book.bookUrl).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { scenario ->
                 var more = ""
                 var back = ""
+                var profile = ""
+                var textSize = ""
+                var letterSpacing = ""
+                var background = ""
+                var advanced = ""
+                var minTouchHeight = 0f
                 scenario.onActivity {
                     it.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     more = it.getString(R.string.more_menu)
                     back = it.getString(R.string.back)
+                    profile = it.getString(R.string.theme_setting)
+                    textSize = it.getString(R.string.text_size)
+                    letterSpacing = it.getString(R.string.text_letter_spacing)
+                    background = it.getString(R.string.background)
+                    advanced = it.getString(R.string.other_setting)
+                    minTouchHeight = it.resources.displayMetrics.density * 48
                 }
                 val deadline = SystemClock.uptimeMillis() + 20_000
                 while ((ReadBook.book?.bookUrl != book.bookUrl || ReadBook.curTextChapter?.isCompleted != true) &&
@@ -124,6 +136,7 @@ class ReaderPrimaryMenuAndroidTest {
                 val a = bounds(catalog)
                 val b = bounds(appearance)
                 assertTrue(kotlin.math.abs(a.centerY() - b.centerY()) <= 2)
+                assertTrue("Display action has a 48 dp touch target", b.height() >= minTouchHeight - 1)
                 assertTrue("The second configured row is visible", bounds(extra).top >= a.bottom)
                 awaitNode(back)
                 if (withTalkBack) {
@@ -148,12 +161,36 @@ class ReaderPrimaryMenuAndroidTest {
                 fun popup() = nodeMatching { dismiss in it.actionList }
                 val popupDeadline = SystemClock.uptimeMillis() + 5_000
                 while (popup() == null && SystemClock.uptimeMillis() < popupDeadline) SystemClock.sleep(80)
+                val refresh = bounds(context.getString(R.string.refresh))
+                val updateChapters = bounds(context.getString(R.string.update_toc))
+                val editContent = bounds(context.getString(R.string.edit_content))
+                assertTrue("Refresh is above Update chapters", refresh.bottom <= updateChapters.top)
+                assertTrue("Update chapters is above the other actions", updateChapters.bottom <= editContent.top)
+                assertNull("Local books do not offer source refresh options",
+                    node(context.getString(R.string.reader_toolbar_refresh_options)))
                 assertTrue("Overflow can be dismissed through accessibility", popup()?.performAction(dismiss.id) == true)
                 val dismissDeadline = SystemClock.uptimeMillis() + 5_000
                 while (popup() != null && SystemClock.uptimeMillis() < dismissDeadline) SystemClock.sleep(80)
                 assertNull(popup())
                 awaitNode(more)
                 awaitNode(extra)
+                click(appearance)
+                val header = bounds(profile)
+                val sizeLabel = bounds(textSize)
+                assertTrue("Display settings follow the profile heading", header.bottom <= sizeLabel.top)
+                awaitNode(background)
+                assertNull("Spacing is available in advanced settings", node(letterSpacing))
+                val minus = bounds(context.getString(R.string.reduce))
+                val plus = bounds(context.getString(R.string.plus))
+                assertTrue("Font size steps are ordered minus then plus", minus.right < plus.left)
+                click(advanced)
+                awaitNode(letterSpacing)
+                click(context.getString(R.string.reader_layout_margins))
+                awaitNode(context.getString(R.string.main_body))
+                click(context.getString(R.string.reader_layout_chrome))
+                awaitNode(context.getString(R.string.header))
+                click(back)
+                awaitNode(textSize)
             }
         } finally {
             context.putPrefString(PreferKey.readMenuButtonLayout, savedLayout)

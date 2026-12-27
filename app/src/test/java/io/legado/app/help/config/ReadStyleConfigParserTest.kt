@@ -40,4 +40,30 @@ class ReadStyleConfigParserTest {
         val json = GSON.toJson(original)
         assertEquals(GSON.toJsonTree(original), GSON.toJsonTree(ReadStyleConfigParser.decode(json)))
     }
+
+    @Test fun legacyDefaultSpacingFollowsTheAppLanguage() {
+        for (json in listOf("{}", """{"letterSpacing":0.1}""")) {
+            val profile = ReadStyleConfigParser.decode(json)
+            assertEquals(0f, profile.letterSpacingForLanguage("vi"), 0f)
+            assertEquals(0f, profile.letterSpacingForLanguage("en"), 0f)
+            assertEquals(0.1f, profile.letterSpacingForLanguage("zh"), 0f)
+            assertEquals(0.1f, profile.letterSpacing, 0f)
+        }
+    }
+
+    @Test fun legacySpacingDifferentFromTheDefaultIsPreserved() {
+        for (value in listOf(0.0f, -0.15f, 0.24f)) {
+            val profile = ReadStyleConfigParser.decode("""{"letterSpacing":$value}""")
+            assertEquals(value, profile.letterSpacingForLanguage("vi"), 0f)
+            assertEquals(value, profile.letterSpacingForLanguage("en"), 0f)
+        }
+    }
+
+    @Test fun explicitlyCustomizedLegacyDefaultSurvivesSerialization() {
+        val profile = ReadBookConfig.Config(letterSpacing = 0.1f, letterSpacingCustomized = true)
+        val restored = ReadStyleConfigParser.decode(GSON.toJson(profile))
+        assertTrue(restored.letterSpacingCustomized)
+        assertEquals(0.1f, restored.letterSpacingForLanguage("vi"), 0f)
+        assertEquals(0.1f, restored.letterSpacingForLanguage("en"), 0f)
+    }
 }

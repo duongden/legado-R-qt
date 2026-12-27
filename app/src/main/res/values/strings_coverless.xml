@@ -2,4 +2,5 @@
 <resources>
     <string name="book_list_no_cover">List without covers</string>
     <string name="book_list_hide_covers">Hide covers</string>
+    <string name="book_list_in_shelf">In Bookshelf</string>
 </resources>

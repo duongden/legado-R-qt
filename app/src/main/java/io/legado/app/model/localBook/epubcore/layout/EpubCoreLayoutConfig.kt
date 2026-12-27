@@ -3,6 +3,7 @@ package io.legado.app.model.localBook.epubcore.layout
 import android.text.Layout
 import android.text.TextPaint
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplate
 import io.legado.app.lib.theme.appearance.ReaderChapterHeader
 
@@ -44,7 +45,8 @@ data class EpubCoreLayoutConfig(
     val readerChrome: EpubReaderChromeConfig = EpubReaderChromeConfig.DISABLED,
     val readerTemplate: EpubReaderTemplate? = null,
     val readerTemplateNightMode: Boolean = false,
-    val chapterHeader: ReaderChapterHeader? = null
+    val chapterHeader: ReaderChapterHeader? = null,
+    val readerWallpaper: EpubReaderWallpaper? = null
 ) {
     val horizontalPaddingPx: Int
         get() = paddingLeftPx + paddingRightPx
@@ -79,4 +81,13 @@ data class EpubCoreLayoutConfig(
     val readerTemplateKey: String = readerTemplate?.let {
         it.contentHash() + if (readerTemplateNightMode) "|dark" else "|light"
     }.orEmpty()
+}
+
+/** Captured with the layout so preview and offscreen pages paint the same wallpaper. */
+data class EpubReaderWallpaper(
+    val sourceRevision: String,
+    val drawableState: Drawable.ConstantState,
+    val alpha: Int
+) {
+    internal val frameKey: String get() = "$sourceRevision:$alpha"
 }

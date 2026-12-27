@@ -1,6 +1,7 @@
 package io.legado.app.help.config
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -26,6 +27,7 @@ import io.legado.app.utils.BitmapUtils
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
+import io.legado.app.utils.defaultSharedPreferences
 import io.legado.app.utils.externalFiles
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
@@ -75,6 +77,7 @@ object ThemeConfig {
     const val PANEL_BG_FIT = "fit"
     val configFilePath = FileUtils.getPath(appCtx.filesDir, configFileName)
     private val configMutationLock = Any()
+    private val colorChoiceLock = Any()
     private val configStore by lazy { AtomicTextFileStore(File(configFilePath)) }
 
     @Volatile
@@ -103,13 +106,49 @@ object ThemeConfig {
         return getTheme() == Theme.Dark
     }
 
+    const val FRAMEWORK_NIGHT_RECREATE = "frameworkNightRecreate"
+
     fun applyDayNight(context: Context, isNightTheme: Boolean = AppConfig.isNightTheme) {
         clearUsableBgImageCache()
         applyTheme(context, isNightTheme)
-        initNightMode(isNightTheme)
+        val delegateChanged = initNightMode(isNightTheme)
         BookCover.upDefaultCover()
         postEvent(EventBus.MAIN_THEME_BACKGROUND_CHANGED, isNightTheme)
-        postEvent(EventBus.RECREATE, "")
+        postEvent(EventBus.DISPLAY_MODE_APPLIED, isNightTheme)
+        postEvent(EventBus.RECREATE, if (delegateChanged) FRAMEWORK_NIGHT_RECREATE else "")
+    }
+
+    fun applyDefaultAppColors(context: Context) {
+        synchronized(colorChoiceLock) {
+            val edit = context.defaultSharedPreferences.edit()
+            for (night in listOf(false, true)) {
+                edit.putBoolean(inkPaletteKey(night), true)
+                edit.applyInkColors(night)
+            }
+            edit.apply()
+        }
+        applyDayNight(context)
+    }
+
+    private fun inkPaletteKey(night: Boolean) =
+        if (night) PreferKey.useInkPaletteNight else PreferKey.useInkPalette
+
+    private fun SharedPreferences.Editor.applyInkColors(night: Boolean) {
+        val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, night)
+        putInt(if (night) PreferKey.cNPrimary else PreferKey.cPrimary, palette.canvas)
+        putInt(if (night) PreferKey.cNBackground else PreferKey.cBackground, palette.canvas)
+        putInt(if (night) PreferKey.cNBBackground else PreferKey.cBBackground, palette.panel)
+        putInt(if (night) PreferKey.cNAccent else PreferKey.cAccent, palette.accent)
+        // Leave the per-mode text overrides empty. E-Ink shares the day preferences
+        // but resolves its own monochrome foreground when there is no override.
+        remove(ThemeRuntimeKeys.uiFontColor(night))
+        remove(ThemeRuntimeKeys.titleFontColor(night))
+        remove(ThemeRuntimeKeys.themeCardColor(night))
+        remove(ThemeRuntimeKeys.themeMutedColor(night))
+        remove(ThemeRuntimeKeys.themeSearchFieldBackgroundColor(night))
+        remove(ThemeRuntimeKeys.themeTabBackgroundColor(night))
+        remove(ThemeRuntimeKeys.themeShelfColor(night))
+        remove(if (night) PreferKey.panelBorderColorN else PreferKey.panelBorderColor)
     }
 
     fun applyAppAppearance(context: Context) {
@@ -126,14 +165,17 @@ object ThemeConfig {
         initNightMode(isNightTheme)
     }
 
-    private fun initNightMode(isNightTheme: Boolean = AppConfig.isNightTheme) {
+    private fun initNightMode(isNightTheme: Boolean): Boolean {
         val targetMode =
             if (isNightTheme) {
                 AppCompatDelegate.MODE_NIGHT_YES
             } else {
                 AppCompatDelegate.MODE_NIGHT_NO
             }
+        val previousMode = AppCompatDelegate.getDefaultNightMode()
         AppCompatDelegate.setDefaultNightMode(targetMode)
+        return previousMode != targetMode &&
+            (previousMode == AppCompatDelegate.MODE_NIGHT_YES || previousMode == AppCompatDelegate.MODE_NIGHT_NO)
     }
 
     /**
@@ -217,19 +259,14 @@ object ThemeConfig {
         }
     }
 
-    fun getFallbackBackgroundColor(context: Context): Int {
-        return when {
-            AppConfig.isEInkMode -> Color.WHITE
-            AppAppearance.isEnabled(context) -> AppAppearance.palette(context).canvas
-            AppConfig.isNightTheme -> context.getPrefInt(
-                PreferKey.cNBackground,
-                context.getCompatColor(R.color.md_grey_900)
-            )
-            else -> context.getPrefInt(
-                PreferKey.cBackground,
-                context.getCompatColor(R.color.md_grey_100)
-            )
-        }
+    fun getFallbackBackgroundColor(
+        context: Context,
+        nightMode: Boolean = AppConfig.isNightTheme
+    ): Int {
+        if (AppConfig.isEInkMode) return Color.WHITE
+        val palette = AppAppearance.palette(context, nightMode)
+        if (AppAppearance.isEnabled(context)) return palette.canvas
+        return context.getPrefInt(if (nightMode) PreferKey.cNBackground else PreferKey.cBackground, palette.canvas)
     }
 
     fun upConfig() {
@@ -396,7 +433,8 @@ object ThemeConfig {
         context: Context,
         config: Config,
         switchNightMode: Boolean = true,
-        notify: Boolean = true
+        notify: Boolean = true,
+        preserveColorChoice: Boolean = false
     ) {
         try {
             clearUsableBgImageCache()
@@ -427,7 +465,7 @@ object ThemeConfig {
             config.dialogAlpha?.let {
                 context.putPrefInt(ThemeRuntimeKeys.dialogAlpha(isNightTheme), it.coerceIn(0, 100))
             }
-            applyExtendedInterfaceColors(context, config)
+            applyCardEffects(context, config)
             config.uiCornerSearchFollow?.let {
                 context.putPrefBoolean(ThemeRuntimeKeys.uiCornerSearchFollow(isNightTheme), it)
             }
@@ -439,7 +477,6 @@ object ThemeConfig {
             }
             context.putPrefString(ThemeRuntimeKeys.uiFontPath(isNightTheme), config.uiFontPath.orEmpty())
             context.putPrefString(ThemeRuntimeKeys.titleFontPath(isNightTheme), config.titleFontPath.orEmpty())
-            applyFontColorPrefs(context, config)
             if (backgroundPath != null && backgroundPath.startsWith("http")) {
                 val fileRoot = context.externalFiles
                 val preferenceKey = if (isNightTheme) {
@@ -477,10 +514,6 @@ object ThemeConfig {
             val backgroundBlur = config.backgroundImgBlur
             if (isNightTheme) {
                 context.putPrefString(PreferKey.dNThemeName, config.themeName)
-                context.putPrefInt(PreferKey.cNPrimary, primary)
-                context.putPrefInt(PreferKey.cNAccent, accent)
-                context.putPrefInt(PreferKey.cNBackground, background)
-                context.putPrefInt(PreferKey.cNBBackground, bBackground)
                 context.putPrefBoolean(PreferKey.tNavBarN, true)
                 context.putPrefString(PreferKey.bgImageN, backgroundPath)
                 context.putPrefInt(PreferKey.bgImageNBlurring, backgroundBlur)
@@ -488,14 +521,9 @@ object ThemeConfig {
                 context.putPrefString(PreferKey.bookInfoBgImageN, bookInfoBackgroundPath)
                 context.putPrefString(PreferKey.panelBgImageN, panelBackgroundPath)
                 context.putPrefString(PreferKey.panelBgScaleTypeN, panelBackgroundScaleType)
-                context.putPrefString(PreferKey.panelBorderColorN, panelBorderColor.orEmpty())
                 context.putPrefInt(PreferKey.panelBorderAlphaN, panelBorderAlpha)
             } else {
                 context.putPrefString(PreferKey.dThemeName, config.themeName)
-                context.putPrefInt(PreferKey.cPrimary, primary)
-                context.putPrefInt(PreferKey.cAccent, accent)
-                context.putPrefInt(PreferKey.cBackground, background)
-                context.putPrefInt(PreferKey.cBBackground, bBackground)
                 context.putPrefBoolean(PreferKey.tNavBar, true)
                 context.putPrefString(PreferKey.bgImage, backgroundPath)
                 context.putPrefInt(PreferKey.bgImageBlurring, backgroundBlur)
@@ -503,11 +531,30 @@ object ThemeConfig {
                 context.putPrefString(PreferKey.bookInfoBgImage, bookInfoBackgroundPath)
                 context.putPrefString(PreferKey.panelBgImage, panelBackgroundPath)
                 context.putPrefString(PreferKey.panelBgScaleType, panelBackgroundScaleType)
-                context.putPrefString(PreferKey.panelBorderColor, panelBorderColor.orEmpty())
                 context.putPrefInt(PreferKey.panelBorderAlpha, panelBorderAlpha)
             }
-            if (switchNightMode) {
+            synchronized(colorChoiceLock) {
+                val prefs = context.defaultSharedPreferences
+                val inkKey = inkPaletteKey(isNightTheme)
+                val edit = prefs.edit()
+                if (preserveColorChoice && prefs.getBoolean(inkKey, false)) {
+                    edit.applyInkColors(isNightTheme)
+                } else {
+                    edit.remove(inkKey)
+                    edit.putInt(if (isNightTheme) PreferKey.cNPrimary else PreferKey.cPrimary, primary)
+                    edit.putInt(if (isNightTheme) PreferKey.cNAccent else PreferKey.cAccent, accent)
+                    edit.putInt(if (isNightTheme) PreferKey.cNBackground else PreferKey.cBackground, background)
+                    edit.putInt(if (isNightTheme) PreferKey.cNBBackground else PreferKey.cBBackground, bBackground)
+                    edit.putString(if (isNightTheme) PreferKey.panelBorderColorN else PreferKey.panelBorderColor, panelBorderColor.orEmpty())
+                    edit.applyExtendedInterfaceColors(config)
+                    edit.applyFontColorPrefs(config)
+                }
+                edit.apply()
+            }
+            if (switchNightMode && AppConfig.isNightTheme != isNightTheme) {
+                // The mode listener projects its kit and publishes the complete transition.
                 AppConfig.isNightTheme = isNightTheme
+                return
             }
             if (!notify) {
                 return
@@ -579,14 +626,11 @@ object ThemeConfig {
     }
 
     private fun getDayTheme(context: Context, name: String): Config {
-        val primary =
-            context.getPrefInt(PreferKey.cPrimary, context.getCompatColor(R.color.md_brown_500))
-        val accent =
-            context.getPrefInt(PreferKey.cAccent, context.getCompatColor(R.color.md_red_600))
-        val background =
-            context.getPrefInt(PreferKey.cBackground, context.getCompatColor(R.color.md_grey_100))
-        val bBackground =
-            context.getPrefInt(PreferKey.cBBackground, context.getCompatColor(R.color.md_grey_200))
+        val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, false)
+        val primary = context.getPrefInt(PreferKey.cPrimary, palette.canvas)
+        val accent = context.getPrefInt(PreferKey.cAccent, palette.accent)
+        val background = context.getPrefInt(PreferKey.cBackground, palette.canvas)
+        val bBackground = context.getPrefInt(PreferKey.cBBackground, palette.panel)
         val bgImgPath =
             context.getPrefString(PreferKey.bgImage)
         val bgImgBlur =
@@ -632,10 +676,10 @@ object ThemeConfig {
                 fontScale = stored?.fontScale ?: context.getPrefInt(ThemeRuntimeKeys.fontScale(false), 0),
                 uiFontPath = stored?.uiFontPath ?: context.getPrefString(ThemeRuntimeKeys.uiFontPath(false)).orEmpty(),
                 titleFontPath = stored?.titleFontPath ?: context.getPrefString(ThemeRuntimeKeys.titleFontPath(false)).orEmpty(),
-                uiFontColor = stored?.uiFontColor ?: context.getPrefString(ThemeRuntimeKeys.uiFontColor(false)).orEmpty()
-                    .takeIf { it.isNotBlank() } ?: defaultThemeTextColorHex(false),
-                titleFontColor = stored?.titleFontColor ?: context.getPrefString(ThemeRuntimeKeys.titleFontColor(false)).orEmpty()
-                    .takeIf { it.isNotBlank() } ?: defaultThemeTextColorHex(false)
+                uiFontColor = context.getPrefString(ThemeRuntimeKeys.uiFontColor(false)).orEmpty()
+                    .ifBlank { "#${palette.ink.hexString}" },
+                titleFontColor = context.getPrefString(ThemeRuntimeKeys.titleFontColor(false)).orEmpty()
+                    .ifBlank { "#${palette.ink.hexString}" }
             )
         )
     }
@@ -646,20 +690,11 @@ object ThemeConfig {
     }
 
     private fun getNightTheme(context: Context, name: String): Config {
-        val primary =
-            context.getPrefInt(
-                PreferKey.cNPrimary,
-                context.getCompatColor(R.color.md_blue_grey_600)
-            )
-        val accent =
-            context.getPrefInt(
-                PreferKey.cNAccent,
-                context.getCompatColor(R.color.md_deep_orange_800)
-            )
-        val background =
-            context.getPrefInt(PreferKey.cNBackground, context.getCompatColor(R.color.md_grey_900))
-        val bBackground =
-            context.getPrefInt(PreferKey.cNBBackground, context.getCompatColor(R.color.md_grey_850))
+        val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, true)
+        val primary = context.getPrefInt(PreferKey.cNPrimary, palette.canvas)
+        val accent = context.getPrefInt(PreferKey.cNAccent, palette.accent)
+        val background = context.getPrefInt(PreferKey.cNBackground, palette.canvas)
+        val bBackground = context.getPrefInt(PreferKey.cNBBackground, palette.panel)
         val bgImgPath =
             context.getPrefString(PreferKey.bgImageN)
         val bgImgBlur =
@@ -704,10 +739,10 @@ object ThemeConfig {
                 fontScale = stored?.fontScale ?: context.getPrefInt(ThemeRuntimeKeys.fontScale(true), 0),
                 uiFontPath = stored?.uiFontPath ?: context.getPrefString(ThemeRuntimeKeys.uiFontPath(true)).orEmpty(),
                 titleFontPath = stored?.titleFontPath ?: context.getPrefString(ThemeRuntimeKeys.titleFontPath(true)).orEmpty(),
-                uiFontColor = stored?.uiFontColor ?: context.getPrefString(ThemeRuntimeKeys.uiFontColor(true)).orEmpty()
-                    .takeIf { it.isNotBlank() } ?: defaultThemeTextColorHex(true),
-                titleFontColor = stored?.titleFontColor ?: context.getPrefString(ThemeRuntimeKeys.titleFontColor(true)).orEmpty()
-                    .takeIf { it.isNotBlank() } ?: defaultThemeTextColorHex(true)
+                uiFontColor = context.getPrefString(ThemeRuntimeKeys.uiFontColor(true)).orEmpty()
+                    .ifBlank { "#${palette.ink.hexString}" },
+                titleFontColor = context.getPrefString(ThemeRuntimeKeys.titleFontColor(true)).orEmpty()
+                    .ifBlank { "#${palette.ink.hexString}" }
             )
         )
     }
@@ -784,16 +819,20 @@ object ThemeConfig {
         }
     }
 
-    private fun applyExtendedInterfaceColors(context: Context, config: Config) {
+    private fun SharedPreferences.Editor.applyExtendedInterfaceColors(config: Config) {
         val isNightTheme = config.isNightTheme
-        context.putOrClearThemeColor(ThemeRuntimeKeys.themeCardColor(isNightTheme), config.cardColor)
-        context.putOrClearThemeColor(ThemeRuntimeKeys.themeMutedColor(isNightTheme), config.mutedColor)
-        context.putOrClearThemeColor(
+        putOrClearThemeColor(ThemeRuntimeKeys.themeCardColor(isNightTheme), config.cardColor)
+        putOrClearThemeColor(ThemeRuntimeKeys.themeMutedColor(isNightTheme), config.mutedColor)
+        putOrClearThemeColor(
             ThemeRuntimeKeys.themeSearchFieldBackgroundColor(isNightTheme),
             config.searchFieldBackgroundColor
         )
-        context.putOrClearThemeColor(ThemeRuntimeKeys.themeTabBackgroundColor(isNightTheme), config.tabBackgroundColor)
-        context.putOrClearThemeColor(ThemeRuntimeKeys.themeShelfColor(isNightTheme), config.shelfColor)
+        putOrClearThemeColor(ThemeRuntimeKeys.themeTabBackgroundColor(isNightTheme), config.tabBackgroundColor)
+        putOrClearThemeColor(ThemeRuntimeKeys.themeShelfColor(isNightTheme), config.shelfColor)
+    }
+
+    private fun applyCardEffects(context: Context, config: Config) {
+        val isNightTheme = config.isNightTheme
         config.cardShadow?.let {
             context.putPrefInt(ThemeRuntimeKeys.themeCardShadow(isNightTheme), it.coerceIn(0, 24))
         } ?: context.removePref(ThemeRuntimeKeys.themeCardShadow(isNightTheme))
@@ -802,13 +841,8 @@ object ThemeConfig {
         } ?: context.removePref(ThemeRuntimeKeys.themeCardBackgroundBlur(isNightTheme))
     }
 
-    private fun Context.putOrClearThemeColor(key: String, value: String?) {
-        val normalized = value?.takeIf { it.isNotBlank() }
-        if (normalized == null) {
-            removePref(key)
-        } else {
-            putPrefString(key, normalized)
-        }
+    private fun SharedPreferences.Editor.putOrClearThemeColor(key: String, value: String?) {
+        putString(key, value?.takeIf { it.isNotBlank() })
     }
 
     private fun isReadableThemeFile(path: String): Boolean {
@@ -931,7 +965,7 @@ object ThemeConfig {
         }
     }
 
-    private fun applyFontColorPrefs(context: Context, config: Config) {
+    private fun SharedPreferences.Editor.applyFontColorPrefs(config: Config) {
         val isNightTheme = config.isNightTheme
         // 文字主要落在主背景、卡片、底部背景上，字体色与这些表面撞色时文字会不可读；
         // 设置了背景图时主背景色被图片遮盖，不参与判断以免误杀
@@ -948,8 +982,8 @@ object ThemeConfig {
         val titleColor = sanitizeFontColorAgainstSurfaces(
             normalizeThemeColor(config.titleFontColor) ?: defaultColor, isNightTheme, surfaces
         )
-        context.putPrefString(ThemeRuntimeKeys.uiFontColor(isNightTheme), uiColor)
-        context.putPrefString(ThemeRuntimeKeys.titleFontColor(isNightTheme), titleColor)
+        putString(ThemeRuntimeKeys.uiFontColor(isNightTheme), uiColor)
+        putString(ThemeRuntimeKeys.titleFontColor(isNightTheme), titleColor)
     }
 
     private const val MIN_FONT_SURFACE_CONTRAST = 1.3
@@ -1051,41 +1085,21 @@ object ThemeConfig {
                     .apply()
             }
 
-            isNightTheme -> {
-                val primary =
-                    getPrefInt(PreferKey.cNPrimary, getCompatColor(R.color.md_blue_grey_600))
-                val accent =
-                    getPrefInt(PreferKey.cNAccent, getCompatColor(R.color.md_deep_orange_800))
-                val background =
-                    getPrefInt(PreferKey.cNBackground, getCompatColor(R.color.md_grey_900))
-                val bBackground =
-                    getPrefInt(PreferKey.cNBBackground, getCompatColor(R.color.md_grey_850))
-                ThemeStore.editTheme(this)
-                    .primaryColor(ColorUtils.withAlpha(primary, 1f))
-                    .accentColor(ColorUtils.withAlpha(accent, 1f))
-                    .backgroundColor(ColorUtils.withAlpha(background, 1f))
-                    .bottomBackground(ColorUtils.withAlpha(bBackground, 1f))
-                    .transparentNavBar(true)
-                    .applyUiFontColor(this, isNightTheme)
-                    .apply()
-            }
-
             else -> {
-                val primary =
-                    getPrefInt(PreferKey.cPrimary, getCompatColor(R.color.md_brown_500))
-                val accent =
-                    getPrefInt(PreferKey.cAccent, getCompatColor(R.color.md_red_600))
-                val background =
-                    getPrefInt(PreferKey.cBackground, getCompatColor(R.color.md_grey_100))
-                val bBackground =
-                    getPrefInt(PreferKey.cBBackground, getCompatColor(R.color.md_grey_200))
+                val palette = AppAppearance.palette(AppAppearance.Style.DEFAULT, isNightTheme)
+                val primary = getPrefInt(if (isNightTheme) PreferKey.cNPrimary else PreferKey.cPrimary, palette.canvas)
+                val accent = getPrefInt(if (isNightTheme) PreferKey.cNAccent else PreferKey.cAccent, palette.accent)
+                val background = getFallbackBackgroundColor(this, isNightTheme)
+                val bottom = getPrefInt(if (isNightTheme) PreferKey.cNBBackground else PreferKey.cBBackground, palette.panel)
+                val ink = normalizeThemeColor(getPrefString(ThemeRuntimeKeys.uiFontColor(isNightTheme)))
+                    ?.toColorInt() ?: palette.ink
                 ThemeStore.editTheme(this)
                     .primaryColor(ColorUtils.withAlpha(primary, 1f))
                     .accentColor(ColorUtils.withAlpha(accent, 1f))
                     .backgroundColor(ColorUtils.withAlpha(background, 1f))
-                    .bottomBackground(ColorUtils.withAlpha(bBackground, 1f))
+                    .bottomBackground(ColorUtils.withAlpha(bottom, 1f))
                     .transparentNavBar(true)
-                    .applyUiFontColor(this, isNightTheme)
+                    .textColorPrimary(ink)
                     .apply()
             }
         }

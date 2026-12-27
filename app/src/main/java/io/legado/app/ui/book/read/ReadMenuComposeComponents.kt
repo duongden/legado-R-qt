@@ -14,17 +14,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -39,7 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -47,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,9 +55,11 @@ import io.legado.app.ui.widget.compose.releaseComposeImage
 import android.graphics.PorterDuff
 import io.legado.app.R
 import io.legado.app.data.entities.ReadMenuCustomButton
+import io.legado.app.help.book.ChapterHeading
 import io.legado.app.help.book.library.LibraryCloudState
 import io.legado.app.ui.book.read.ReadMenuButtonConfig
 import io.legado.app.ui.widget.ModernActionPopup
+import io.legado.app.ui.book.read.config.ReaderSheetDefaults
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.ui.widget.compose.AppDialogStyle
 import io.legado.app.ui.widget.compose.softReliefBackground
@@ -71,13 +71,12 @@ import io.legado.app.utils.TranslateUtils
 import io.legado.app.utils.dpToPx
 
 private const val MENU_BUTTONS_PER_PAGE = 4
-private val READ_MENU_BUTTON_MIN_HEIGHT = 58.dp
 private val READ_MENU_TITLE_ICON_SIZE = 22.dp
-private val READ_MENU_TITLE_TOUCH_SIZE = 48.dp
-private val READ_MENU_TITLE_ICON_SPACING = 2.dp
+private val READ_MENU_TOUCH_SIZE = ReaderSheetDefaults.ActionHeight
 
 data class ReadMenuTitleBarState(
     val bookName: String?,
+    val showSearch: Boolean,
     val isLocalBook: Boolean,
     val isEpub: Boolean,
     val supportsReplaceRules: Boolean
@@ -85,6 +84,7 @@ data class ReadMenuTitleBarState(
 
 data class ReadMenuTitleBarActions(
     val onBackClick: () -> Unit,
+    val onSearchClick: () -> Unit,
     val onBookClick: () -> Unit,
     val onChangeSourceClick: () -> Unit,
     val onChangeSourceLongClick: () -> Unit,
@@ -113,7 +113,7 @@ data class ReadMenuTitleBarActions(
 
 data class ReadMenuActionBarState(
     val chapterName: String?,
-    val isLocalBook: Boolean,
+    val canOpenChapter: Boolean,
     val sourceName: String?,
     val showCustomButton: Boolean,
     val showCloudIcon: Boolean,
@@ -139,7 +139,12 @@ data class ReadMenuActionBarActions(
 fun ReadMenuTitleBar(
     state: ReadMenuTitleBarState,
     actions: ReadMenuTitleBarActions,
+    chapterState: ReadMenuActionBarState?,
+    chapterActions: ReadMenuActionBarActions,
     style: AppDialogStyle,
+    stockOverflow: List<ReadMenuButtonConfig.ButtonRef>,
+    isNightTheme: Boolean,
+    onStockOverflowClick: (ReadMenuButtonConfig.ButtonRef) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -155,8 +160,7 @@ fun ReadMenuTitleBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = actions.onBookClick)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 返回按钮
@@ -167,78 +171,42 @@ fun ReadMenuTitleBar(
                 style = style,
                 onClick = actions.onBackClick
             )
-            Spacer(modifier = Modifier.width(4.dp))
-            // 书名
-            Text(
-                text = translatedText(state.bookName.orEmpty()),
-                color = style.primaryText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            ReadMenuHeading(
+                bookName = state.bookName.orEmpty(),
+                chapterName = chapterState?.chapterName,
+                style = style,
+                onBookClick = actions.onBookClick,
                 modifier = Modifier.weight(1f)
             )
-            // 换源图标
-            if (!state.isLocalBook) {
+            if (state.showSearch) {
                 ReadMenuTitleIconButton(
-                    painterRes = R.drawable.ic_exchange,
-                    contentDescription = "换源",
+                    painterRes = R.drawable.ic_search,
+                    contentDescription = stringResource(R.string.search_content),
                     tint = style.primaryText,
                     style = style,
-                    onLongClick = actions.onChangeSourceLongClick,
-                    onClick = actions.onChangeSourceClick
+                    onClick = actions.onSearchClick
                 )
-                Spacer(modifier = Modifier.width(READ_MENU_TITLE_ICON_SPACING))
             }
-            // 刷新图标
             ReadMenuTitleIconButton(
-                painterRes = R.drawable.ic_refresh_black_24dp,
-                contentDescription = "刷新",
+                painterRes = R.drawable.ic_bookmark,
+                contentDescription = stringResource(R.string.reader_toolbar_add_bookmark),
                 tint = style.primaryText,
                 style = style,
-                onLongClick = actions.onRefreshLongClick,
-                onClick = actions.onRefreshClick
+                onClick = actions.onAddBookmarkClick
             )
-            Spacer(modifier = Modifier.width(READ_MENU_TITLE_ICON_SPACING))
-            // 缓存图标
-            if (!state.isLocalBook) {
-                ReadMenuTitleIconButton(
-                    painterRes = R.drawable.ic_download_line,
-                    contentDescription = "缓存",
-                    tint = style.primaryText,
-                    style = style,
-                    onClick = actions.onCacheClick
-                )
-                Spacer(modifier = Modifier.width(READ_MENU_TITLE_ICON_SPACING))
-            }
-            // 三点菜单（overflow menu）- 使用 ModernActionPopup
             var anchorBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             val overflowActions = buildOverflowActions(
-                isLocalBook = state.isLocalBook,
-                isEpub = state.isEpub,
-                supportsReplaceRules = state.supportsReplaceRules,
-                onAddBookmarkClick = actions.onAddBookmarkClick,
-                onEditContentClick = actions.onEditContentClick,
-                onPageAnimClick = actions.onPageAnimClick,
-                onMenuEditClick = actions.onMenuEditClick,
-                onGetProgressClick = actions.onGetProgressClick,
-                onCoverProgressClick = actions.onCoverProgressClick,
-                onReverseContentClick = actions.onReverseContentClick,
-                onSimulatedReadingClick = actions.onSimulatedReadingClick,
-                onChangeReplaceRuleClick = actions.onChangeReplaceRuleClick,
-                onSameTitleRemovedClick = actions.onSameTitleRemovedClick,
-                onReSegmentClick = actions.onReSegmentClick,
-                onImageStyleClick = actions.onImageStyleClick,
-                onUpdateTocClick = actions.onUpdateTocClick,
-                onParagraphRuleClick = actions.onParagraphRuleClick,
-                onHighlightRuleClick = actions.onHighlightRuleClick,
-                onEffectiveReplacesClick = actions.onEffectiveReplacesClick,
-                onLogClick = actions.onLogClick,
-                onHelpClick = actions.onHelpClick
-            ).map { it.copy(title = translatedUiText(it.title)) }
+                state = state,
+                actions = actions,
+                chapterState = chapterState,
+                chapterActions = chapterActions,
+                stockOverflow = stockOverflow,
+                isNightTheme = isNightTheme,
+                onStockOverflowClick = onStockOverflowClick
+            )
             Box(
                 modifier = Modifier
-                    .size(READ_MENU_TITLE_TOUCH_SIZE)
+                    .size(READ_MENU_TOUCH_SIZE)
                     .clip(RoundedCornerShape(style.actionRadius))
                     .onGloballyPositioned { coordinates ->
                         val pos = coordinates.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
@@ -280,20 +248,23 @@ private fun ReadMenuTitleIconButton(
     style: AppDialogStyle,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
+            enabled = enabled,
+            role = Role.Button,
             onClick = onClick,
             onLongClick = onLongClick
         )
     } else {
-        Modifier.clickable(onClick = onClick)
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     }
 
     Box(
         modifier = modifier
-            .size(READ_MENU_TITLE_TOUCH_SIZE)
+            .size(READ_MENU_TOUCH_SIZE)
             .clip(RoundedCornerShape(style.actionRadius))
             .then(clickModifier),
         contentAlignment = Alignment.Center
@@ -308,144 +279,81 @@ private fun ReadMenuTitleIconButton(
 }
 
 @Composable
-fun ReadMenuActionBar(
+private fun ReadMenuHeading(
+    bookName: String,
+    chapterName: String?,
+    style: AppDialogStyle,
+    onBookClick: () -> Unit,
+    modifier: Modifier
+) {
+    val displayedBook = translatedText(bookName)
+    val raw = ChapterHeading.splitForMenu(chapterName.orEmpty(), bookName)
+    val displayedChapter = translatedText(raw.title, TranslateUtils.Kind.TITLE)
+    val chapter = ChapterHeading.splitForMenu(displayedChapter, displayedBook)
+    val number = raw.number ?: chapter.number
+    Column(
+        modifier = modifier
+            .heightIn(min = READ_MENU_TOUCH_SIZE)
+            .clickable(role = Role.Button, onClick = onBookClick)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+    ) {
+        if (displayedBook.isNotBlank()) {
+            Text(displayedBook, color = style.secondaryText, fontSize = 11.sp, lineHeight = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (number != null) {
+            Text("${stringResource(R.string.chapter)} $number", color = style.accent, fontSize = 10.sp,
+                lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (chapter.title.isNotBlank()) {
+            Text(chapter.title, color = style.primaryText, fontFamily = FontFamily.Serif, fontSize = 13.sp,
+                lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun sourceMenuActions(
     state: ReadMenuActionBarState,
     actions: ReadMenuActionBarActions,
-    style: AppDialogStyle,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    var sourcePopupHandle by remember { mutableStateOf<ModernActionPopup.Handle?>(null) }
-    var sourceAnchorBounds by remember { mutableStateOf(Rect.Zero) }
-    val bookSourceTitle = stringResource(R.string.book_source)
-    val loginTitle = stringResource(R.string.login)
-    val chapterPayTitle = stringResource(R.string.chapter_pay)
-    val editSourceTitle = stringResource(R.string.edit_source)
-    val disableSourceTitle = stringResource(R.string.disable_source)
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = style.surface,
-        contentColor = style.primaryText,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val sourceMaxWidth = (maxWidth / 3f).coerceIn(72.dp, 180.dp)
-
-            Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // 章节信息（只显示章节名，不显示URL）
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = actions.onChapterClick)
-            ) {
-                state.chapterName?.takeIf { it.isNotBlank() }?.let {
-                    Text(
-                        text = translatedText(it, TranslateUtils.Kind.TITLE),
-                        color = style.primaryText,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // 云端图标（无背景）
-            if (state.showCloudIcon) {
-                val cloudAlpha = when (state.cloudState) {
-                    LibraryCloudState.READY -> 1f
-                    LibraryCloudState.ERROR -> 0.9f
-                    LibraryCloudState.DISABLED -> 0.35f
-                }
-                Icon(
-                    painter = painterResource(R.drawable.ic_outline_cloud_24),
-                    contentDescription = null,
-                    tint = style.primaryText.copy(alpha = cloudAlpha),
-                    modifier = Modifier
-                        .size(22.dp)
-                        .combinedClickable(
-                            onClick = actions.onCloudClick,
-                            onLongClick = actions.onCloudLongClick
-                        )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-
-            // 自定义按钮（无背景）
-            if (state.showCustomButton) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_custom),
-                    contentDescription = null,
-                    tint = style.accent,
-                    modifier = Modifier
-                        .size(22.dp)
-                        .combinedClickable(
-                            onClick = actions.onCustomButtonClick,
-                            onLongClick = actions.onCustomButtonLongClick
-                        )
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-
-            // 书源操作（带弹出菜单）
-            if (!state.isLocalBook) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = sourceMaxWidth)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(style.actionRadius))
-                        .background(style.fieldSurface)
-                        .onGloballyPositioned { coordinates ->
-                            val pos = coordinates.localToWindow(androidx.compose.ui.geometry.Offset.Zero)
-                            val size = coordinates.size
-                            sourceAnchorBounds = Rect(
-                                pos.x,
-                                pos.y,
-                                pos.x + size.width,
-                                pos.y + size.height
-                            )
-                        }
-                        .clickable {
-                            val menuActions = buildList {
-                                if (state.hasLogin) {
-                                    add(ModernActionPopup.Action(title = loginTitle, invoke = actions.onLoginClick))
-                                }
-                                if (state.hasVipChapter) {
-                                    add(ModernActionPopup.Action(title = chapterPayTitle, invoke = actions.onPayClick))
-                                }
-                                add(ModernActionPopup.Action(title = editSourceTitle, invoke = actions.onEditSourceClick))
-                                add(ModernActionPopup.Action(title = disableSourceTitle, invoke = actions.onDisableSourceClick))
-                            }
-                            sourcePopupHandle = ModernActionPopup.show(
-                                context,
-                                sourceAnchorBounds.left.toInt(),
-                                sourceAnchorBounds.top.toInt(),
-                                sourceAnchorBounds.right.toInt(),
-                                sourceAnchorBounds.bottom.toInt(),
-                                menuActions,
-                                sourcePopupHandle
-                            )
-                        }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = translatedText(state.sourceName ?: bookSourceTitle),
-                        color = style.primaryText,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+    isLocalBook: Boolean
+): List<ModernActionPopup.Action> {
+    val source = state.sourceName?.let { translatedText(it) }
+    return buildList {
+        if (state.canOpenChapter) {
+            add(ModernActionPopup.Action(title = stringResource(R.string.reader_toolbar_open_chapter), description = source, invoke = actions.onChapterClick))
+            add(ModernActionPopup.Action(title = stringResource(R.string.reader_toolbar_open_external), invoke = actions.onChapterLongClick))
         }
+        if (state.showCloudIcon) {
+            val cloudNotice = if (state.cloudState == LibraryCloudState.ERROR) {
+                stringResource(R.string.reader_toolbar_cloud_error)
+            } else null
+            add(ModernActionPopup.Action(
+                title = stringResource(R.string.book_cloud_entry_mode),
+                description = cloudNotice,
+                invoke = actions.onCloudClick
+            ))
+            val extraCloudAction = if (io.legado.app.BuildConfig.DEBUG) {
+                R.string.reader_toolbar_cloud_debug
+            } else R.string.reader_toolbar_refresh_cloud
+            add(ModernActionPopup.Action(
+                title = stringResource(extraCloudAction),
+                invoke = actions.onCloudLongClick
+            ))
+        }
+        if (state.showCustomButton) {
+            add(ModernActionPopup.Action(title = stringResource(R.string.read_menu_custom_button), invoke = actions.onCustomButtonClick))
+            add(ModernActionPopup.Action(
+                title = stringResource(R.string.reader_toolbar_custom_secondary),
+                invoke = actions.onCustomButtonLongClick
+            ))
+        }
+        if (!isLocalBook) {
+            if (state.hasLogin) add(ModernActionPopup.Action(title = stringResource(R.string.login), description = source, invoke = actions.onLoginClick))
+            if (state.hasVipChapter) add(ModernActionPopup.Action(title = stringResource(R.string.chapter_pay), invoke = actions.onPayClick))
+            add(ModernActionPopup.Action(title = stringResource(R.string.edit_source), description = source, invoke = actions.onEditSourceClick))
+            add(ModernActionPopup.Action(title = stringResource(R.string.disable_source), invoke = actions.onDisableSourceClick))
         }
     }
 }
@@ -459,64 +367,58 @@ fun ReadMenuSeekBarRow(
     style: AppDialogStyle,
     onPrevClick: () -> Unit,
     onNextClick: () -> Unit,
-    onSeekStart: () -> Unit,
     onSeekStop: (Int) -> Unit,
+    brightnessExpanded: Boolean,
+    onToggleBrightness: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 上一章图标
-        Icon(
-            painter = painterResource(R.drawable.ic_skip_previous),
-            contentDescription = translatedUiText("上一章"),
+        ReadMenuTitleIconButton(
+            painterRes = R.drawable.ic_skip_previous,
+            contentDescription = stringResource(R.string.previous_chapter),
             tint = if (canGoPrev) style.primaryText else style.secondaryText.copy(alpha = 0.5f),
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    enabled = canGoPrev,
-                    onClick = onPrevClick
-                ).padding(11.dp)
+            style = style,
+            enabled = canGoPrev,
+            onClick = onPrevClick
         )
-
-        Spacer(modifier = Modifier.width(10.dp))
 
         // 进度滑块
         var localProgress by remember { mutableIntStateOf(seekProgress) }
-        LaunchedEffect(seekProgress) { localProgress = seekProgress }
+        LaunchedEffect(seekProgress, seekMax) { localProgress = seekProgress }
         AppThemedStepperSlider(
             value = localProgress,
-            range = 0..seekMax.coerceAtLeast(1),
+            valueText = (localProgress + 1).toString(),
+            range = 0..seekMax.coerceAtLeast(0),
+            enabled = seekMax > 0,
             onValueChange = { localProgress = it },
             onValueChangeFinished = { onSeekStop(localProgress) },
             palette = style.toMiuixPalette(),
             modifier = Modifier.weight(1f),
-            trackHeight = 28.dp,
-            thumbSize = 22.dp,
-            endpointWidth = 44.dp
         )
-
-        Spacer(modifier = Modifier.width(10.dp))
 
         // 下一章图标
-        Icon(
-            painter = painterResource(R.drawable.ic_skip_next),
-            contentDescription = translatedUiText("下一章"),
+        ReadMenuTitleIconButton(
+            painterRes = R.drawable.ic_skip_next,
+            contentDescription = stringResource(R.string.next_chapter),
             tint = if (canGoNext) style.primaryText else style.secondaryText.copy(alpha = 0.5f),
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    enabled = canGoNext,
-                    onClick = onNextClick
-                ).padding(11.dp)
+            style = style,
+            enabled = canGoNext,
+            onClick = onNextClick
         )
+        if (onToggleBrightness != null) {
+            ReadMenuTitleIconButton(
+                painterRes = R.drawable.ic_brightness,
+                contentDescription = stringResource(R.string.brightness),
+                tint = if (brightnessExpanded) style.accent else style.secondaryText,
+                style = style,
+                onClick = onToggleBrightness
+            )
+        }
     }
 }
 
@@ -533,26 +435,19 @@ fun ReadMenuBrightnessRow(
 ) {
     if (!showBrightnessView) return
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // 自动按钮（左侧图标）
-        Icon(
-            painter = painterResource(R.drawable.ic_brightness_auto),
-            contentDescription = translatedUiText("自动亮度"),
+        ReadMenuTitleIconButton(
+            painterRes = R.drawable.ic_brightness_auto,
+            contentDescription = stringResource(R.string.brightness_auto, "")
+                .trim(),
             tint = if (isAuto) style.accent else style.secondaryText,
-            modifier = Modifier
-                .size(48.dp)
-                .clickable(
-                    interactionSource = null,
-                    indication = null,
-                    onClick = onAutoClick
-                ).padding(11.dp)
+            style = style,
+            onClick = onAutoClick
         )
-
-        Spacer(modifier = Modifier.width(10.dp))
 
         // 亮度滑块
         var localBrightness by remember { mutableIntStateOf(brightness) }
@@ -568,13 +463,10 @@ fun ReadMenuBrightnessRow(
             palette = style.toMiuixPalette(),
             enabled = !isAuto,
             modifier = Modifier.weight(1f),
-            trackHeight = 28.dp,
-            thumbSize = 22.dp,
-            endpointWidth = 44.dp
         )
 
         // 右侧占位（和进度条的下一章图标等宽）
-        Spacer(modifier = Modifier.width(48.dp))
+        Spacer(modifier = Modifier.width(READ_MENU_TOUCH_SIZE))
     }
 }
 
@@ -586,39 +478,30 @@ fun ReadMenuButtonGrid(
     autoPageActive: Boolean,
     isNightTheme: Boolean,
     style: AppDialogStyle,
+    wrapActions: Boolean,
     onClick: (ReadMenuButtonConfig.ButtonRef) -> Unit,
     onLongClick: (ReadMenuButtonConfig.ButtonRef) -> Boolean,
     modifier: Modifier = Modifier
 ) {
-    val hasFirstRow = firstRow.isNotEmpty()
-    val hasSecondRow = secondRow.isNotEmpty()
-    if (!hasFirstRow && !hasSecondRow) return
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (hasFirstRow) {
-            ReadMenuButtonRow(
-                buttons = firstRow,
-                customButtonMetadata = customButtonMetadata,
-                autoPageActive = autoPageActive,
-                isNightTheme = isNightTheme,
-                style = style,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-        }
-        if (hasSecondRow) {
-            ReadMenuButtonRow(
-                buttons = secondRow,
-                customButtonMetadata = customButtonMetadata,
-                autoPageActive = autoPageActive,
-                isNightTheme = isNightTheme,
-                style = style,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val cellWidth = 70.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val wrapCapacity = (maxWidth / cellWidth).toInt().coerceIn(1, 5)
+        val rows = if (wrapActions) firstRow.chunked(wrapCapacity) else listOf(firstRow, secondRow)
+        val pageCapacity = (maxWidth / READ_MENU_TOUCH_SIZE).toInt()
+            .coerceIn(1, MENU_BUTTONS_PER_PAGE)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            rows.filter { it.isNotEmpty() }.forEach { buttons ->
+                ReadMenuButtonRow(
+                    buttons = buttons,
+                    buttonsPerPage = if (wrapActions) wrapCapacity else pageCapacity,
+                    customButtonMetadata = customButtonMetadata,
+                    autoPageActive = autoPageActive,
+                    isNightTheme = isNightTheme,
+                    style = style,
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
+            }
         }
     }
 }
@@ -626,6 +509,7 @@ fun ReadMenuButtonGrid(
 @Composable
 private fun ReadMenuButtonRow(
     buttons: List<ReadMenuButtonConfig.ButtonRef>,
+    buttonsPerPage: Int,
     customButtonMetadata: Map<Long, ReadMenuCustomButton>,
     autoPageActive: Boolean,
     isNightTheme: Boolean,
@@ -634,7 +518,7 @@ private fun ReadMenuButtonRow(
     onLongClick: (ReadMenuButtonConfig.ButtonRef) -> Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (buttons.size <= MENU_BUTTONS_PER_PAGE) {
+    if (buttons.size <= buttonsPerPage) {
         Row(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(0.dp)
@@ -653,7 +537,7 @@ private fun ReadMenuButtonRow(
             }
         }
     } else {
-        val pages = buttons.chunked(MENU_BUTTONS_PER_PAGE)
+        val pages = buttons.chunked(buttonsPerPage)
         val pagerState = rememberPagerState(pageCount = { pages.size })
         HorizontalPager(
             state = pagerState,
@@ -675,7 +559,7 @@ private fun ReadMenuButtonRow(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                repeat(MENU_BUTTONS_PER_PAGE - pages[page].size) {
+                repeat(buttonsPerPage - pages[page].size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
@@ -755,9 +639,9 @@ private fun ReadMenuActionTile(
                     .softReliefBackground(style.surface.toArgb(), radiusPx, recessed, keepRaisedGutter = true)
                 else Modifier
             )
-            .padding(shadowInset)
-            .heightIn(min = READ_MENU_BUTTON_MIN_HEIGHT)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = shadowInset, vertical = minOf(shadowInset, 3.dp))
+            .heightIn(min = READ_MENU_TOUCH_SIZE)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -765,12 +649,12 @@ private fun ReadMenuActionTile(
         Text(
             text = title,
             color = style.primaryText,
-            fontSize = 11.sp,
-            maxLines = 1,
+            fontSize = 12.sp,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .padding(top = 4.dp)
+                .padding(top = 3.dp)
                 .fillMaxWidth()
         )
     }
@@ -852,73 +736,113 @@ private fun readMenuButtonIconRes(
     }
 }
 
+@Composable
 private fun buildOverflowActions(
-    isLocalBook: Boolean,
-    isEpub: Boolean,
-    supportsReplaceRules: Boolean,
-    onAddBookmarkClick: () -> Unit,
-    onEditContentClick: () -> Unit,
-    onPageAnimClick: () -> Unit,
-    onMenuEditClick: () -> Unit,
-    onGetProgressClick: () -> Unit,
-    onCoverProgressClick: () -> Unit,
-    onReverseContentClick: () -> Unit,
-    onSimulatedReadingClick: () -> Unit,
-    onChangeReplaceRuleClick: () -> Unit,
-    onSameTitleRemovedClick: () -> Unit,
-    onReSegmentClick: () -> Unit,
-    onImageStyleClick: () -> Unit,
-    onUpdateTocClick: () -> Unit,
-    onParagraphRuleClick: () -> Unit,
-    onHighlightRuleClick: () -> Unit,
-    onEffectiveReplacesClick: () -> Unit,
-    onLogClick: () -> Unit,
-    onHelpClick: () -> Unit
-): List<ModernActionPopup.Action> {
-    val actions = mutableListOf<ModernActionPopup.Action>()
-    actions.add(ModernActionPopup.Action(title = "添加书签", invoke = onAddBookmarkClick))
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "编辑内容", invoke = onEditContentClick))
-    actions.add(ModernActionPopup.Action(title = "翻页动画", invoke = onPageAnimClick))
-    actions.add(ModernActionPopup.Action(title = "菜单编辑", invoke = onMenuEditClick))
-    if (!isLocalBook) {
-        actions.add(ModernActionPopup.Action(title = "拉取云端进度", invoke = onGetProgressClick))
-        actions.add(ModernActionPopup.Action(title = "覆盖云端进度", invoke = onCoverProgressClick))
-    }
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "反转内容", invoke = onReverseContentClick))
-    actions.add(ModernActionPopup.Action(title = "模拟追读", invoke = onSimulatedReadingClick))
-    if (supportsReplaceRules) {
-        val isReplaceEnabled = io.legado.app.model.ReadBook.book?.getUseReplaceRule() == true
-        actions.add(ModernActionPopup.Action(
-            title = "替换净化",
-            checked = isReplaceEnabled,
-            persistent = true,
-            invoke = onChangeReplaceRuleClick
+    state: ReadMenuTitleBarState,
+    actions: ReadMenuTitleBarActions,
+    chapterState: ReadMenuActionBarState?,
+    chapterActions: ReadMenuActionBarActions,
+    stockOverflow: List<ReadMenuButtonConfig.ButtonRef>,
+    isNightTheme: Boolean,
+    onStockOverflowClick: (ReadMenuButtonConfig.ButtonRef) -> Unit
+): List<ModernActionPopup.Action> = buildList {
+    add(ModernActionPopup.Action(title = stringResource(R.string.refresh), invoke = actions.onRefreshClick))
+    add(ModernActionPopup.Action(title = stringResource(R.string.update_toc), invoke = actions.onUpdateTocClick))
+
+    if (!state.isLocalBook) {
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.reader_toolbar_switch_source),
+            invoke = actions.onChangeSourceClick
+        ))
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.reader_toolbar_switch_chapter_source),
+            invoke = actions.onChangeSourceLongClick
+        ))
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.reader_toolbar_refresh_options),
+            invoke = actions.onRefreshLongClick
+        ))
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.offline_cache),
+            invoke = actions.onCacheClick
         ))
     }
-    if (!isEpub) {
-    val isSameTitleRemoved = io.legado.app.model.ReadBook.curTextChapter?.sameTitleRemoved == true
-    actions.add(ModernActionPopup.Action(
-        title = "移除重复标题",
-        checked = isSameTitleRemoved,
-        persistent = true,
-        invoke = onSameTitleRemovedClick
-    ))
-    val isReSegment = io.legado.app.model.ReadBook.book?.getReSegment() == true
-    actions.add(ModernActionPopup.Action(
-        title = "重新分段",
-        checked = isReSegment,
-        persistent = true,
-        invoke = onReSegmentClick
-    ))
-    actions.add(ModernActionPopup.Action(title = "图片样式", invoke = onImageStyleClick))
+    if (chapterState != null) {
+        addAll(sourceMenuActions(chapterState, chapterActions, state.isLocalBook))
     }
-    actions.add(ModernActionPopup.Action(title = "更新目录", invoke = onUpdateTocClick))
-    if (!isEpub) {
-        actions.add(ModernActionPopup.Action(title = "段落规则", invoke = onParagraphRuleClick))
+
+    if (!state.isEpub) {
+        add(ModernActionPopup.Action(title = stringResource(R.string.edit_content), invoke = actions.onEditContentClick))
     }
-    actions.add(ModernActionPopup.Action(title = "高亮规则", invoke = onHighlightRuleClick))
-    if (!isEpub) actions.add(ModernActionPopup.Action(title = "起效的替换", invoke = onEffectiveReplacesClick))
-    actions.add(ModernActionPopup.Action(title = "日志", invoke = onLogClick))
-    actions.add(ModernActionPopup.Action(title = "帮助", invoke = onHelpClick))
-    return actions
+    add(ModernActionPopup.Action(title = stringResource(R.string.reader_page_mode_book), invoke = actions.onPageAnimClick))
+    add(ModernActionPopup.Action(title = stringResource(R.string.read_menu_edit), invoke = actions.onMenuEditClick))
+    for (ref in stockOverflow) {
+        val title = when (ref.id) {
+            ReadMenuButtonConfig.Builtin.AUTO_PAGE -> stringResource(R.string.reader_toolbar_auto_page)
+            ReadMenuButtonConfig.Builtin.REPLACE_RULE -> stringResource(R.string.menu_replace_rule)
+            ReadMenuButtonConfig.Builtin.CHARACTERS -> stringResource(R.string.listen_characters)
+            ReadMenuButtonConfig.Builtin.PARAGRAPH_RULES -> stringResource(R.string.paragraph_rule)
+            ReadMenuButtonConfig.Builtin.BUBBLE -> stringResource(R.string.package_sync_task_type_bubble)
+            ReadMenuButtonConfig.Builtin.READ_ASSISTANT -> stringResource(R.string.reader_toolbar_assistant)
+            ReadMenuButtonConfig.Builtin.AI_SUMMARY -> stringResource(R.string.reader_toolbar_ai_summary)
+            else -> readMenuButtonTitle(ref, emptyMap(), isNightTheme)
+        }
+        add(ModernActionPopup.Action(title = title, invoke = { onStockOverflowClick(ref) }))
+    }
+    if (!state.isLocalBook) {
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.get_book_progress),
+            invoke = actions.onGetProgressClick
+        ))
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.cover_book_progress),
+            invoke = actions.onCoverProgressClick
+        ))
+    }
+    if (!state.isEpub) {
+        add(ModernActionPopup.Action(title = stringResource(R.string.reverse_content), invoke = actions.onReverseContentClick))
+    }
+    add(ModernActionPopup.Action(title = stringResource(R.string.simulated_reading), invoke = actions.onSimulatedReadingClick))
+    if (state.supportsReplaceRules) {
+        val isReplaceEnabled = io.legado.app.model.ReadBook.book?.getUseReplaceRule() == true
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.replace_rule_title),
+            checked = isReplaceEnabled,
+            persistent = true,
+            invoke = actions.onChangeReplaceRuleClick
+        ))
+    }
+    if (!state.isEpub) {
+        val isSameTitleRemoved = io.legado.app.model.ReadBook.curTextChapter?.sameTitleRemoved == true
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.same_title_removed),
+            checked = isSameTitleRemoved,
+            persistent = true,
+            invoke = actions.onSameTitleRemovedClick
+        ))
+        val isReSegment = io.legado.app.model.ReadBook.book?.getReSegment() == true
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.re_segment),
+            checked = isReSegment,
+            persistent = true,
+            invoke = actions.onReSegmentClick
+        ))
+        add(ModernActionPopup.Action(title = stringResource(R.string.image_style), invoke = actions.onImageStyleClick))
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.paragraph_rule_manage),
+            invoke = actions.onParagraphRuleClick
+        ))
+    }
+    add(ModernActionPopup.Action(
+        title = stringResource(R.string.highlight_rule_manage),
+        invoke = actions.onHighlightRuleClick
+    ))
+    if (!state.isEpub) {
+        add(ModernActionPopup.Action(
+            title = stringResource(R.string.effective_replaces),
+            invoke = actions.onEffectiveReplacesClick
+        ))
+    }
+    add(ModernActionPopup.Action(title = stringResource(R.string.log), invoke = actions.onLogClick))
+    add(ModernActionPopup.Action(title = stringResource(R.string.help), invoke = actions.onHelpClick))
 }

@@ -10,7 +10,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import com.airbnb.lottie.ImageAssetDelegate
@@ -30,7 +32,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
-import androidx.core.view.isInvisible
 import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppConst.timeFormat
@@ -48,7 +49,9 @@ import io.legado.app.help.config.ReadTipConfig
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.ReadBookActivity
+import io.legado.app.ui.book.read.readerViewportInsets
 import io.legado.app.ui.book.read.page.entities.TextLine
+import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.entities.TextPos
 import io.legado.app.ui.book.read.page.entities.ReadSelectionPosition
@@ -56,14 +59,15 @@ import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.widget.BatteryView
 import io.legado.app.utils.TranslateUtils
 import io.legado.app.utils.activity
-import io.legado.app.utils.applyNavigationBarPadding
 import io.legado.app.utils.applyStatusBarPadding
 import io.legado.app.utils.decodeBase64DataUrlBytes
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.gone
+import io.legado.app.utils.navigationBarHeight
 import io.legado.app.utils.SvgUtils
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
 import io.legado.app.utils.setTextIfNotEqual
+import io.legado.app.utils.usesGestureNavigation
 import splitties.views.backgroundColor
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -78,6 +82,8 @@ class PageView(context: Context) : FrameLayout(context) {
 
     private val binding = ViewBookPageBinding.inflate(LayoutInflater.from(context), this, true)
     private val readBookActivity get() = activity as? ReadBookActivity
+    private var pageWindowInsets: WindowInsetsCompat? = null
+    private val footerLabelGap = resources.getDimensionPixelSize(R.dimen.reader_footer_label_gap)
     private var battery = 100
     private var tvTitle: BatteryView? = null
     private var tvTime: BatteryView? = null
@@ -255,7 +261,11 @@ class PageView(context: Context) : FrameLayout(context) {
             binding.advancedTitleOverlay.elevation = 0f
             upStyle()
             binding.vwStatusBar.applyStatusBarPadding()
-            binding.vwNavigationBar.applyNavigationBarPadding()
+            binding.vwRoot.setOnApplyWindowInsetsListenerCompat { _, insets ->
+                pageWindowInsets = insets
+                updatePageInsets()
+                insets
+            }
         }
     }
 
@@ -271,6 +281,7 @@ class PageView(context: Context) : FrameLayout(context) {
         disposeAdvancedTitleRequests()
         binding.contentTextView.setScrollFollowBackground(null, 255)
         binding.vwRoot.background = null
+        pageWindowInsets = null
         super.onDetachedFromWindow()
     }
 
@@ -287,6 +298,7 @@ class PageView(context: Context) : FrameLayout(context) {
     fun upStyle() = binding.run {
         upTipStyle()
         ReadBookConfig.let {
+            contentTextView.selectedPaint.color = it.pageSelectionColor(context)
             val textColor = it.textColor
             val tipColor = with(ReadTipConfig) {
                 if (tipColor == 0) textColor else tipColor
@@ -315,18 +327,12 @@ class PageView(context: Context) : FrameLayout(context) {
             vwBottomDivider.backgroundColor = tipDividerColor
             upStatusBar()
             upNavigationBar()
-            upPaddingDisplayCutouts()
+            updatePageInsets()
             llHeader.setPadding(
                 it.headerPaddingLeft.dpToPx(),
                 it.headerPaddingTop.dpToPx(),
                 it.headerPaddingRight.dpToPx(),
                 it.headerPaddingBottom.dpToPx()
-            )
-            llFooter.setPadding(
-                it.footerPaddingLeft.dpToPx(),
-                it.footerPaddingTop.dpToPx(),
-                it.footerPaddingRight.dpToPx(),
-                it.footerPaddingBottom.dpToPx()
             )
             vwTopDivider.gone(llHeader.isGone || !it.showHeaderLine)
             vwBottomDivider.gone(llFooter.isGone || !it.showFooterLine || ReadBookConfig.usesAppAppearance)
@@ -356,29 +362,33 @@ class PageView(context: Context) : FrameLayout(context) {
         binding.vwNavigationBar.isGone = ReadBook.book?.isEpub == true || ReadBookConfig.hideNavigationBar
     }
 
-    fun upPaddingDisplayCutouts() {
-        if (ReadBookConfig.isNineBgImg) {
-            ViewCompat.setOnApplyWindowInsetsListener(binding.vwRoot, null)
-            return
+    private fun updatePageInsets() = binding.run {
+        val viewport = (parent as? View) ?: this@PageView // All turn surfaces share the same viewport.
+        val insets = ViewCompat.getRootWindowInsets(viewport) ?: pageWindowInsets
+        val safe = viewport.readerViewportInsets(insets, compactGestureBottom = true)
+        if (!ReadBookConfig.isNineBgImg) {
+            val cutout = pageWindowInsets?.getInsets(WindowInsetsCompat.Type.displayCutout())
+                ?.takeIf { AppConfig.paddingDisplayCutouts || ReadBookConfig.usesAppAppearance }
+            vwRoot.setPadding(
+                minOf(cutout?.left ?: 0, safe.left),
+                if (vwStatusBar.isGone) minOf(cutout?.top ?: 0, safe.top) else 0,
+                minOf(cutout?.right ?: 0, safe.right),
+                minOf(cutout?.bottom ?: 0, safe.bottom)
+            )
         }
-        if (AppConfig.paddingDisplayCutouts || ReadBookConfig.usesAppAppearance) {
-            binding.vwRoot.setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                val gestures = if (ReadBookConfig.usesAppAppearance && binding.vwNavigationBar.isGone) {
-                    windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.mandatorySystemGestures())
-                } else androidx.core.graphics.Insets.NONE
-                binding.vwRoot.setPadding(
-                    insets.left,
-                    if (binding.vwStatusBar.isGone) insets.top else 0,
-                    insets.right,
-                    maxOf(insets.bottom, gestures.bottom)
-                )
-                windowInsets
-            }
-        } else {
-            ViewCompat.setOnApplyWindowInsetsListener(binding.vwRoot, null)
-            binding.vwRoot.setPadding(0, 0, 0, 0)
-        }
+        val navigationHeight = insets?.navigationBarHeight ?: 0
+        val navigationSpace = if (!vwNavigationBar.isGone && navigationHeight > 0) {
+            val gap = if (insets?.usesGestureNavigation == true) 4 else 12
+            navigationHeight + gap.dpToPx()
+        } else 0
+        vwNavigationBar.setPadding(0, 0, 0, navigationSpace)
+        llFooter.setPadding(
+            ReadBookConfig.footerPaddingLeft.dpToPx() + (safe.left - vwRoot.paddingLeft).coerceAtLeast(0),
+            ReadBookConfig.footerPaddingTop.dpToPx(),
+            ReadBookConfig.footerPaddingRight.dpToPx() + (safe.right - vwRoot.paddingRight).coerceAtLeast(0),
+            ReadBookConfig.footerPaddingBottom.dpToPx() +
+                (safe.bottom - vwRoot.paddingBottom - navigationSpace).coerceAtLeast(0)
+        )
     }
 
     /**
@@ -392,21 +402,23 @@ class PageView(context: Context) : FrameLayout(context) {
         tvFooterLeft.tag = null
         tvFooterMiddle.tag = null
         tvFooterRight.tag = null
-        llHeader.isGone = if (isEpub) {
-            true
-        } else {
-            when (ReadTipConfig.headerMode) {
-                ReadTipConfig.HEADER_MODE_SHOW,
-                ReadTipConfig.HEADER_MODE_ADVANCED -> false
-                ReadTipConfig.HEADER_MODE_HIDE -> true
-                else -> !ReadBookConfig.hideStatusBar
-            }
+        val hasHeaderTips = listOf(
+            ReadTipConfig.tipHeaderLeft, ReadTipConfig.tipHeaderMiddle, ReadTipConfig.tipHeaderRight
+        ).any { it != ReadTipConfig.none }
+        llHeader.isGone = isEpub || when (ReadTipConfig.headerMode) {
+            ReadTipConfig.HEADER_MODE_ADVANCED -> false
+            ReadTipConfig.HEADER_MODE_SHOW -> !hasHeaderTips
+            ReadTipConfig.HEADER_MODE_HIDE -> true
+            else -> !hasHeaderTips || !ReadBookConfig.hideStatusBar
         }
         llFooter.isGone = if (isEpub) {
             true
         } else {
             when (ReadTipConfig.footerMode) {
                 ReadTipConfig.FOOTER_MODE_HIDE -> true
+                ReadTipConfig.FOOTER_MODE_SHOW -> ReadTipConfig.tipFooterLeft == ReadTipConfig.none &&
+                    ReadTipConfig.tipFooterMiddle == ReadTipConfig.none &&
+                    ReadTipConfig.tipFooterRight == ReadTipConfig.none
                 else -> false
             }
         }
@@ -414,7 +426,7 @@ class PageView(context: Context) : FrameLayout(context) {
             tvHeaderLeft.isGone = tipHeaderLeft == none
             tvHeaderRight.isGone = tipHeaderRight == none
             tvHeaderMiddle.isGone = tipHeaderMiddle == none
-            tvFooterLeft.isInvisible = tipFooterLeft == none
+            tvFooterLeft.isGone = tipFooterLeft == none
             tvFooterRight.isGone = tipFooterRight == none
             tvFooterMiddle.isGone = tipFooterMiddle == none
         }
@@ -544,6 +556,7 @@ class PageView(context: Context) : FrameLayout(context) {
             binding.llHeader.background = null
             binding.llFooter.background = null
         }
+        updatePageInsets()
         upBgAlpha()
     }
 
@@ -559,6 +572,7 @@ class PageView(context: Context) : FrameLayout(context) {
         } else {
             background?.alpha = bgAlpha
         }
+        markSnapDirty()
         binding.vwRoot.invalidate()
     }
 
@@ -1137,20 +1151,22 @@ class PageView(context: Context) : FrameLayout(context) {
         val readProgress = readProgress
         tvTotalProgress?.setTextIfNotEqual(readProgress)
         tvTotalProgress1?.setTextIfNotEqual("${chapterIndex.plus(1)}/${chapterSize}")
-        if (textChapter.isCompleted) {
-            tvPageAndTotal?.setTextIfNotEqual("${index.plus(1)}/$pageSize  $readProgress")
-            tvPage?.setTextIfNotEqual("${index.plus(1)}/$pageSize")
-        } else {
-            val pageSizeInt = pageSize
-            val pageSizeText = if (pageSizeInt <= 0) "-" else "~$pageSizeInt"
-            tvPageAndTotal?.setTextIfNotEqual("${index.plus(1)}/$pageSizeText  $readProgress")
-            tvPage?.setTextIfNotEqual("${index.plus(1)}/$pageSizeText")
+        val pageCountLabel = when {
+            textChapter.isCompleted -> pageSize.toString()
+            pageSize <= 0 -> "-"
+            else -> "~$pageSize"
+        }
+        val pageLabel = "${index + 1}/$pageCountLabel"
+        tvPage?.setTextIfNotEqual(pageLabel)
+        tvPageAndTotal?.let { label ->
+            val formatted = formatReaderPageProgress(pageLabel, readProgress, footerLabelGap)
+            if (!TextUtils.equals(label.text, formatted)) label.text = formatted
         }
         lastTipContext = AdvancedTipConfig.TipContext(
             book = tipBookName,
             title = textPage.title,
             page = (index + 1).toString(),
-            pages = if (textChapter.isCompleted) pageSize.toString() else if (pageSize <= 0) "-" else "~${pageSize}",
+            pages = pageCountLabel,
             progress = readProgress,
             time = AdvancedTipConfig.currentTimeText(),
             battery = battery.toString(),
@@ -1215,6 +1231,13 @@ class PageView(context: Context) : FrameLayout(context) {
     /**
      * 重置滚动位置
      */
+    internal fun visibleChapterPosition(chapter: TextChapter): Int? =
+        binding.contentTextView.visibleChapterPosition(chapter)
+
+    internal fun restoreChapterPosition(position: Int) {
+        binding.contentTextView.restoreChapterPosition(position)
+    }
+
     fun resetPageOffset() {
         binding.contentTextView.resetPageOffset()
     }
@@ -2022,7 +2045,7 @@ class PageView(context: Context) : FrameLayout(context) {
                 tvHeaderRight.isGone = !visible || ReadTipConfig.tipHeaderRight == ReadTipConfig.none
             }
             AdvancedTipSlot.FOOTER -> {
-                tvFooterLeft.isInvisible = !visible || ReadTipConfig.tipFooterLeft == ReadTipConfig.none
+                tvFooterLeft.isGone = !visible || ReadTipConfig.tipFooterLeft == ReadTipConfig.none
                 tvFooterMiddle.isGone = !visible || ReadTipConfig.tipFooterMiddle == ReadTipConfig.none
                 tvFooterRight.isGone = !visible || ReadTipConfig.tipFooterRight == ReadTipConfig.none
             }

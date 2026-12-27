@@ -205,17 +205,9 @@ private fun NumberPickerContent(
                     cornerRadius = style.actionRadius,
                     insidePadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = "${currentValue.coerceIn(safeMin, safeMax)}%",
-                        color = style.primaryText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
                     AppThemedStepperSlider(
                         value = currentValue.coerceIn(safeMin, safeMax),
+                        valueText = "${currentValue.coerceIn(safeMin, safeMax)}%",
                         range = safeMin..safeMax,
                         onValueChange = {
                             currentValue = it.coerceIn(safeMin, safeMax)

@@ -98,8 +98,8 @@
     <string name="web_edit_source">Web 编辑书源</string>
     <string name="epub_read_engine">EPUB阅读引擎</string>
     <string name="epub_read_engine_summary">默认使用Direct EPUB引擎。纯文本仅作为用户主动选择的兼容模式，Direct渲染失败时不会自动切换。</string>
-    <string name="epub_read_engine_text">转换为纯文本</string>
-    <string name="epub_read_engine_core">Direct EPUB引擎</string>
+    <string name="epub_read_engine_text">纯文本</string>
+    <string name="epub_read_engine_core">直接阅读</string>
     <string name="offline_cache">离线缓存</string>
     <string name="offline_cache_t">离线缓存</string>
     <string name="offline_cache_s">缓存选择的章节到本地</string>
@@ -372,8 +372,8 @@
     <string name="book_info_quick_action_source_alias_hint">别名按当前书源单独保存</string>
     <string name="move_up">上移</string>
     <string name="move_down">下移</string>
-    <string name="ps_default_read">默认打开书架</string>
-    <string name="pt_default_read">自动跳转最近阅读</string>
+    <string name="ps_default_read">启动应用时打开上次阅读的书籍。</string>
+    <string name="pt_default_read">继续上次阅读</string>
     <string name="replace_scope">替换范围，选填书名或者书源 URL</string>
     <string name="menu_action_group">分组</string>
     <string name="download_path">内容缓存路径</string>
@@ -1950,7 +1950,7 @@ bookUrl：%7$s
     <string name="auto_refresh_media_toc">自动刷新空媒体目录链接</string>
     <string name="auto_refresh_media_toc_summary">音频或视频章节链接为空或失效时，自动刷新一次目录后重试</string>
     <string name="book_info_manage">详情页管理</string>
-    <string name="book_info_manage_summary">管理详情页组件与显示顺序</string>
+    <string name="book_info_manage_summary">选择书籍详情页的强调色</string>
     <string name="bubble_manage">气泡管理</string>
     <string name="bubble_manage_summary">管理段评气泡 SVG、颜色、大小与同步</string>
     <string name="book_info_components_hint">勾选启用组件，拖动调整顺序。重新打开详情页后生效。</string>
@@ -2404,4 +2404,5 @@ bookUrl：%7$s
     <string name="search_content_empty_cached">已缓存章节中没有匹配结果。下载更多章节后即可搜索。</string>
     <string name="bookshelf_group_search_empty">没有匹配的书籍</string>
     <string name="tts_engine_unresponsive">朗读引擎未响应，请点击播放重试。</string>
+    <string name="reader_use_app_colors">使用界面默认配色</string>
 </resources>

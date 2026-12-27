@@ -18,6 +18,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.graphics.alpha
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
+import androidx.core.view.updatePadding
 import com.google.android.material.appbar.AppBarLayout
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
@@ -28,8 +29,6 @@ import io.legado.app.lib.theme.titleTypeface
 import io.legado.app.lib.theme.transparentNavBar
 import io.legado.app.utils.activity
 import io.legado.app.utils.setOnApplyWindowInsetsListenerCompat
-import splitties.views.bottomPadding
-import splitties.views.topPadding
 
 @Suppress("unused", "MemberVisibilityCanBePrivate")
 class TitleBar @JvmOverloads constructor(
@@ -169,36 +168,32 @@ class TitleBar @JvmOverloads constructor(
         applyTitleStyle()
 
         if (!isInEditMode) {
-//            if (fitStatusBar) {
-//                setPadding(paddingLeft, context.statusBarHeight, paddingRight, paddingBottom)
-//            }
-//
-//            if (fitNavigationBar) {
-//                setPadding(paddingLeft, paddingTop, paddingRight, context.navigationBarHeight)
-//            }
-
             if (fitStatusBar || fitNavigationBar) {
+                val initialLeft = paddingLeft
+                val initialTop = paddingTop
+                val initialRight = paddingRight
+                val initialBottom = paddingBottom
                 setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
-                    val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
-                    if (fitStatusBar) {
-                        topPadding = insets.top
+                    val systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+                    // Embedded headers share the safe area already applied by their host.
+                    val safe = if (attachToActivity) {
+                        windowInsets.getInsets(
+                            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                        )
+                    } else {
+                        systemBars
                     }
-                    if (fitNavigationBar) {
-                        bottomPadding = insets.bottom
-                    }
+                    updatePadding(
+                        left = initialLeft + if (attachToActivity) safe.left else 0,
+                        top = initialTop + if (fitStatusBar) safe.top else 0,
+                        right = initialRight + if (attachToActivity) safe.right else 0,
+                        bottom = initialBottom + if (fitNavigationBar) safe.bottom else 0
+                    )
                     windowInsets
                 }
             }
 
-            if (AppConfig.isEInkMode) {
-                setBackgroundResource(R.drawable.bg_eink_border_bottom)
-            } else if (!opaque && context.transparentNavBar) {
-                setBackgroundColor(Color.TRANSPARENT)
-            } else {
-                setBackgroundColor(context.primaryColor)
-                elevation = context.elevation
-            }
-
+            applySurfaceColor()
             stateListAnimator = null
         }
         a.recycle()
@@ -222,6 +217,22 @@ class TitleBar @JvmOverloads constructor(
     fun setSubTitle(subtitleId: Int) {
         toolbar.setSubtitle(subtitleId)
         post { applyTitleStyle() }
+    }
+
+    fun refreshAppearance() {
+        applySurfaceColor()
+        applyTitleStyle()
+    }
+
+    private fun applySurfaceColor() {
+        if (AppConfig.isEInkMode) {
+            setBackgroundResource(R.drawable.bg_eink_border_bottom)
+        } else if (!opaque && context.transparentNavBar) {
+            setBackgroundColor(Color.TRANSPARENT)
+        } else {
+            setBackgroundColor(context.primaryColor)
+            elevation = context.elevation
+        }
     }
 
     private fun applyTitleStyle() {

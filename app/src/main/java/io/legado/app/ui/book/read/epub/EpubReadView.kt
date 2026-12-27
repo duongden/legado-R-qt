@@ -145,6 +145,7 @@ class EpubReadView @JvmOverloads constructor(
         layer.updateReaderChromeData(readerChromeData)
         layer.setListener(object : EpubDirectWebLayer.Listener {
             override fun onReady(position: EpubDirectPosition) {
+                layoutConfig = layer.committedLayoutConfig ?: layoutConfig
                 directPosition = position
                 pageIndex = position.pageIndex
                 clearLoading()
@@ -196,6 +197,7 @@ class EpubReadView @JvmOverloads constructor(
             override fun onError(message: String, throwable: Throwable?) {
                 AppLog.putDebug(message, throwable)
                 clearLoading()
+                layoutConfig = layer.committedLayoutConfig ?: layoutConfig
                 if (!layer.hasVisibleDocument) {
                     directPosition = null
                     setError(message)
@@ -480,6 +482,13 @@ class EpubReadView @JvmOverloads constructor(
         )
     }
 
+    internal suspend fun captureModePosition(chapterIndex: Int): String? =
+        initializedDirectLayer()?.captureModePosition(chapterIndex)
+
+    internal fun restoreCommittedLayoutConfig() {
+        initializedDirectLayer()?.committedLayoutConfig?.let { layoutConfig = it }
+    }
+
     fun currentDirectProgress(): Float? = directPosition?.progress?.takeIf { directMode }
 
     fun currentDirectTextPosition(): Int? = directPosition?.characterPosition?.takeIf { directMode }
@@ -516,11 +525,6 @@ class EpubReadView @JvmOverloads constructor(
         readerChromeData = data
         initializedDirectLayer()?.updateReaderChromeData(data)
         if (bookNameChanged && loadingMessage != null) notifyLoadingPresentationChanged()
-    }
-
-    fun refreshDirectReaderBackground(config: EpubCoreLayoutConfig) {
-        layoutConfig = config
-        initializedDirectLayer()?.refreshReaderSurfaceBackground(config)
     }
 
     fun preloadDirectChapter(

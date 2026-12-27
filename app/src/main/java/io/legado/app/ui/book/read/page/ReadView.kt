@@ -3,6 +3,7 @@ package io.legado.app.ui.book.read.page
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.RectF
 import android.os.Build
 import android.util.AttributeSet
@@ -767,6 +768,9 @@ class ReadView(context: Context, attrs: AttributeSet) :
         if (isScroll && !isAutoPage) {
             if (relativePosition == 0) {
                 curPage.setContent(pageFactory.curPage, pageFactory.curPairPage, resetPageOffset)
+                if (resetPageOffset && curPage.textPage.textChapter === ReadBook.curTextChapter) {
+                    curPage.restoreChapterPosition(ReadBook.durChapterPos)
+                }
             } else {
                 curPage.invalidateContentView()
             }
@@ -828,6 +832,8 @@ class ReadView(context: Context, attrs: AttributeSet) :
      */
     fun upBg() {
         ReadBookConfig.upBg(width, height)
+        val paperColor = ReadBookConfig.bgMeanColor
+        setBackgroundColor(if (Color.alpha(paperColor) == 255) paperColor else Color.TRANSPARENT)
         curPage.upBg()
         prevPage.upBg()
         nextPage.upBg()

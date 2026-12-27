@@ -46,6 +46,7 @@ import androidx.core.net.toUri
 import androidx.core.view.doOnLayout
 import androidx.core.view.doOnPreDraw
 import io.legado.app.R
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.constant.AppLog
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
@@ -64,6 +65,7 @@ import io.legado.app.model.localBook.epubcore.layout.EpubCoreLayoutConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeConfig
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeData
 import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeDataPolicy
+import io.legado.app.model.localBook.epubcore.layout.EpubReaderChromeField
 import io.legado.app.model.localBook.epubcore.template.EpubTemplateBridgePolicy
 import io.legado.app.model.localBook.epubcore.template.EpubTemplateActiveClock
 import io.legado.app.model.localBook.epubcore.template.EpubTemplateDocument
@@ -73,6 +75,8 @@ import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplate
 import io.legado.app.model.localBook.epubcore.template.EpubReaderTemplateStore
 import io.legado.app.model.localBook.epubcore.web.EpubWebDocumentLoadMarker
 import io.legado.app.model.localBook.epubcore.web.EpubWebMainDocumentUrlMatcher
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -378,6 +382,29 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                         textPositionPage == pageIndex && textPositionRevision == currentLayoutRevision
                 }
             )
+        }
+
+    internal val committedLayoutConfig: EpubCoreLayoutConfig?
+        get() = config.takeIf { hasVisibleDocument }
+
+    internal suspend fun captureModePosition(chapterIndex: Int): String? =
+        suspendCancellableCoroutine { result ->
+            if (chapter?.chapterIndex != chapterIndex || !hasVisibleDocument || destroyed) {
+                result.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            val view = currentWebView
+            val token = generation
+            view.evaluateJavascript(
+                "window.__legadoEpub&&window.__legadoEpub.captureModePosition();"
+            ) { raw ->
+                if (!result.isActive) return@evaluateJavascript
+                val fragment = if (view === currentWebView && token == generation && !destroyed) {
+                    runCatching { JSONArray("[$raw]").optString(0) }.getOrNull()
+                        ?.takeIf { it.length <= 1024 && it.startsWith(MODE_POSITION_PREFIX) }
+                } else null
+                result.resume(fragment)
+            }
         }
 
     val chapterText: String get() = chapter?.plainText.orEmpty()
@@ -840,6 +867,13 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             put("footerPaddingTopPx", config.footerPaddingTopPx)
             put("footerPaddingRightPx", config.footerPaddingRightPx)
             put("footerPaddingBottomPx", config.footerPaddingBottomPx)
+            put("footerLabelGapPx", config.footerLabelGapPx)
+            val footerFields = listOf(config.footerLeft, config.footerCenter, config.footerRight)
+            put("footerCombinedSlots", JSONArray(footerFields.map { it == EpubReaderChromeField.PAGE_AND_TOTAL }))
+            put("footerCompactSlots", JSONArray(footerFields.map {
+                it != EpubReaderChromeField.NONE &&
+                    it != EpubReaderChromeField.BOOK_NAME && it != EpubReaderChromeField.CHAPTER_TITLE
+            }))
             put("textSizePx", config.textSizePx.toDouble())
             put("textColor", config.textColor)
             put("dividerColor", config.dividerColor)
@@ -2258,24 +2292,6 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         }
     }
 
-    fun refreshReaderSurfaceBackground(nextConfig: EpubCoreLayoutConfig) {
-        val currentChapter = chapter ?: return
-        config = nextConfig
-        applyReaderSurfaceBackground(nextConfig, currentChapter)
-        currentWebView.setBackgroundColor(
-            if (EpubReaderBackgroundPolicy.shouldUseReaderBackground(currentChapter, nextConfig)) {
-                android.graphics.Color.TRANSPARENT
-            } else {
-                nextConfig.backgroundColor
-            }
-        )
-        invalidateCommittedPageSnapshot()
-        invalidate()
-        if (!destroyed && documentReady) {
-            post { scheduleCommittedPageSnapshotRefresh("reader-background-changed") }
-        }
-    }
-
     fun cancelPendingChapterLoad() {
         if (destroyed) return
         val standby = standbyWebView?.takeIf { it !== currentWebView } ?: return
@@ -2536,7 +2552,9 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                     return@evaluateJavascript
                 }
                 if (fragmentResult != "true") {
-                    if (fragmentId.startsWith(io.legado.app.ui.book.searchContent.SearchResult.DIRECT_FRAGMENT_PREFIX)) {
+                    if (fragmentId.startsWith(MODE_POSITION_PREFIX) ||
+                        fragmentId.startsWith(io.legado.app.ui.book.searchContent.SearchResult.DIRECT_FRAGMENT_PREFIX)
+                    ) {
                         applyActivation(fallbackPageIndex)
                         return@evaluateJavascript
                     }
@@ -2782,7 +2800,6 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         pendingFragmentId = null
         chapter = incomingChapter
         config = incomingConfig
-        applyReaderSurfaceBackground(incomingConfig, incomingChapter)
         // Mark the boundary candidate as entering activation before the foreground WebView
         // changes; this keeps the existing drag overlay valid across the view swap.
         interactiveBoundaryTurn?.let { it.targetApplied = true }
@@ -2791,6 +2808,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         // exposes one compositor frame of the candidate before the overlay can cover it.
         val keepOutgoingVisible = chapterTurn != null ||
             (hasVisibleDocument && view !== currentWebView)
+        if (!keepOutgoingVisible) applyReaderSurfaceBackground(incomingConfig, incomingChapter)
         activateWebView(view, keepOutgoingVisible = keepOutgoingVisible)
         documentReady = true
         beginFrameWarmup()
@@ -3585,6 +3603,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
     }
 
     private fun hideOutgoingWebView(incoming: ReaderWebView) {
+        if (incoming !== currentWebView) return
+        config?.let(::applyReaderSurfaceBackground)
         val outgoing = standbyWebView?.takeIf { it !== incoming && it !== currentWebView }
             ?: return
         pauseTemplateMotion(outgoing)
@@ -3615,6 +3635,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                 if (!destroyed && incoming === currentWebView && incoming.parent === this) {
                     incoming.alpha = 1f
                     incoming.visibility = VISIBLE
+                    hideOutgoingWebView(incoming)
                 }
                 return@Runnable
             }
@@ -3683,16 +3704,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         config: EpubCoreLayoutConfig,
         chapter: EpubDirectChapter? = this.chapter
     ) {
-        if (!EpubReaderBackgroundPolicy.shouldUseReaderBackground(chapter, config)) {
-            background = null
-            setBackgroundColor(config.backgroundColor)
-            return
-        }
-        background = ReadBookConfig.bg
-            ?.constantState
-            ?.newDrawable(resources)
-            ?.mutate()
-            ?: android.graphics.drawable.ColorDrawable(config.backgroundColor)
+        background = EpubReaderBackgroundPolicy.surfaceDrawable(resources, chapter, config)
     }
 
     private fun obtainStandbyWebView(): ReaderWebView {
@@ -4913,6 +4925,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         if (target.view !== currentWebView && currentWebView.parent === this) {
             // Keep the gesture owner attached/visible so its drag still receives UP/CANCEL.
             currentWebView.alpha = 0f
+            target.view.preparedConfig?.let { applyReaderSurfaceBackground(it, target.view.preparedChapter) }
             markSnapshotSceneChanged()
         }
         target.revealed = true
@@ -4973,6 +4986,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         }
         if (target.transientStateSet) target.view.setHasTransientState(false)
         if (target.view !== currentWebView && currentWebView.parent === this) {
+            config?.let(::applyReaderSurfaceBackground)
             currentWebView.animate().cancel()
             currentWebView.translationX = 0f
             currentWebView.alpha = 1f
@@ -5555,14 +5569,17 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                         )
                         return@completeAfterCompositorFrames
                     }
+                    val backgroundColor = config?.backgroundColor ?: run {
+                        committedPageSnapshots.fail(request)
+                        return@completeAfterCompositorFrames
+                    }
                     requestCommittedPageSnapshot(
                         request = request,
                         view = view,
                         reason = reason,
                         attempt = attempt,
                         blockedAttempt = blockedAttempt,
-                        backgroundColor = config?.backgroundColor
-                            ?: android.graphics.Color.WHITE,
+                        backgroundColor = backgroundColor,
                         requireVisualContent = chapter.requiresRenderableContent()
                     )
                 }
@@ -6024,13 +6041,9 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                 bitmap = it
                 val canvas = Canvas(it)
                 canvas.scale(bitmapWidth.toFloat() / viewWidth, bitmapHeight.toFloat() / viewHeight)
-                if (EpubReaderBackgroundPolicy.shouldUseReaderBackground(chapter, config)) {
-                    background?.let { readerBackground ->
-                        readerBackground.setBounds(0, 0, viewWidth, viewHeight)
-                        readerBackground.draw(canvas)
-                    } ?: canvas.drawColor(backgroundColor)
-                } else {
-                    canvas.drawColor(backgroundColor)
+                canvas.drawColor(backgroundColor)
+                if (view !== this && EpubReaderBackgroundPolicy.shouldUseReaderBackground(chapter, config)) {
+                    background?.draw(canvas)
                 }
                 view.draw(canvas)
                 if (requireVisualContent && !snapshotHasVisualContent(it, backgroundColor)) {
@@ -6234,7 +6247,8 @@ class EpubDirectWebLayer @JvmOverloads constructor(
             append(config.alignment).append('|')
             append(config.textFullJustify).append('|').append(config.backgroundColor).append('|')
             append(config.textBottomJustify).append('|')
-            append(config.readerBackgroundImage)
+            append(config.selectionColor).append('|').append(config.readerBackgroundImage)
+            config.readerWallpaper?.let { append("|wallpaper:").append(it.frameKey) }
             config.chapterHeader?.let { append("|chapterHeader:").append(it.hashCode()) }
             config.readerChromeGeometryKey.takeIf { it.isNotEmpty() }?.let {
                 append('|').append(it)
@@ -7119,6 +7133,24 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                     mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"),
                     if (normalizedMethod == "HEAD") ByteArrayInputStream(ByteArray(0)) else context.assets.open(asset))
             }
+            val bundledFontAsset = when (uri.path) {
+                ReadingSans.REGULAR_WEB_PATH -> ReadingSans.REGULAR_ASSET
+                ReadingSans.ITALIC_WEB_PATH -> ReadingSans.ITALIC_ASSET
+                else -> null
+            }
+            if (bundledFontAsset != null) {
+                if (preparedConfig?.readerFontFamily != ReadingSans.FAMILY || preparedConfig.readerTemplate != null) {
+                    return errorResponse(404, "Not Found")
+                }
+                return runCatching {
+                    WebResourceResponse(
+                        "font/ttf", null, 200, "OK",
+                        mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "private, max-age=86400"),
+                        if (normalizedMethod == "HEAD") ByteArrayInputStream(ByteArray(0))
+                        else context.assets.open(bundledFontAsset)
+                    )
+                }.getOrElse { errorResponse(404, "Not Found") }
+            }
             if (Uri.decode(uri.encodedPath.orEmpty()).endsWith("/__legado_reader_font__")) {
                 if (normalizedMethod == "HEAD") {
                     return if (preparedConfig?.readerFontPath.isNullOrBlank() ||
@@ -7991,13 +8023,14 @@ class EpubDirectWebLayer @JvmOverloads constructor(
                     committedSourceSnapshot ?: if (
                         wasCurrent && !destroyed && recoverySnapshotOverlay == null
                     ) {
-                        captureView(
-                            this@EpubDirectWebLayer,
-                            this@EpubDirectWebLayer.config?.backgroundColor
-                                ?: android.graphics.Color.WHITE,
-                            requireVisualContent = this@EpubDirectWebLayer.chapter
-                                .requiresRenderableContent()
-                        )
+                        this@EpubDirectWebLayer.config?.let { activeConfig ->
+                            captureView(
+                                this@EpubDirectWebLayer,
+                                activeConfig.backgroundColor,
+                                requireVisualContent = this@EpubDirectWebLayer.chapter
+                                    .requiresRenderableContent()
+                            )
+                        }
                     } else {
                         null
                     }
@@ -8888,6 +8921,7 @@ class EpubDirectWebLayer @JvmOverloads constructor(
         private const val LIVE_TARGET_LAYER_RELEASE_TIMEOUT_MS = 500L
         private const val FOREGROUND_REVEAL_STAGING_ALPHA = 0.001f
         private const val FOREGROUND_REVEAL_TIMEOUT_MS = 250L
+        private const val MODE_POSITION_PREFIX = "__legado_mode:"
         private const val STYLE_RELOAD_DEBOUNCE_MS = 80L
         private const val LAYOUT_REFRESH_MIN_INTERVAL_MS = 80
         private const val LAYOUT_REFRESH_IMMEDIATE_MIN_INTERVAL_MS = 40

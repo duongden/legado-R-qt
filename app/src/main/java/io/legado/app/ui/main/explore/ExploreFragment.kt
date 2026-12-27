@@ -1,17 +1,13 @@
 package io.legado.app.ui.main.explore
 
 import android.content.Context
-import android.content.Intent
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import android.os.Bundle
 import android.text.Editable
-import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.Menu
@@ -30,7 +26,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.appcompat.widget.SearchView
-import androidx.appcompat.widget.AppCompatSpinner
 import androidx.core.widget.NestedScrollView
 import com.google.android.flexbox.FlexboxLayout
 import androidx.core.os.bundleOf
@@ -83,8 +78,6 @@ import io.legado.app.help.webView.WebViewPool
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.lib.dialogs.selector
 import io.legado.app.lib.theme.accentColor
-import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
-import io.legado.app.lib.theme.applyUiSectionTitleStyle
 import io.legado.app.lib.theme.applyUiTitleTypeface
 import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
@@ -107,17 +100,14 @@ import io.legado.app.ui.widget.ModernActionPopup
 import io.legado.app.ui.widget.RoundedTagBarView
 import io.legado.app.ui.widget.SourceSelectDialog
 import io.legado.app.ui.widget.compose.LegadoComposeTheme
-import io.legado.app.ui.widget.compose.showComposeActionListDialog
-import io.legado.app.ui.widget.compose.showComposeChoiceListDialog
-import io.legado.app.ui.widget.compose.showComposeConfirmDialog
-import io.legado.app.ui.widget.compose.showComposeMultiChoiceDialog
-import io.legado.app.ui.widget.compose.showComposeTextInputDialog
 import io.legado.app.utils.SearchBookMergeUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.applyMainBottomBarPadding
 import io.legado.app.utils.applyStatusBarPadding
 import io.legado.app.utils.applyTint
 import io.legado.app.utils.dpToPx
+import io.legado.app.utils.hideSoftInput
+import io.legado.app.utils.showSoftInput
 import io.legado.app.utils.flowWithLifecycleAndDatabaseChange
 import io.legado.app.utils.fromJsonObject
 import io.legado.app.utils.gone
@@ -131,7 +121,6 @@ import io.legado.app.utils.transaction
 import io.legado.app.utils.visible
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.windowSize
-import io.legado.app.ui.widget.text.AccentTextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
@@ -178,9 +167,8 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     private val linearLayoutManager by lazy { LinearLayoutManager(context) }
     private var discoverBookAdapter: RecyclerAdapter<SearchBook, *>? = null
     private var discoverBookLayoutMode = 0
-    private val searchView: SearchView? by lazy {
-        binding.titleBar.findViewById<SearchView?>(R.id.search_view)
-    }
+    private val searchView: SearchView?
+        get() = binding.titleBar.findViewById(R.id.search_view)
     private val diffItemCallBack = ExploreDiffItemCallBack()
     private val groups = linkedSetOf<String>()
     private var exploreFlowJob: Job? = null
@@ -244,12 +232,14 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     private var discoverRequestVersion = 0L
     private var discoverSourceVersion = 0L
     private var discoveryModeLoaded = false
+    private var classicSearchExpanded = false
     private var modernTopOverlaySpace = -1
     private var discoverDefaultFiltersAppliedKey: String? = null
 
     override fun onFragmentCreated(view: View, savedInstanceState: Bundle?) {
-        setSupportToolbar(binding.titleBar.toolbar)
         discoveryPageMode = AppConfig.discoveryPageMode
+        classicSearchExpanded = savedInstanceState?.getBoolean(STATE_CLASSIC_SEARCH) ?: classicSearchExpanded
+        savedInstanceState?.getString(STATE_CLASSIC_QUERY)?.let { searchView?.setQuery(it, false) }
         usingModernDiscovery = discoveryPageMode == AppConfig.DISCOVERY_PAGE_MODE_MODERN
         usingSuiteDiscovery = discoveryPageMode == AppConfig.DISCOVERY_PAGE_MODE_SUITE
         discoveryModeLoaded = false
@@ -369,11 +359,14 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
         usingModernDiscovery = modern
         usingSuiteDiscovery = suite
         binding.titleBar.isGone = modern || suite
+        if (!modern && !suite && binding.titleBar.menu.findItem(R.id.menu_search) == null) {
+            setSupportToolbar(binding.titleBar.toolbar)
+        }
         binding.llModernDiscovery.isVisible = modern
         binding.composeDiscoverySuite.isVisible = suite
         binding.rvFind.isGone = modern || suite
         binding.tvEmptyMsg.isGone = modern || suite
-        searchView?.isGone = modern || suite
+        searchView?.isVisible = !modern && !suite && classicSearchExpanded
         if (modern) {
             binding.topBar.post {
                 updateModernTopBarOverlay()
@@ -1358,295 +1351,21 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
         }
     }
 
-    private fun saveSuiteConfig(
-        selectedId: String? = null,
-        transform: (DiscoverySuiteConfig) -> DiscoverySuiteConfig
-    ) {
-        val current = DiscoverySuiteStore.load()
-        DiscoverySuiteStore.save(transform(current))
-        selectedId?.let(DiscoverySuiteStore::setSelectedSuiteId)
-        refreshSuiteConfig()
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_CLASSIC_SEARCH, classicSearchExpanded)
+        outState.putString(STATE_CLASSIC_QUERY, view?.findViewById<SearchView>(R.id.search_view)?.query?.toString())
     }
 
-    private fun showSuiteSelector() {
-        val config = composeSuiteConfig.value
-        if (config.suites.isEmpty()) {
-            showCreateSuiteDialog()
-            return
-        }
-        val labels = buildList {
-            add(getString(R.string.discovery_suite_manage))
-            addAll(config.suites.map { it.displayName })
-            add(getString(R.string.discovery_suite_create))
-        }
-        val selectedIndex = config.suites.indexOfFirst { it.id == composeSelectedSuiteId.value }
-            .takeIf { it >= 0 }
-            ?.plus(1)
-            ?: -1
-        showComposeChoiceListDialog(
-            title = getString(R.string.discovery_page_mode_suite),
-            labels = labels,
-            selectedIndex = selectedIndex
-        ) { index ->
-            when {
-                index == 0 -> selectedSuite(config)?.let(::showSuiteManageDialog)
-                index == labels.lastIndex -> showCreateSuiteDialog()
-                index > 0 -> {
-                    config.suites.getOrNull(index - 1)?.let { suite ->
-                        DiscoverySuiteStore.setSelectedSuiteId(suite.id)
-                        refreshSuiteConfig()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun showSuiteManageDialog(suite: DiscoverySuite) {
-        val labels = listOf(
-            getString(R.string.discovery_suite_rename),
-            getString(R.string.discovery_suite_alias),
-            getString(R.string.discovery_suite_add_widget),
-            getString(R.string.discovery_suite_delete)
-        )
-        showComposeActionListDialog(
-            title = suite.displayName,
-            labels = labels,
-            dangerIndices = setOf(3)
-        ) { index ->
-            when (index) {
-                0 -> showRenameSuiteDialog(suite)
-                1 -> showSuiteAliasDialog(suite)
-                2 -> showAddSuiteWidgetDialog(suite)
-                3 -> confirmDeleteSuite(suite)
-            }
-        }
-    }
-
-    private fun showCreateSuiteDialog() {
-        showComposeTextInputDialog(
-            title = getString(R.string.discovery_suite_create),
-            hint = getString(R.string.discovery_suite_name),
-            validateInput = { it.trim().isNotEmpty() },
-            onPositive = { name ->
-                val suite = DiscoverySuiteStore.newSuite(name)
-                saveSuiteConfig(selectedId = suite.id) { config ->
-                    config.copy(suites = config.suites + suite)
-                }
-            }
-        )
-    }
-
-    private fun showRenameSuiteDialog(suite: DiscoverySuite) {
-        showComposeTextInputDialog(
-            title = getString(R.string.discovery_suite_rename),
-            hint = getString(R.string.discovery_suite_name),
-            initialValue = suite.name,
-            validateInput = { it.trim().isNotEmpty() },
-            onPositive = { name ->
-                updateSuite(suite.id) { it.copy(name = name.trim()) }
-            }
-        )
-    }
-
-    private fun showSuiteAliasDialog(suite: DiscoverySuite) {
-        showComposeTextInputDialog(
-            title = getString(R.string.discovery_suite_alias),
-            hint = getString(R.string.discovery_suite_alias),
-            initialValue = suite.alias,
-            onPositive = { alias ->
-                updateSuite(suite.id) { it.copy(alias = alias.trim()) }
-            }
-        )
-    }
-
-    private fun showAddSuiteWidgetDialog(suite: DiscoverySuite) {
-        showSuiteWidgetTypeDialog(suite)
-    }
-
-    private fun showSuiteWidgetTypeDialog(suite: DiscoverySuite) {
-        val types = listOf(
-            Triple(
-                DiscoverySuiteWidgetType.RandomBooks.value,
-                getString(R.string.discovery_suite_widget_type_random_books),
-                getString(R.string.discovery_suite_default_random_title)
-            ),
-            Triple(
-                DiscoverySuiteWidgetType.TagBar.value,
-                getString(R.string.discovery_suite_widget_type_tag_bar),
-                getString(R.string.discovery_suite_default_tag_bar_title)
-            ),
-            Triple(
-                DiscoverySuiteWidgetType.RankButtons.value,
-                "排行榜按钮",
-                "排行榜按钮"
-            ),
-            Triple(
-                DiscoverySuiteWidgetType.RankedList.value,
-                getString(R.string.discovery_suite_widget_type_ranked_list),
-                getString(R.string.discovery_suite_widget_type_ranked_list)
-            ),
-            Triple(
-                DiscoverySuiteWidgetType.WaterfallBooks.value,
-                getString(R.string.discovery_suite_widget_type_waterfall_books),
-                getString(R.string.discovery_suite_widget_type_waterfall_books)
-            ),
-            Triple(
-                DiscoverySuiteWidgetType.HorizontalBooks.value,
-                getString(R.string.discovery_suite_widget_type_horizontal_books),
-                getString(R.string.discovery_suite_widget_type_horizontal_books)
-            )
-        )
-        showComposeChoiceListDialog(
-            title = getString(R.string.discovery_suite_widget_type),
-            labels = types.map { it.second },
-            selectedIndex = 0
-        ) { index ->
-            val selected = types.getOrNull(index) ?: types.first()
-            showSuiteWidgetSourceDialog(suite, selected.third, selected.first)
-        }
-    }
-
-    private fun showSuiteWidgetSourceDialog(
-        suite: DiscoverySuite,
-        title: String,
-        widgetType: String
-    ) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            val sources = withContext(IO) {
-                appDb.bookSourceDao.allEnabledPart
-                    .filter { it.enabledExplore && it.hasExploreUrl }
-                    .take(MAX_SUITE_SELECTOR_SOURCES)
-            }
-            if (!canShowSuiteDialog()) return@launch
-            if (sources.isEmpty()) {
-                requireContext().toastOnUi(R.string.explore_empty)
-                return@launch
-            }
-            showComposeMultiChoiceDialog(
-                title = getString(R.string.screen_find),
-                labels = sources.map { it.bookSourceName },
-                checkedIndices = emptySet(),
-                onPositive = { checked ->
-                    val selected = sources.filterIndexed { index, _ ->
-                        checked.getOrNull(index) == true
-                    }
-                    if (selected.isEmpty()) {
-                        requireContext().toastOnUi(R.string.screen_find)
-                    } else {
-                        showSuiteWidgetTagDialog(suite, title, widgetType, selected)
-                    }
-                }
-            )
-        }
-    }
-
-    private fun showSuiteWidgetTagDialog(
-        suite: DiscoverySuite,
-        title: String,
-        widgetType: String,
-        sources: List<BookSourcePart>
-    ) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            val targets = withContext(IO) {
-                sources.flatMap { source ->
-                    runCatching {
-                        source.exploreKinds()
-                            .filter { it.type == ExploreKind.Type.url && !it.url.isNullOrBlank() }
-                            .map { kind ->
-                                DiscoverySuiteWidgetTarget(
-                                    sourceUrl = source.bookSourceUrl,
-                                    tagUrl = kind.url.orEmpty(),
-                                    title = "${source.bookSourceName} - ${kind.title}"
-                                )
-                            }
-                    }.getOrElse { emptyList() }
-                }.take(MAX_SUITE_SELECTOR_TARGETS)
-            }
-            if (!canShowSuiteDialog()) return@launch
-            if (targets.isEmpty()) {
-                requireContext().toastOnUi(R.string.find_empty)
-                return@launch
-            }
-            showComposeMultiChoiceDialog(
-                title = getString(R.string.discovery_suite_add_widget),
-                labels = targets.map { it.title },
-                checkedIndices = emptySet(),
-                onPositive = { checked ->
-                    val selectedTargets = targets.filterIndexed { index, _ ->
-                        checked.getOrNull(index) == true
-                    }
-                    if (selectedTargets.isEmpty()) {
-                        requireContext().toastOnUi(R.string.find_empty)
-                        return@showComposeMultiChoiceDialog
-                    }
-                    val baseWidget = DiscoverySuiteStore.newBookWidget(title, widgetType)
-                    val cleanTargets = when (widgetType) {
-                        DiscoverySuiteWidgetType.HorizontalBooks.value -> selectedTargets.take(1)
-                        DiscoverySuiteWidgetType.RankButtons.value,
-                        DiscoverySuiteWidgetType.RankedList.value -> selectedTargets.take(9)
-                        else -> selectedTargets
-                    }
-                    if (widgetType in setOf(
-                            DiscoverySuiteWidgetType.RankButtons.value,
-                            DiscoverySuiteWidgetType.RankedList.value
-                        ) && cleanTargets.size !in 3..9
-                    ) {
-                        requireContext().toastOnUi("排行榜控件需要选择 3-9 个 Tag")
-                        return@showComposeMultiChoiceDialog
-                    }
-                    val widget = baseWidget.copy(
-                        targets = cleanTargets,
-                        displayLimit = when (widgetType) {
-                            DiscoverySuiteWidgetType.HorizontalBooks.value -> DEFAULT_WIDGET_DISPLAY_LIMIT
-                            DiscoverySuiteWidgetType.RankButtons.value -> cleanTargets.size.coerceIn(3, 9)
-                            DiscoverySuiteWidgetType.RankedList.value -> DEFAULT_RANKED_WIDGET_BOOK_COUNT
-                            DiscoverySuiteWidgetType.WaterfallBooks.value -> DEFAULT_WATERFALL_WIDGET_BOOK_COUNT
-                            else -> baseWidget.displayLimit
-                        }
-                    )
-                    updateSuite(suite.id) { it.copy(widgets = it.widgets + widget) }
-                }
-            )
-        }
-    }
-
-    private fun canShowSuiteDialog(): Boolean {
-        return isAdded &&
-            usingSuiteDiscovery &&
-            view != null &&
-            viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-    }
-
-    private fun confirmDeleteSuite(suite: DiscoverySuite) {
-        showComposeConfirmDialog(
-            title = getString(R.string.discovery_suite_delete),
-            message = suite.displayName,
-            dangerPositive = true,
-            onPositive = {
-                saveSuiteConfig { config ->
-                    val suites = config.suites.filterNot { it.id == suite.id }
-                    val selectedId = if (composeSelectedSuiteId.value == suite.id) {
-                        suites.firstOrNull()?.id.orEmpty()
-                    } else {
-                        composeSelectedSuiteId.value
-                    }
-                    DiscoverySuiteStore.setSelectedSuiteId(selectedId)
-                    config.copy(suites = suites)
-                }
-            }
-        )
-    }
-
-    private fun updateSuite(
-        suiteId: String,
-        transform: (DiscoverySuite) -> DiscoverySuite
-    ) {
-        saveSuiteConfig { config ->
-            config.copy(
-                suites = config.suites.map { suite ->
-                    if (suite.id == suiteId) transform(suite) else suite
-                }
-            )
+    private fun toggleClassicSearch() {
+        val view = searchView ?: return
+        classicSearchExpanded = !classicSearchExpanded
+        view.isVisible = classicSearchExpanded
+        if (classicSearchExpanded) {
+            view.findViewById<android.widget.EditText>(androidx.appcompat.R.id.search_src_text)?.showSoftInput()
+        } else {
+            view.clearFocus()
+            view.hideSoftInput()
         }
     }
 
@@ -1750,7 +1469,7 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
         discoverBookLayoutMode = layoutMode
         binding.rvDiscoverBooks.layoutManager =
             StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
-        discoverBookAdapter = ExploreShowWaterfallAdapter(requireContext(), this, 2).also { adapter ->
+        discoverBookAdapter = ExploreShowWaterfallAdapter(requireContext(), this).also { adapter ->
             binding.rvDiscoverBooks.adapter = adapter
             if (discoverBooks.isNotEmpty()) {
                 adapter.setItems(discoverBooks.toList())
@@ -1951,11 +1670,12 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     private fun bindDiscoverSourceSelector() {
         binding.topBar.titleText.applyUiTitleTypeface(requireContext())
-        val updateSourceNameWidth = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updateDiscoverSourceNameWidth()
+        binding.topBar.layoutButton.setOnClickListener {
+            DiscoveryBookLayout.showPicker(requireContext()) {
+                applyDiscoverBookLayout()
+                updateModernTopBarOverlay()
+            }
         }
-        binding.topBar.addOnLayoutChangeListener(updateSourceNameWidth)
-        binding.topBar.post(::updateDiscoverSourceNameWidth)
         binding.topBar.titleSelect.setOnClickListener {
             showDiscoverSourceMenu()
         }
@@ -1988,20 +1708,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
             showDiscoverTagFilterMenu()
         }
         updateDiscoverTagFilterButtonState()
-        updateDiscoverSearchButtonState()
-    }
-
-    private fun updateDiscoverSourceNameWidth() {
-        val rowWidth = binding.topBar.width
-        if (rowWidth <= 0) return
-        val actionsWidth = listOf(
-            binding.topBar.searchButton,
-            binding.topBar.filterButton,
-            binding.topBar.loginButton
-        ).filter { it.isVisible }.sumOf { it.measuredWidth.takeIf { width -> width > 0 } ?: it.layoutParams.width }
-        val spacing = 36.dpToPx()
-        val maxWidth = (rowWidth - actionsWidth - spacing).coerceIn(96.dpToPx(), 190.dpToPx())
-        binding.topBar.titleText.maxWidth = maxWidth
     }
 
     private fun openSelectedSourceLogin() {
@@ -2018,28 +1724,13 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
 
     private fun updateDiscoverLoginButtonState() {
         val canLogin = selectedDiscoverSourcePart?.hasLoginUrl == true
-        binding.topBar.loginButton.isEnabled = canLogin
-        binding.topBar.loginButton.alpha = if (canLogin) 1f else 0.45f
-    }
-
-    private fun updateDiscoverSearchButtonState() {
-        val canSearch = !selectedDiscoverSource?.searchUrl.isNullOrBlank()
-        binding.topBar.searchButton.isVisible = canSearch && !binding.topBar.isRegularStyle()
-        binding.topBar.searchButton.isEnabled = canSearch
-        binding.topBar.searchButton.alpha = if (canSearch) 1f else 0.45f
-        binding.topBar.searchEntry.isEnabled = canSearch
-        binding.topBar.searchEntry.alpha = if (canSearch) 1f else 0.58f
-        binding.topBar.post(::updateDiscoverSourceNameWidth)
+        binding.topBar.loginButton.isVisible = canLogin
     }
 
     private fun openDiscoverSearch() {
-        val source = selectedDiscoverSource ?: return
-        if (source.searchUrl.isNullOrBlank()) {
-            context?.toastOnUi(R.string.search_book_key)
-            return
-        }
+        val source = selectedDiscoverSource?.takeUnless { it.searchUrl.isNullOrBlank() }
         startActivity<SearchActivity> {
-            putExtra("searchScope", "${source.bookSourceName}::${source.bookSourceUrl}")
+            source?.let { putExtra("searchScope", "${it.bookSourceName}::${it.bookSourceUrl}") }
         }
     }
 
@@ -2071,7 +1762,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
                         binding.topBar.setSearchHint(getString(R.string.search_book_key))
                         renderDiscoverSourceSelector()
                         updateDiscoverLoginButtonState()
-                        updateDiscoverSearchButtonState()
                         updateDiscoverTagFilterButtonState()
                         binding.pbDiscoverLoading.gone()
                         return@collect
@@ -2088,7 +1778,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
                         updateDiscoverSourceTitle()
                         renderDiscoverSourceSelector()
                         updateDiscoverLoginButtonState()
-                        updateDiscoverSearchButtonState()
                     }
                 }
         }
@@ -2250,20 +1939,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
                 AppLog.put("完整发现刷新失败", it)
                 context?.toastOnUi(it.localizedMessage ?: getString(R.string.unknown_error))
             }
-        }
-    }
-
-    private fun filterDiscoverDialogItems(items: List<DiscoverTagItem>, key: String): List<DiscoverTagItem> {
-        val query = key.trim()
-        if (query.isBlank()) return items
-        return items.filter { item ->
-            listOfNotNull(
-                item.text,
-                item.group,
-                item.kind.title,
-                item.kind.url,
-                item.kind.action
-            ).any { it.contains(query, ignoreCase = true) }
         }
     }
 
@@ -2601,148 +2276,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
         }
     }
 
-    private fun createDiscoverDialogControl(
-        item: DiscoverTagItem,
-        dialog: AlertDialog?,
-        refresh: () -> Unit
-    ): View {
-        return when (item.role) {
-            DiscoverTagItem.Role.GlobalSelect -> createDiscoverDialogSelect(item)
-            else -> createDiscoverDialogText(item, dialog, refresh)
-        }
-    }
-
-    private fun createDiscoverDialogText(
-        item: DiscoverTagItem,
-        dialog: AlertDialog?,
-        refresh: () -> Unit
-    ): View {
-        val binding = ItemFilletTextBinding.inflate(layoutInflater, null, false).also { it.root.applyThemedFilletControlBackground() }
-        binding.textView.setTranslatedUiLabel(discoverDialogLabel(item))
-        binding.textView.maxLines = 1
-        binding.textView.ellipsize = TextUtils.TruncateAt.END
-        binding.textView.setPadding(16.dpToPx(), 4.dpToPx(), 16.dpToPx(), 4.dpToPx())
-        applyDiscoverDialogFlexStyle(binding.root, item)
-        binding.root.setOnClickListener {
-            when (item.role) {
-                DiscoverTagItem.Role.UrlTag -> {
-                    dialog?.dismiss()
-                    if (!item.group.isNullOrBlank()) {
-                        selectedDiscoverMajorGroup = item.group
-                        applyDiscoverTagFilterAndSelect(preferredUrl = item.kind.url)
-                    } else {
-                        val index = discoverTagItems.indexOfFirst {
-                            it.role == DiscoverTagItem.Role.UrlTag && it.kind.url == item.kind.url
-                        }
-                        if (index >= 0) {
-                            selectDiscoverTag(index, item, selectTab = true)
-                        } else {
-                            selectDiscoverTag(0, item, selectTab = false)
-                        }
-                    }
-                }
-                DiscoverTagItem.Role.Toggle -> handleDiscoverToggleFromDialog(item, refresh)
-                DiscoverTagItem.Role.ActionButton,
-                DiscoverTagItem.Role.ScriptUrl -> handleDiscoverButtonTag(item)
-                DiscoverTagItem.Role.GlobalSelect -> Unit
-            }
-        }
-        return binding.root
-    }
-
-    private fun createDiscoverDialogSelect(item: DiscoverTagItem): View {
-        val binding = ItemFilletSelectorSingleBinding.inflate(layoutInflater, null, false).also { it.root.applyThemedFilletControlBackground() }
-        binding.spName.setTranslatedUiLabel(item.text)
-        val source = selectedDiscoverSource ?: return binding.root
-        val key = item.kind.title
-        val options = item.kind.chars?.filterNotNull() ?: emptyList()
-        val adapter = TranslatedUiArrayAdapter(requireContext(), options, binding.root)
-        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown)
-        binding.spType.adapter = adapter
-        val current = currentDiscoverSelectValue(item)
-        binding.spType.setSelection(options.indexOf(current).coerceAtLeast(0), false)
-        binding.spType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            var initializing = true
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (initializing) {
-                    initializing = false
-                    return
-                }
-                if (position !in options.indices || key.isBlank()) return
-                val infoMap = getDiscoverInfoMap(source.bookSourceUrl)
-                if (infoMap[key] == options[position]) return
-                infoMap[key] = options[position]
-                viewLifecycleOwner.lifecycleScope.launch(IO) {
-                    source.clearExploreKindsCache()
-                    item.kind.action?.takeIf { it.isNotBlank() }?.let { action ->
-                        val script = normalizeDiscoverActionScript(action)
-                        runScriptWithContext {
-                            source.evalJS(script) {
-                                put("java", SourceLoginJsExtensions(activity as? AppCompatActivity, source))
-                                put("infoMap", infoMap)
-                            }
-                        }
-                    }
-                    withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        loadDiscoverKindsAndDefault()
-                    }
-                }
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        applyDiscoverDialogFlexStyle(binding.root, item)
-        return binding.root
-    }
-
-    private fun applyDiscoverDialogFlexStyle(view: View, item: DiscoverTagItem) {
-        val style = item.kind.style()
-        val params = FlexboxLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            setMargins(3.dpToPx(), 3.dpToPx(), 3.dpToPx(), 3.dpToPx())
-            flexGrow = style.layout_flexGrow
-            flexShrink = style.layout_flexShrink
-            alignSelf = style.alignSelf()
-            flexBasisPercent = style.layout_flexBasisPercent
-            isWrapBefore = style.layout_wrapBefore
-        }
-        view.layoutParams = params
-    }
-
-    private fun discoverDialogLabel(item: DiscoverTagItem): CharSequence {
-        val prefix = when (item.role) {
-            DiscoverTagItem.Role.UrlTag -> ""
-            DiscoverTagItem.Role.GlobalSelect -> "选择 "
-            DiscoverTagItem.Role.Toggle -> "开关 "
-            DiscoverTagItem.Role.ActionButton,
-            DiscoverTagItem.Role.ScriptUrl -> "操作 "
-        }
-        val group = item.group?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        val value = if (item.role == DiscoverTagItem.Role.GlobalSelect) {
-            ": ${currentDiscoverSelectValue(item)}"
-        } else {
-            ""
-        }
-        return "$prefix${item.text}$value$group"
-    }
-
-    private fun handleDiscoverToggleFromDialog(item: DiscoverTagItem, refresh: () -> Unit) {
-        val source = selectedDiscoverSource ?: return
-        val key = item.kind.title
-        if (key.isBlank()) return
-        val chars = item.kind.chars?.filterNotNull() ?: return
-        if (chars.isEmpty()) return
-        val infoMap = getDiscoverInfoMap(source.bookSourceUrl)
-        val current = infoMap[key] ?: item.kind.default ?: chars.first()
-        val currentIndex = chars.indexOf(current).takeIf { it >= 0 } ?: 0
-        val next = chars.getOrNull(currentIndex + 1) ?: chars.first()
-        infoMap[key] = next
-        refresh()
-        handleDiscoverButtonTag(item.copy(text = resolveDiscoverToggleText(item.kind, next).limitDiscoverText(8)))
-    }
-
     private fun selectDiscoverSource(source: BookSourcePart) {
         selectedDiscoverSourcePart = source
         AppConfig.modernDiscoverySourceUrl = source.bookSourceUrl
@@ -2785,7 +2318,6 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
             }
             selectedDiscoverSource = fullSource
             updateDiscoverSourceTitle()
-            updateDiscoverSearchButtonState()
             loadDiscoverKindsAndDefault()
         }
     }
@@ -2793,10 +2325,8 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     private fun updateDiscoverSourceTitle() {
         val name = selectedDiscoverSourcePart?.bookSourceName
             ?: getString(R.string.discovery)
-        binding.topBar.setTitle(if (binding.topBar.isRegularStyle()) getString(R.string.discovery) else name)
-        binding.topBar.setSearchHint(name)
+        binding.topBar.setTitle(name)
         renderDiscoverSourceSelector()
-        binding.topBar.post(::updateDiscoverSourceNameWidth)
     }
 
     private fun renderDiscoverSourceSelector() {
@@ -3665,7 +3195,9 @@ class ExploreFragment() : VMBaseFragment<ExploreViewModel>(R.layout.fragment_exp
     override fun onCompatOptionsItemSelected(item: MenuItem) {
         super.onCompatOptionsItemSelected(item)
         if (usingModernDiscovery || usingSuiteDiscovery) return
-        if (item.groupId == R.id.menu_group_text) {
+        if (item.itemId == R.id.menu_search) {
+            toggleClassicSearch()
+        } else if (item.groupId == R.id.menu_group_text) {
             searchView?.setQuery("group:${item.title}", true) ?: upExploreData("group:${item.title}")
         }
     }
@@ -3984,6 +3516,8 @@ private const val RANKED_SUITE_SNAPSHOT_BOOK_LIMIT = 24
 private const val DISCOVERY_SUITE_SNAPSHOT_WIDGET_LIMIT = 20
 private const val DISCOVERY_MODERN_CACHE_BOOK_LIMIT = 80
 private const val DISCOVERY_CACHE_TTL_MS = 72L * 60L * 60L * 1000L
+private const val STATE_CLASSIC_SEARCH = "classicSearchExpanded"
+private const val STATE_CLASSIC_QUERY = "classicSearchQuery"
 private const val DISCOVERY_CLASSIC_FLOW_COALESCE_DELAY_MS = 120L
 private const val DISCOVERY_MODERN_CACHE_PREFIX = "discovery_modern_result_"
 private const val DISCOVERY_SUITE_CACHE_PREFIX = "discovery_suite_snapshot_"

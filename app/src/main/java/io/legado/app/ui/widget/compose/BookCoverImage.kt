@@ -80,7 +80,7 @@ import io.legado.app.utils.textHeight
 import io.legado.app.utils.toStringArray
 import kotlin.math.roundToInt
 
-private const val BOOK_COVER_ASPECT_RATIO = 0.75f
+internal const val BOOK_COVER_ASPECT_RATIO = 0.75f
 private const val COVER_THUMB_WIDTH = 240
 private const val COVER_THUMB_HEIGHT = 320
 

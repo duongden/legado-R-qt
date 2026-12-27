@@ -3,11 +3,14 @@ package io.legado.app.ui.book.read.page.provider
 import android.graphics.Paint.FontMetrics
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.content.res.Resources
 import android.os.Build
+import android.os.LocaleList
 import android.os.SystemClock
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.os.postDelayed
+import io.legado.app.constant.PageAnim
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.EventBus
 import io.legado.app.data.entities.Book
@@ -18,6 +21,7 @@ import io.legado.app.help.AppFont
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ReaderFontWeight
+import io.legado.app.lib.theme.ReadingSans
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.utils.RealPathUtil
@@ -183,6 +187,7 @@ object ChapterProvider {
         displayTitle: String,
         bookContent: BookContent,
         chapterSize: Int,
+        pageAnimation: Int = book.getPageAnim(),
     ): TextChapter {
 
         val textChapter = TextChapter(
@@ -194,7 +199,7 @@ object ChapterProvider {
             bookChapter.isPay,
             bookContent.effectiveReplaceRules
         ).apply {
-            createLayout(scope, book, bookContent)
+            createLayout(scope, book, bookContent, pageAnimation)
         }
 
         return textChapter
@@ -251,6 +256,7 @@ object ChapterProvider {
                 }
 
                 fontPath.isNotEmpty() -> Typeface.createFromFile(fontPath)
+                ReadBookConfig.usesBundledReadingSans -> ReadingSans.uiTypeface
                 ReadBookConfig.editorialAppearance -> Typeface.SERIF
                 ReadBookConfig.usesAppAppearance -> Typeface.SANS_SERIF
                 else -> when (AppConfig.systemTypefaces) {
@@ -267,32 +273,19 @@ object ChapterProvider {
     }
 
     private fun getPaints(typeface: Typeface?): Pair<TextPaint, TextPaint> {
-        // 字体统一处理
-        val bold = Typeface.create(typeface, Typeface.BOLD)
-        val normal = Typeface.create(typeface, Typeface.NORMAL)
         val textWeight = ReadBookConfig.textWeight
         val titleWeight = ReaderFontWeight.titleWeight(textWeight)
-        val (titleFont, textFont) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Pair(
-                Typeface.create(typeface, titleWeight, false),
-                Typeface.create(typeface, textWeight, false)
-            )
-        } else {
-            Pair(
-                if (titleWeight >= 600) bold else normal,
-                if (textWeight >= 600) bold else normal
-            )
+        fun weightedTypeface(weight: Int): Typeface = when {
+            ReadBookConfig.usesBundledReadingSans -> ReadingSans.readerTypeface(weight)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> Typeface.create(typeface, weight, false)
+            else -> Typeface.create(typeface, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
         }
 
         //标题
         val tPaint = TextPaint()
         tPaint.color = ReadBookConfig.textColor
-        tPaint.letterSpacing = ReadBookConfig.letterSpacing
-        tPaint.typeface = when {
-            ReadBookConfig.editorialAppearance -> Typeface.SERIF
-            ReadBookConfig.usesAppAppearance -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            else -> titleFont
-        }
+        tPaint.letterSpacing = if (ReadBookConfig.usesCompactChapterTitle) 0f else ReadBookConfig.letterSpacing
+        tPaint.typeface = if (ReadBookConfig.usesCompactChapterTitle) Typeface.SERIF else weightedTypeface(titleWeight)
         tPaint.textSize = ReadBookConfig.pageTitleTextSize.toFloat().spToPx()
         tPaint.isAntiAlias = true
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && AppConfig.optimizeRender) {
@@ -302,11 +295,25 @@ object ChapterProvider {
         val cPaint = TextPaint()
         cPaint.color = ReadBookConfig.textColor
         cPaint.letterSpacing = ReadBookConfig.letterSpacing
-        cPaint.typeface = textFont
+        cPaint.typeface = weightedTypeface(textWeight)
         cPaint.textSize = ReadBookConfig.textSize.toFloat().spToPx()
         cPaint.isAntiAlias = true
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q && AppConfig.optimizeRender) {
             cPaint.isLinearText = true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val appLocales = appCtx.resources.configuration.locales
+            val systemLocales = Resources.getSystem().configuration.locales
+            val locales = LocaleList(*(
+                List(appLocales.size(), appLocales::get) + List(systemLocales.size(), systemLocales::get)
+            ).distinct().toTypedArray())
+            tPaint.textLocales = locales
+            cPaint.textLocales = locales
+        } else {
+            @Suppress("DEPRECATION")
+            val locale = appCtx.resources.configuration.locale
+            tPaint.textLocale = locale
+            cPaint.textLocale = locale
         }
         return Pair(tPaint, cPaint)
     }
@@ -350,18 +357,18 @@ object ChapterProvider {
     /**
      * 更新绘制尺寸
      */
-    fun upLayout() {
+    fun upLayout(pageAnimation: Int = ReadBook.pageAnim()) {
         when (AppConfig.doublePageHorizontal) {
             "0" -> doublePage = false
             "1" -> doublePage = true
             "2" -> {
                 doublePage = (viewWidth > viewHeight)
-                        && ReadBook.pageAnim() != 3
+                        && pageAnimation != PageAnim.scrollPageAnim
             }
 
             "3" -> {
                 doublePage = (viewWidth > viewHeight || appCtx.isPad)
-                        && ReadBook.pageAnim() != 3
+                        && pageAnimation != PageAnim.scrollPageAnim
             }
         }
 

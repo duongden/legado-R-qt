@@ -7,6 +7,9 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,9 +19,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -34,53 +42,69 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import io.legado.app.R
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.lib.theme.bottomBackground
+import io.legado.app.lib.theme.onAppAccentColor
+import io.legado.app.lib.theme.appearance.AppAppearance
+import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.widget.compose.AppDialogStyle
+import io.legado.app.ui.widget.compose.AppControlDefaults
 import io.legado.app.ui.widget.compose.AppThemedStepperSlider
 import io.legado.app.ui.widget.compose.LegadoMiuixSwitch
 import io.legado.app.ui.widget.compose.ComposeDialogFragment
 import io.legado.app.ui.widget.compose.rememberAppDialogStyle
 import io.legado.app.ui.widget.compose.toMiuixPalette
+import io.legado.app.utils.usesGestureNavigation
 
 object ReaderSheetDefaults {
     val MaxHeightFraction = 0.72f
     val ContentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
     val SectionPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
     val SectionGap = 8.dp
-    val ActionHeight = 48.dp
+    val ActionHeight = AppControlDefaults.TouchSize
 }
 
 @Composable
 fun rememberReaderMenuDialogStyle(): AppDialogStyle {
     val context = LocalContext.current
-    val bgColor = if (AppConfig.readBarStyleFollowPage) {
-        ReadBookConfig.solidPageBackgroundColor() ?: context.bottomBackground
-    } else {
-        context.bottomBackground
-    }
-    return rememberReaderMenuDialogStyle(bgColor)
-}
-
-@Composable
-fun rememberReaderMenuDialogStyle(bgColor: Int): AppDialogStyle {
-    val context = LocalContext.current
     val base = rememberAppDialogStyle()
-    val palette = ReaderSheetStyle.resolve(context, bgColor)
+    val page = if (AppConfig.readBarStyleFollowPage && !ReadBook.usesPageTemplate()) {
+        ReadBookConfig.solidPageBackgroundColor()
+    } else null
+    if (ReadBookConfig.canFollowAppPalette && AppAppearance.current(context) == AppAppearance.Style.DEFAULT) {
+        if (page == null) return base
+        val inherited = ReadBookConfig.inheritedPagePalette
+        val ink = ReadBookConfig.textColor
+        val accent = ReadBookConfig.textAccentColor
+        return base.copy(
+            surface = Color(page),
+            fieldSurface = Color(inherited?.field ?: ColorUtils.blendARGB(page, ink, .08f)),
+            primaryText = Color(ink),
+            secondaryText = Color(inherited?.mutedInk ?: ColorUtils.blendARGB(ink, page, .18f)),
+            accent = Color(accent),
+            onAccent = Color(context.onAppAccentColor(accent))
+        )
+    }
+    val palette = ReaderSheetStyle.resolve(context, page ?: context.bottomBackground)
     return base.copy(
         surface = Color(palette.surface),
         fieldSurface = Color(palette.panel),
         primaryText = Color(palette.textColor),
         secondaryText = Color(palette.secondaryTextColor),
         accent = Color(palette.accentColor),
+        onAccent = Color(context.onAppAccentColor(palette.accentColor)),
         stroke = Color(palette.stroke)
     )
 }
@@ -139,22 +163,26 @@ fun ReaderBottomSheetFrame(
     modifier: Modifier = Modifier,
     maxHeightFraction: Float = ReaderSheetDefaults.MaxHeightFraction,
     contentPadding: PaddingValues = ReaderSheetDefaults.ContentPadding,
+    minimumMaxHeight: Dp = 280.dp,
     content: @Composable (AppDialogStyle) -> Unit
 ) {
     val style = rememberReaderMenuDialogStyle()
     val maxHeight = (LocalConfiguration.current.screenHeightDp * maxHeightFraction)
-        .toInt()
-        .coerceAtLeast(280)
-        .dp
+        .dp.coerceAtLeast(minimumMaxHeight)
     val shape = RoundedCornerShape(topStart = style.panelRadius, topEnd = style.panelRadius)
+    val gestureNavigation = ViewCompat.getRootWindowInsets(LocalView.current)?.usesGestureNavigation == true
+    val gestures = WindowInsets.mandatorySystemGestures
+        .only(if (gestureNavigation) WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    val safeInsets = WindowInsets.safeDrawing
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        .union(gestures)
     CompositionLocalProvider(
         LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = style.bodyFontFamily)
     ) {
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .heightIn(max = maxHeight)
-                .navigationBarsPadding(),
+                .heightIn(max = maxHeight),
             shape = shape,
             color = style.surface,
             contentColor = style.primaryText,
@@ -164,6 +192,7 @@ fun ReaderBottomSheetFrame(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(safeInsets)
                     .padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -263,10 +292,11 @@ fun ReaderTextAction(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(ReaderSheetDefaults.ActionHeight)
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
             .clip(RoundedCornerShape(style.actionRadius))
             .background(bgColor)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -275,8 +305,60 @@ fun ReaderTextAction(
             color = textColor,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * FlowRow asks weighted children for intrinsic widths, which slider subcomposition cannot supply.
+ * Assign equal widths in a Row, or give each control the available width in a Column.
+ */
+@Composable
+internal fun ReaderTextMetricPair(
+    stacked: Boolean,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    val spacing = Arrangement.spacedBy(12.dp)
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = spacing) {
+            first(Modifier.fillMaxWidth())
+            second(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) {
+            first(Modifier.weight(1f))
+            second(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+internal fun ReaderDisplayStepper(
+    label: String,
+    value: Int,
+    valueText: String,
+    range: IntRange,
+    style: AppDialogStyle,
+    modifier: Modifier = Modifier,
+    onValueChangeFinished: (() -> Unit)? = null,
+    onValueChange: (Int) -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(label, color = style.primaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        AppThemedStepperSlider(
+            value = value,
+            range = range,
+            valueText = valueText,
+            onValueChange = onValueChange,
+            palette = style.toMiuixPalette(),
+            onValueChangeFinished = onValueChangeFinished
         )
     }
 }
@@ -289,13 +371,15 @@ fun ReaderSwitchRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
     enabled: Boolean = true,
+    startPadding: Dp = 8.dp,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = ReaderSheetDefaults.ActionHeight)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(start = startPadding, top = 8.dp, end = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -303,7 +387,7 @@ fun ReaderSwitchRow(
                 text = title,
                 color = if (enabled) style.primaryText else style.secondaryText.copy(alpha = 0.55f),
                 fontSize = 14.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             summary?.takeIf { it.isNotBlank() }?.let {
@@ -337,72 +421,34 @@ fun ReaderSegmentedOptions(
     pillStyle: Boolean = false,
     onSelected: (String) -> Unit
 ) {
-    val cornerRadius = style.actionRadius
-    val hPad = if (pillStyle) 12.dp else if (scrollable) 12.dp else 8.dp
-    val vPad = if (pillStyle) 6.dp else 8.dp
-    if (scrollable) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            options.forEach { option ->
-                val selected = option.value == selectedValue
-                val bgColor = if (selected) style.accent else style.fieldSurface
-                val textColor = if (selected) Color.White else style.primaryText
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 30.dp)
-                        .clip(RoundedCornerShape(cornerRadius))
-                        .background(bgColor)
-                        .clickable { onSelected(option.value) }
-                        .padding(horizontal = hPad, vertical = vPad),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = option.label,
-                        color = textColor,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    } else {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            options.forEach { option ->
-                val selected = option.value == selectedValue
-                val bgColor = if (selected) style.accent else style.fieldSurface
-                val textColor = if (selected) Color.White else style.primaryText
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .heightIn(min = 30.dp)
-                        .clip(RoundedCornerShape(cornerRadius))
-                        .background(bgColor)
-                        .clickable { onSelected(option.value) }
-                        .padding(horizontal = hPad, vertical = vPad),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = option.label,
-                        color = textColor,
-                        fontSize = 12.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+    val horizontalPadding = if (pillStyle || scrollable) 12.dp else 8.dp
+    val verticalPadding = if (pillStyle) 6.dp else 8.dp
+    Row(
+        modifier = modifier.fillMaxWidth().selectableGroup()
+            .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        options.forEach { option ->
+            val selected = option.value == selectedValue
+            val itemWidth = if (scrollable) Modifier else Modifier.weight(1f)
+            Row(
+                modifier = itemWidth
+                    .heightIn(min = 30.dp)
+                    .clip(RoundedCornerShape(style.actionRadius))
+                    .background(if (selected) style.accent else style.fieldSurface)
+                    .selectable(selected = selected, role = Role.RadioButton) { onSelected(option.value) }
+                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = option.label,
+                    color = if (selected) style.onAccent else style.primaryText,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

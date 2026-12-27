@@ -1,17 +1,36 @@
 package io.legado.app.help.config
 
+import io.legado.app.ui.book.info.BookInfoComposeActivity
+import io.legado.app.ui.book.info.BookInfoNavigator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BookInfoAppearanceTest {
     @Test
-    fun existingStyleKeysAndFallbackStayCompatible() {
-        for (style in BookInfoPageStyle.entries) {
-            assertEquals(style, BookInfoPageStyle.fromKey(style.key))
-        }
-        assertEquals(BookInfoPageStyle.CLASSIC, BookInfoPageStyle.fromKey(null))
+    fun bookDetailUsesOneActivity() {
+        assertEquals(BookInfoComposeActivity::class.java, BookInfoNavigator.targetClass())
+    }
+
+    @Test
+    fun legacyUtilitiesGainPrimaryActionsAndKeepOptionalChoices() {
+        val legacy = listOf(
+            BookInfoQuickActionItem(BookInfoQuickActionType.SOURCE, alias = "Nguồn khác"),
+            BookInfoQuickActionItem(BookInfoQuickActionType.TOC),
+            BookInfoQuickActionItem(BookInfoQuickActionType.GROUP, enabled = false),
+            BookInfoQuickActionItem(BookInfoQuickActionType.GALLERY, enabled = false)
+        )
+        val unified = BookInfoQuickActionConfig.forUnifiedDetail(legacy)
+        assertEquals(
+            listOf(BookInfoQuickActionType.TOC, BookInfoQuickActionType.GROUP,
+                BookInfoQuickActionType.REFRESH, BookInfoQuickActionType.SOURCE),
+            unified.filter { it.enabled }.map { it.type }
+        )
+        assertEquals("Nguồn khác", unified.first { it.type == BookInfoQuickActionType.SOURCE }.alias)
+        assertFalse(unified.first { it.type == BookInfoQuickActionType.GALLERY }.enabled)
+        assertEquals(unified, BookInfoQuickActionConfig.forUnifiedDetail(unified))
     }
 
     @Test

@@ -2,12 +2,15 @@ package io.legado.app.ui.main.my
 
 import io.legado.app.utils.uiString
 import android.content.SharedPreferences
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.isVisible
 import android.content.res.XmlResourceParser
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import androidx.appcompat.widget.SearchView
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
@@ -21,7 +24,6 @@ import io.legado.app.base.BaseFragment
 import io.legado.app.constant.EventBus
 import io.legado.app.constant.PreferKey
 import io.legado.app.databinding.FragmentMyConfigBinding
-import io.legado.app.help.config.ThemeConfig
 import io.legado.app.lib.theme.TopBarSearchStyle
 import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
 import io.legado.app.lib.theme.uiTypeface
@@ -45,6 +47,8 @@ import io.legado.app.ui.replace.ReplaceRuleActivity
 import io.legado.app.ui.rss.source.manage.RssSourceActivity
 import io.legado.app.ui.widget.compose.ComposeActionListDialog
 import io.legado.app.utils.defaultSharedPreferences
+import io.legado.app.utils.hideSoftInput
+import io.legado.app.utils.showSoftInput
 import io.legado.app.utils.getPrefBoolean
 import io.legado.app.utils.getPrefString
 import io.legado.app.utils.observeEventSticky
@@ -72,8 +76,10 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
     override val position: Int? get() = arguments?.getInt("position")
 
     private val binding by viewBinding(FragmentMyConfigBinding::bind)
-    private val settingsSearchView by lazy(LazyThreadSafetyMode.NONE) {
-        binding.root.findViewById<SearchView>(R.id.search_view)
+    private val settingsSearchView: SearchView
+        get() = binding.root.findViewById(R.id.search_view)
+    private val closeSearchOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setSearchVisible(false)
     }
     private val searchQueryState = mutableStateOf("")
     private val themeModeState = mutableStateOf("0")
@@ -97,6 +103,13 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
         }
         requireContext().putPrefBoolean(PreferKey.webService, WebService.isRun)
         initSearchView()
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, closeSearchOnBack)
+        settingsSearchView.isVisible = savedInstanceState?.getBoolean("settingsSearchVisible") ?: false
+        if (settingsSearchView.isVisible) {
+            settingsSearchView.setQuery(savedInstanceState?.getString("settingsSearchQuery").orEmpty(), false)
+        } else {
+            applySearchQuery("")
+        }
         applySearchBarStyle()
         installComposeContent()
         updateSettingsState()
@@ -113,11 +126,13 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
 
     override fun onResume() {
         super.onResume()
+        closeSearchOnBack.isEnabled = settingsSearchView.isVisible
         requireContext().defaultSharedPreferences.registerOnSharedPreferenceChangeListener(this)
         updateSettingsState()
     }
 
     override fun onPause() {
+        closeSearchOnBack.isEnabled = false
         requireContext().defaultSharedPreferences.unregisterOnSharedPreferenceChangeListener(this)
         super.onPause()
     }
@@ -127,8 +142,27 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
     }
 
     override fun onCompatOptionsItemSelected(item: MenuItem) {
-        when (item.itemId) {
-            R.id.menu_help -> showHelp("appHelp")
+        if (item.itemId == R.id.menu_search) setSearchVisible(!settingsSearchView.isVisible)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        view?.findViewById<SearchView>(R.id.search_view)?.let { search ->
+            outState.putBoolean("settingsSearchVisible", search.isVisible)
+            outState.putString("settingsSearchQuery", search.query.toString())
+        }
+    }
+
+    private fun setSearchVisible(visible: Boolean) {
+        val search = settingsSearchView
+        search.isVisible = visible
+        closeSearchOnBack.isEnabled = visible
+        if (visible) {
+            search.findViewById<EditText>(androidx.appcompat.R.id.search_src_text)?.showSoftInput()
+        } else {
+            search.hideSoftInput()
+            search.setQuery("", false)
+            search.clearFocus()
         }
     }
 
@@ -182,7 +216,7 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
     }
 
     private fun initSearchView() {
-        settingsSearchView.queryHint = uiString(R.string.search)
+        settingsSearchView.queryHint = uiString(R.string.settings_search)
         settingsSearchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String?): Boolean {
                 applySearchQuery(query)
@@ -237,9 +271,6 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
     private fun setThemeMode(value: String) {
         requireContext().putPrefString(PreferKey.themeMode, value)
         themeModeState.value = value
-        view?.post {
-            ThemeConfig.applyDayNight(requireContext())
-        }
     }
 
     private fun currentThemeModeLabel(): String {
@@ -360,87 +391,75 @@ class MyFragment() : BaseFragment(R.layout.fragment_my_config),
             "fileManage" -> startActivity<FileManageActivity>()
             "readRecord" -> startActivity<ReadRecordActivity>()
             "about" -> startActivity<AboutActivity>()
+            "help" -> showHelp("appHelp")
             "exit" -> activity?.finish()
         }
     }
 
-    private fun buildSections(): List<MySettingsSectionModel> {
-        return listOf(
-            MySettingsSectionModel(
-                title = uiString(R.string.config_category_content),
-                rows = listOf(
-                    actionRow("bookSourceManage", R.string.book_source_manage, R.string.book_source_manage_desc),
-                    actionRow("rssSourceManage", R.string.rss_source_manage, R.string.rss_source_manage_summary),
-                    actionRow("txtTocRuleManage", R.string.txt_toc_rule, R.string.config_txt_toc_rule),
-                    actionRow("replaceManage", R.string.replace_purify, R.string.replace_purify_desc),
-                    actionRow("dictRuleManage", R.string.dict_rule, R.string.config_dict_rule)
-                )
-            ),
-            MySettingsSectionModel(
-                title = uiString(R.string.config_category_appearance),
-                rows = listOf(
-                    MySettingsRowModel(
-                        key = PreferKey.themeMode,
-                        title = uiString(R.string.theme_mode),
-                        summary = uiString(R.string.theme_mode_desc),
-                        kind = MySettingsRowKind.ThemeMode
-                    ),
-                    MySettingsRowModel(
-                        key = "appearanceKit",
-                        title = uiString(R.string.appearance_kit_manage),
-                        summary = uiString(R.string.appearance_kit_summary)
-                    ),
-                    actionRow("theme_setting", R.string.theme_setting, R.string.theme_setting_s),
-                    actionRow("ai_setting", R.string.ai_setting, R.string.ai_setting_summary)
-                )
-            ),
-            MySettingsSectionModel(
-                title = uiString(R.string.config_category_sync),
-                rows = listOf(
-                    actionRow("web_dav_setting", R.string.backup_restore, R.string.web_dav_set_import_old),
-                    actionRow("cacheManage", R.string.cache_manage_title, R.string.cache_manage_summary),
-                    actionRow(
-                        "publicWebRelay",
-                        R.string.public_web_relay,
-                        R.string.public_web_relay_summary
-                    ),
-                    MySettingsRowModel(
-                        key = PreferKey.webService,
-                        title = uiString(R.string.web_service),
-                        summary = uiString(R.string.web_service_desc),
-                        kind = MySettingsRowKind.WebService
-                    )
-                )
-            ),
-            MySettingsSectionModel(
-                title = uiString(R.string.auto_task_group),
-                rows = listOf(
-                    MySettingsRowModel(
-                        key = PreferKey.autoTaskService,
-                        title = uiString(R.string.auto_task_service),
-                        summary = uiString(R.string.auto_task_service_desc),
-                        kind = MySettingsRowKind.AutoTaskService
-                    ),
-                    actionRow(
-                        key = "autoTaskManage",
-                        titleRes = R.string.auto_task_manage,
-                        summaryRes = R.string.auto_task_manage_desc
-                    )
-                )
-            ),
-            MySettingsSectionModel(
-                title = uiString(R.string.config_category_tools),
-                rows = listOf(
-                    actionRow("setting", R.string.other_setting, R.string.other_setting_s),
-                    actionRow("bookmark", R.string.bookmark, R.string.all_bookmark),
-                    actionRow("readRecord", R.string.read_record, R.string.read_record_summary),
-                    actionRow("fileManage", R.string.file_manage, R.string.file_manage_summary),
-                    actionRow("about", R.string.about, null),
-                    actionRow("exit", R.string.exit, null)
-                )
+    private fun buildSections(): List<MySettingsSectionModel> = listOf(
+        MySettingsSectionModel(
+            title = "",
+            rows = listOf(
+                actionRow("theme_setting", R.string.settings_appearance, null),
+                actionRow("setting", R.string.general_settings, null),
+                MySettingsRowModel(
+                    key = PreferKey.themeMode,
+                    title = uiString(R.string.theme_mode),
+                    summary = uiString(R.string.theme_mode_desc),
+                    kind = MySettingsRowKind.ThemeMode
+                ),
+                actionRow("appearanceKit", R.string.appearance_kit_manage, null)
+            )
+        ),
+        MySettingsSectionModel(
+            title = uiString(R.string.settings_sources_rules),
+            rows = listOf(
+                actionRow("bookSourceManage", R.string.book_source_manage, R.string.book_source_manage_desc),
+                actionRow("rssSourceManage", R.string.rss_source_manage, R.string.rss_source_manage_summary),
+                actionRow("txtTocRuleManage", R.string.txt_toc_rule, R.string.config_txt_toc_rule),
+                actionRow("replaceManage", R.string.replace_purify, R.string.replace_purify_desc),
+                actionRow("dictRuleManage", R.string.dict_rule, R.string.config_dict_rule)
+            )
+        ),
+        MySettingsSectionModel(
+            title = uiString(R.string.settings_data_storage),
+            rows = listOf(
+                actionRow("web_dav_setting", R.string.backup_restore, R.string.web_dav_set_import_old),
+                actionRow("cacheManage", R.string.cache_manage_title, R.string.cache_manage_summary),
+                actionRow("fileManage", R.string.file_manage, R.string.file_manage_summary),
+                actionRow("bookmark", R.string.bookmark, R.string.all_bookmark),
+                actionRow("readRecord", R.string.read_record, R.string.read_record_summary)
+            )
+        ),
+        MySettingsSectionModel(
+            title = uiString(R.string.settings_tools_connections),
+            rows = listOf(
+                actionRow("publicWebRelay", R.string.public_web_relay, R.string.public_web_relay_summary),
+                MySettingsRowModel(
+                    key = PreferKey.webService,
+                    title = uiString(R.string.web_service),
+                    summary = uiString(R.string.web_service_desc),
+                    kind = MySettingsRowKind.WebService
+                ),
+                MySettingsRowModel(
+                    key = PreferKey.autoTaskService,
+                    title = uiString(R.string.auto_task_service),
+                    summary = uiString(R.string.auto_task_service_desc),
+                    kind = MySettingsRowKind.AutoTaskService
+                ),
+                actionRow("autoTaskManage", R.string.auto_task_manage, R.string.auto_task_manage_desc),
+                actionRow("ai_setting", R.string.ai_setting, R.string.ai_setting_summary)
+            )
+        ),
+        MySettingsSectionModel(
+            title = uiString(R.string.settings_info_help),
+            rows = listOf(
+                actionRow("about", R.string.about, null),
+                actionRow("help", R.string.help, null),
+                actionRow("exit", R.string.exit, null)
             )
         )
-    }
+    )
 
     private fun actionRow(
         key: String,

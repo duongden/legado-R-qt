@@ -39,7 +39,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -65,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import com.google.android.flexbox.FlexboxLayout
@@ -1528,33 +1526,6 @@ private fun applyClassicDiscoverTagSelectedStyle(tv: TextView, selected: Boolean
 }
 
 @Composable
-private fun FilterChip(
-    text: String,
-    selected: Boolean,
-    renderConfig: BookshelfListRenderConfig,
-    onClick: () -> Unit
-) {
-    val palette = renderConfig.palette
-    SuiteThemeChipSurface(
-        selected = selected,
-        renderConfig = renderConfig,
-        height = 34.dp,
-        horizontalPadding = 13.dp,
-        onClick = onClick
-    ) {
-        Text(
-            text = text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            fontFamily = palette.bodyFontFamily,
-            color = if (selected) palette.accent else palette.primaryText
-        )
-    }
-}
-
-@Composable
 private fun EmptyManageState(
     renderConfig: BookshelfListRenderConfig
 ) {
@@ -1691,54 +1662,6 @@ private fun SuiteEditorTextField(
             unfocusedLabelColor = palette.secondaryText
         )
     )
-}
-
-@Composable
-private fun TagOptionRow(
-    option: DiscoverySuiteTagOption,
-    checked: Boolean,
-    renderConfig: BookshelfListRenderConfig,
-    onClick: () -> Unit
-) {
-    val palette = renderConfig.palette
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .clip(RoundedCornerShape(palette.panelRadius))
-            .appSettingPanelBackground(
-                normalColor = palette.rowColor,
-                panelImage = renderConfig.panelImage,
-                borderColor = palette.borderColor,
-                radiusPx = palette.panelRadiusPx
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(checked = checked, onCheckedChange = { onClick() })
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = option.tagTitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = palette.bodyFontFamily,
-                color = palette.primaryText
-            )
-            Text(
-                text = listOf(option.group, option.sourceName)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontSize = 12.sp,
-                fontFamily = palette.bodyFontFamily,
-                color = palette.secondaryText
-            )
-        }
-    }
 }
 
 @Composable

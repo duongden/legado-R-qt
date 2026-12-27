@@ -2,6 +2,7 @@ package io.legado.app.ui.book.read.config
 
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import io.legado.app.R
 import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.accentColor
 import io.legado.app.lib.theme.bottomBackground
@@ -9,6 +10,7 @@ import io.legado.app.lib.theme.primaryColor
 import io.legado.app.lib.theme.primaryTextColor
 import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.themeCardColorOrDefault
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.utils.ColorUtils
 import io.legado.app.utils.dpToPx
@@ -16,9 +18,12 @@ import io.legado.app.utils.dpToPx
 object ReaderSheetStyle {
 
     internal fun appearancePalette(context: Context): AppAppearance.Palette? {
-        val style = AppAppearance.current(context)
-        return if (style == AppAppearance.Style.DEFAULT) null else AppAppearance.palette(context)
+        val useAppPalette = AppAppearance.isEnabled(context) || context.usesDefaultAppColors()
+        return if (useAppPalette) AppAppearance.palette(context) else null
     }
+
+    internal fun errorInkRes(night: Boolean): Int =
+        if (night) R.color.md_red_200 else R.color.md_red_900
 
     data class Palette(
         val surface: Int,
@@ -28,7 +33,8 @@ object ReaderSheetStyle {
         val textColor: Int,
         val secondaryTextColor: Int,
         val primaryColor: Int,
-        val accentColor: Int
+        val accentColor: Int,
+        val fromAppAppearance: Boolean = false
     )
 
     fun resolveReadAloud(context: Context): Palette {
@@ -41,7 +47,8 @@ object ReaderSheetStyle {
             textColor = colors.ink,
             secondaryTextColor = colors.mutedInk,
             primaryColor = colors.accent,
-            accentColor = colors.accent
+            accentColor = colors.accent,
+            fromAppAppearance = true
         )
     }
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">Cách chuyển trang</string>
+    <string name="reader_page_mode_book">Cách chuyển trang của sách</string>
+    <string name="reader_page_mode_template">Cách chuyển trang của mẫu</string>
+    <string name="reader_page_mode_vertical">Cuộn dọc</string>
+    <string name="reader_page_mode_horizontal">Lật ngang</string>
+    <string name="reader_page_mode_no_effect">Không hiệu ứng</string>
+    <string name="reader_page_mode_follow_global">Theo cài đặt chung</string>
+    <string name="reader_page_mode_follow_reader">Theo cài đặt đọc</string>
+    <string name="reader_page_mode_paragraph_locked">Chế độ đọc theo đoạn dùng cuộn dọc</string>
+    <string name="reader_page_mode_template_locked">Mẫu này dùng cuộn dọc cố định</string>
+    <string name="reader_page_mode_change_failed">Không đổi được cách chuyển trang. Chế độ trước vẫn đang được dùng.</string>
+</resources>

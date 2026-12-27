@@ -173,44 +173,39 @@
         android:gravity="center_vertical"
         app:layout_constraintBottom_toTopOf="@id/vw_navigation_bar">
 
-        <io.legado.app.ui.widget.BatteryView
-            android:id="@+id/tv_footer_left"
+        <io.legado.app.ui.book.read.page.ReaderFooterLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textSize="12sp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintHorizontal_weight="1"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toLeftOf="@+id/tv_footer_right"
-            app:layout_constraintTop_toTopOf="parent" />
-
-        <io.legado.app.ui.widget.BatteryView
-            android:id="@+id/tv_footer_middle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textSize="12sp"
-            android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintLeft_toLeftOf="parent"
             app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toTopOf="parent">
 
-        <io.legado.app.ui.widget.BatteryView
-            android:id="@+id/tv_footer_right"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="3dp"
-            android:ellipsize="end"
-            android:singleLine="true"
-            android:textSize="12sp"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:ignore="RtlHardcoded,RtlSymmetry,SmallSp" />
+            <io.legado.app.ui.widget.BatteryView
+                android:id="@+id/tv_footer_left"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp" />
+
+            <io.legado.app.ui.widget.BatteryView
+                android:id="@+id/tv_footer_middle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp" />
+
+            <io.legado.app.ui.widget.BatteryView
+                android:id="@+id/tv_footer_right"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp" />
+
+        </io.legado.app.ui.book.read.page.ReaderFooterLayout>
 
         <com.airbnb.lottie.LottieAnimationView
             android:id="@+id/advanced_footer_lottie"

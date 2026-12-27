@@ -43,17 +43,26 @@ internal class TocChapterTree(chapters: List<BookChapter>) {
 
     fun initiallyCollapsed(currentIndex: Int): Set<Int> {
         if (!hierarchical) {
-            val volumes = nodes.filter { it.isVolume }.map { it.index }.toMutableSet()
-            volumes.filter { it <= currentIndex }.maxOrNull()?.let(volumes::remove)
-            return volumes
+            return reveal(currentIndex, nodes.filter { it.isVolume }.map { it.index }.toSet())
         }
+        return reveal(currentIndex, parents.values.filterNotNull().toSet())
+    }
+
+    fun logicalIndex(index: Int): Int {
         // Physical continuation pages are hidden in the TOC but still belong to their logical owner.
-        val current = byIndex[currentIndex] ?: all.firstOrNull { it.index == currentIndex }?.let { physical ->
-            val owner = physical.variableMap[EpubChapterMetadata.LogicalOwnerUrlKey]
-            nodes.firstOrNull { it.url == owner }
+        if (index in byIndex) return index
+        val owner = all.firstOrNull { it.index == index }
+            ?.variableMap?.get(EpubChapterMetadata.LogicalOwnerUrlKey) ?: return index
+        return nodes.firstOrNull { it.url == owner }?.index ?: index
+    }
+
+    fun reveal(currentIndex: Int, collapsed: Set<Int>): Set<Int> {
+        if (!hierarchical) {
+            val volume = nodes.filter { it.isVolume && it.index <= currentIndex }.maxOfOrNull { it.index }
+            return volume?.let { collapsed - it } ?: collapsed
         }
-        val openPath = current?.let { ancestors(it.index) + it.index }.orEmpty()
-        return parents.values.filterNotNull().toSet() - openPath
+        val current = logicalIndex(currentIndex)
+        return collapsed - ancestors(current) - current
     }
 
     fun visible(query: String, collapsed: Set<Int>): List<BookChapter> {

@@ -56,4 +56,48 @@ class EpubDirectFadeRenderTest {
             output.recycle()
         }
     }
+
+    @Test fun darkPagesStayDarkThroughEveryEffectAndCancelledDrag() {
+        val sourceColor = Color.rgb(16, 36, 48)
+        val targetColor = Color.rgb(38, 24, 44)
+        val context = RuntimeEnvironment.getApplication()
+        for (style in EpubDirectPageAnimationPolicy.Style.entries.filter {
+            it != EpubDirectPageAnimationPolicy.Style.None
+        }) {
+            for (action in EpubDirectPageAnimationPolicy.TurnAction.entries) {
+                for (direction in listOf(-1, 1)) {
+                    val overlay = EpubDirectPageAnimationOverlay(
+                        context, bitmap(sourceColor), action, direction, style, Color.WHITE,
+                        opaqueBackground = true, targetBitmap = bitmap(targetColor)
+                    )
+                    overlay.layout(0, 0, 32, 32)
+                    val output = bitmap(Color.WHITE)
+                    val pixels = IntArray(32 * 32)
+                    try {
+                        for (progress in listOf(0f, .16f, .32f, .48f, .64f, .8f, 1f)) {
+                            output.eraseColor(Color.WHITE)
+                            overlay.progress = progress
+                            overlay.draw(Canvas(output))
+                            output.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+                            // The folded sheet includes the renderer's charcoal #333 shadow.
+                            val gap = pixels.firstOrNull {
+                                Color.alpha(it) != 255 ||
+                                    maxOf(Color.red(it), Color.green(it), Color.blue(it)) > 64
+                            }
+                            assertNull("$style $action $direction progress=$progress showed a light gap", gap)
+                        }
+                        overlay.prepareSettle(0f)
+                        overlay.progress = 0f
+                        overlay.draw(Canvas(output))
+                        output.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+                        assertTrue("$style $action $direction left a changed edge after cancellation",
+                            pixels.all { it == sourceColor })
+                    } finally {
+                        output.recycle()
+                        overlay.release()
+                    }
+                }
+            }
+        }
+    }
 }

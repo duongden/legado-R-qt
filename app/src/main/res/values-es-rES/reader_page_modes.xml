@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_page_mode_global">Modo de lectura</string>
+    <string name="reader_page_mode_book">Modo de lectura de este libro</string>
+    <string name="reader_page_mode_template">Modo de lectura de esta plantilla</string>
+    <string name="reader_page_mode_vertical">Desplazamiento vertical</string>
+    <string name="reader_page_mode_horizontal">Paginación horizontal</string>
+    <string name="reader_page_mode_no_effect">Sin efecto</string>
+    <string name="reader_page_mode_follow_global">Usar los ajustes generales</string>
+    <string name="reader_page_mode_follow_reader">Usar los ajustes de lectura</string>
+    <string name="reader_page_mode_paragraph_locked">La lectura por párrafos usa desplazamiento vertical</string>
+    <string name="reader_page_mode_template_locked">Esta plantilla siempre usa desplazamiento vertical</string>
+    <string name="reader_page_mode_change_failed">No se pudo cambiar el modo de página. El modo anterior sigue activo.</string>
+</resources>

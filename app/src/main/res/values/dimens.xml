@@ -17,6 +17,7 @@
 
     <dimen name="desc_icon_size">18sp</dimen>
 
+    <dimen name="app_toolbar_min_height">48dp</dimen>
     <dimen name="toolbar_elevation">4dp</dimen>
 
     <dimen name="fastscroll_bubble_radius">44dp</dimen>
@@ -39,26 +40,29 @@
 
     <!-- Main floating bottom navigation -->
     <dimen name="main_bottom_controls_horizontal_padding">20dp</dimen>
-    <dimen name="main_bottom_controls_bottom_padding">10dp</dimen>
-    <dimen name="main_bottom_bar_height">48dp</dimen>
-    <dimen name="main_bottom_bar_gap">10dp</dimen>
+    <dimen name="main_bottom_controls_bottom_padding">8dp</dimen>
+    <dimen name="main_bottom_bar_height">56dp</dimen>
+    <dimen name="main_bottom_gesture_height">48dp</dimen>
+    <dimen name="main_bottom_gesture_padding">4dp</dimen>
+    <dimen name="main_bottom_gesture_indicator_height">32dp</dimen>
+    <dimen name="main_content_gesture_bar_padding">56dp</dimen>
+    <dimen name="main_bottom_bar_gap">8dp</dimen>
     <dimen name="main_bottom_bar_elevation">12dp</dimen>
     <dimen name="main_bottom_bar_corner_radius">24dp</dimen>
     <dimen name="main_bottom_nav_horizontal_padding">6dp</dimen>
-    <dimen name="main_bottom_nav_icon_size">23dp</dimen>
-    <dimen name="main_bottom_standard_height">66dp</dimen>
-    <dimen name="main_bottom_standard_icon_size">24dp</dimen>
+    <dimen name="main_bottom_standard_height">60dp</dimen>
+    <dimen name="main_bottom_nav_icon_size">24dp</dimen>
+    <dimen name="main_navigation_action_min_size">48dp</dimen>
     <dimen name="main_bottom_indicator_width">52dp</dimen>
     <dimen name="main_bottom_indicator_height">40dp</dimen>
     <dimen name="main_bottom_indicator_margin_start">6dp</dimen>
     <dimen name="main_bottom_indicator_corner_radius">20dp</dimen>
     <dimen name="bookshelf_tag_indicator_width">44dp</dimen>
-    <dimen name="main_search_button_size">48dp</dimen>
     <dimen name="main_ai_floating_ball_size">52dp</dimen>
     <dimen name="main_ai_floating_ball_icon_padding">13dp</dimen>
     <dimen name="main_ai_floating_ball_safe_margin">24dp</dimen>
     <dimen name="main_search_button_elevation">14dp</dimen>
-    <dimen name="main_content_bottom_bar_padding">90dp</dimen>
+    <dimen name="main_content_bottom_bar_padding">72dp</dimen>
     <dimen name="main_sidebar_panel_padding_horizontal">18dp</dimen>
     <dimen name="main_sidebar_panel_padding_vertical">18dp</dimen>
     <dimen name="main_sidebar_header_padding_top">28dp</dimen>
@@ -69,32 +73,31 @@
     <dimen name="main_sidebar_goal_text_margin_start">14dp</dimen>
     <dimen name="main_sidebar_goal_text_spacing">6dp</dimen>
     <dimen name="main_sidebar_row_height">60dp</dimen>
-    <dimen name="main_sidebar_search_height">42dp</dimen>
+    <dimen name="main_sidebar_search_height">52dp</dimen>
     <dimen name="main_sidebar_scroll_margin_top">16dp</dimen>
     <dimen name="main_sidebar_search_margin_top">12dp</dimen>
     <dimen name="main_sidebar_item_padding_horizontal">14dp</dimen>
     <dimen name="main_sidebar_item_icon_size">44dp</dimen>
     <dimen name="main_sidebar_item_icon_padding">11dp</dimen>
-    <dimen name="main_sidebar_search_icon_size">42dp</dimen>
+    <dimen name="main_sidebar_search_icon_size">48dp</dimen>
     <dimen name="main_sidebar_search_icon_padding">10dp</dimen>
     <dimen name="main_sidebar_item_text_margin_start">14dp</dimen>
     <dimen name="main_sidebar_group_margin_bottom">8dp</dimen>
     <dimen name="main_sidebar_spacing">8dp</dimen>
 
     <!-- Shared bookshelf/discover tag bar -->
-    <dimen name="bookshelf_action_button_size">34dp</dimen>
     <dimen name="bookshelf_action_button_margin_end">16dp</dimen>
-    <dimen name="bookshelf_action_button_padding">8dp</dimen>
+    <dimen name="bookshelf_action_button_padding">12dp</dimen>
     <dimen name="bookshelf_title_row_margin_start">16dp</dimen>
-    <dimen name="bookshelf_title_row_margin_top">8dp</dimen>
+    <dimen name="bookshelf_title_row_margin_top">3dp</dimen>
     <dimen name="bookshelf_title_row_margin_end">10dp</dimen>
-    <dimen name="bookshelf_title_select_height">42dp</dimen>
+    <dimen name="bookshelf_title_select_height">48dp</dimen>
     <dimen name="bookshelf_title_arrow_size">18dp</dimen>
     <dimen name="bookshelf_title_arrow_margin_start">0dp</dimen>
     <dimen name="bookshelf_tag_bar_height">38dp</dimen>
     <dimen name="top_bar_immersive_action_size">36dp</dimen>
     <dimen name="bookshelf_tag_bar_margin_horizontal">16dp</dimen>
-    <dimen name="bookshelf_tag_bar_margin_top">8dp</dimen>
+    <dimen name="bookshelf_tag_bar_margin_top">4dp</dimen>
     <dimen name="bookshelf_tag_bar_radius">10dp</dimen>
     <dimen name="bookshelf_tag_bar_padding_horizontal">3dp</dimen>
     <dimen name="bookshelf_tag_bar_padding_vertical">1dp</dimen>
@@ -105,9 +108,8 @@
     <dimen name="bookshelf_tag_item_min_width">36dp</dimen>
     <dimen name="bookshelf_tag_item_max_width">96dp</dimen>
     <dimen name="bookshelf_tag_item_padding_horizontal">12dp</dimen>
-    <dimen name="bookshelf_content_margin_top">12dp</dimen>
-    <dimen name="bookshelf_top_overlay_gap">6dp</dimen>
-    <dimen name="top_bar_regular_action_size">36dp</dimen>
+    <dimen name="bookshelf_content_margin_top">8dp</dimen>
+    <dimen name="bookshelf_top_overlay_gap">4dp</dimen>
     <dimen name="waterfall_card_gap">8dp</dimen>
     <dimen name="waterfall_card_min_width">82dp</dimen>
     <dimen name="waterfall_card_min_height">260dp</dimen>
@@ -116,6 +118,8 @@
     <!-- Shared modern UI shape tokens -->
     <dimen name="ui_panel_radius">10dp</dimen>
     <dimen name="ui_action_radius">9dp</dimen>
+
+    <dimen name="reader_footer_label_gap">12dp</dimen>
 
     <!-- Manga reader floating chapter control -->
     <dimen name="manga_control_outer_margin_horizontal">16dp</dimen>

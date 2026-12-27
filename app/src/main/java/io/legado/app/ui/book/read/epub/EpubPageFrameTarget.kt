@@ -138,6 +138,7 @@ internal data class EpubPageFrameTarget(
             append(config.lineHeightPx).append('|')
             append(config.scrollMode).append('|').append(config.backgroundColor).append('|')
             append(config.readerBackgroundImage)
+            config.readerWallpaper?.let { append("|wallpaper:").append(it.frameKey) }
             config.readerChromeGeometryKey.takeIf { it.isNotEmpty() }?.let {
                 append('|').append(it)
             }

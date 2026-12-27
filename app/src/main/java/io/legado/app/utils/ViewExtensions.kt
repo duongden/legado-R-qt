@@ -488,8 +488,8 @@ fun View.applyNavigationBarPadding(withInitialPadding: Boolean = false) {
 fun View.applyMainBottomBarPadding(withInitialPadding: Boolean = false) {
     val initialPadding = if (withInitialPadding) bottomPadding else 0
     setOnApplyWindowInsetsListenerCompat { _, windowInsets ->
-        val bottomSpace = windowInsets.navigationBarHeight +
-                resources.getDimensionPixelSize(R.dimen.main_content_bottom_bar_padding)
+        val bottomSpace = windowInsets.mainBottomBarInset +
+                resources.getDimensionPixelSize(mainBottomBarContentPaddingRes(windowInsets.usesGestureNavigation))
         if (this is RecyclerView) {
             bottomPadding = initialPadding
             updateMainBottomBarSpaceDecoration(bottomSpace)

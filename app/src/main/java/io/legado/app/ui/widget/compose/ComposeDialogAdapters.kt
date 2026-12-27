@@ -97,6 +97,7 @@ fun Fragment.showComposeChoiceListDialog(
     descriptions: List<CharSequence> = emptyList(),
     iconNames: List<String> = emptyList(),
     negativeText: CharSequence = getString(R.string.cancel),
+    bottomSheet: Boolean = false,
     onSelected: (Int) -> Unit
 ) {
     showDialogFragment(
@@ -108,6 +109,7 @@ fun Fragment.showComposeChoiceListDialog(
             descriptions = descriptions.map { it.toString() },
             iconNames = iconNames,
             negativeText = negativeText.toString(),
+            bottomSheet = bottomSheet,
             onSelected = onSelected
         )
     )
@@ -121,6 +123,8 @@ fun Context.showComposeChoiceListDialog(
     descriptions: List<CharSequence> = emptyList(),
     iconNames: List<String> = emptyList(),
     negativeText: CharSequence = getString(R.string.cancel),
+    sectionTitles: Map<Int, String> = emptyMap(),
+    bottomSheet: Boolean = false,
     onSelected: (Int) -> Unit
 ) {
     findAppCompatActivity()?.showComposeChoiceListDialog(
@@ -131,6 +135,8 @@ fun Context.showComposeChoiceListDialog(
         descriptions = descriptions,
         iconNames = iconNames,
         negativeText = negativeText,
+        sectionTitles = sectionTitles,
+        bottomSheet = bottomSheet,
         onSelected = onSelected
     )
 }
@@ -369,6 +375,8 @@ fun AppCompatActivity.showComposeChoiceListDialog(
     descriptions: List<CharSequence> = emptyList(),
     iconNames: List<String> = emptyList(),
     negativeText: CharSequence = getString(R.string.cancel),
+    sectionTitles: Map<Int, String> = emptyMap(),
+    bottomSheet: Boolean = false,
     onSelected: (Int) -> Unit
 ) {
     showDialogFragment(
@@ -380,6 +388,8 @@ fun AppCompatActivity.showComposeChoiceListDialog(
             descriptions = descriptions.map { it.toString() },
             iconNames = iconNames,
             negativeText = negativeText.toString(),
+            sectionTitles = sectionTitles,
+            bottomSheet = bottomSheet,
             onSelected = onSelected
         )
     )

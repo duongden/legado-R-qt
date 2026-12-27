@@ -504,9 +504,10 @@ class EpubDirectRuntimeAssetTest {
         assertTrue("paragraphSpacingPx = textHeightPx * ReadBookConfig.pageParagraphSpacing / 10f" in body)
         assertTrue("lineHeightPx = textHeightPx * ReadBookConfig.lineSpacingExtra / 10f" in body)
         assertTrue("textFontWeight = ReadBookConfig.textWeight" in body)
-        assertTrue("AppConfig.paddingDisplayCutouts" in body)
-        assertTrue("WindowInsetsCompat.Type.displayCutout()" in body)
-        assertTrue("readerSafeInsetLeftPx = displayCutout?.left ?: 0" in body)
+        assertTrue("val safe = view.readerViewportInsets(compactGestureBottom = true)" in body)
+        assertTrue("readerSafeInsetLeftPx = safe.left" in body)
+        assertTrue("readerSafeInsetRightPx = safe.right" in body)
+        assertTrue("readerSafeInsetBottomPx = safe.bottom" in body)
         assertTrue("p[data-legado-reader-paragraph]" in builder)
         assertTrue("line-height:var(--legado-line-grid,var(--legado-line-height-base))!important" in builder)
         assertTrue("function markReaderParagraphs()" in runtime)
@@ -531,7 +532,7 @@ class EpubDirectRuntimeAssetTest {
     }
 
     @Test
-    fun `theme selection refreshes animation and only the guarded EPUB background surface`() {
+    fun `theme selection keeps the EPUB surface until the replacement is verified`() {
         val activity = readBookActivitySource()
         val dialog = readStyleDialogSource()
         val webLayer = webLayerSource()
@@ -539,15 +540,24 @@ class EpubDirectRuntimeAssetTest {
         val pageAnimBody = kotlinFunctionBody(activity, "upPageAnim")
         val configUpdateBody = kotlinFunctionBody(activity, "handleEpubCoreConfigUpdate")
         val hostStyleBody = kotlinFunctionBody(activity, "upEpubRendererStyle")
-        val directBackgroundBody = kotlinFunctionBody(webLayer, "refreshReaderSurfaceBackground")
+        val activationBody = kotlinFunctionBody(webLayer, "completeActivation")
+        val outgoingBody = kotlinFunctionBody(webLayer, "hideOutgoingWebView")
+        val previewBody = kotlinFunctionBody(webLayer, "revealLivePageAnimationTarget")
+        val cancelPreviewBody = kotlinFunctionBody(webLayer, "clearLivePageAnimationTarget")
 
         assertTrue("ReadBook.book?.setPageAnim(-1)" in changeThemeBody)
-        assertTrue("onThemeApplied = { selectedAnim = ReadBook.pageAnim() }" in dialog)
+        assertTrue("StyleLibrarySection(style, selectedProfile) { selectedProfile = it }" in dialog)
+        assertTrue("rememberSaveable(selectedProfile, shareLayout)" in dialog)
+        assertTrue("mutableIntStateOf(ReadBook.pageAnim())" in dialog)
         assertTrue("refreshDirectPageAnimationStyle()" in pageAnimBody)
-        assertTrue("refreshEpubReaderBackgroundImmediately()" in configUpdateBody)
+        assertTrue("it == 1" in configUpdateBody && "loadEpubCoreContent(" in configUpdateBody)
+        assertFalse("upEpubRendererStyle" in configUpdateBody)
         assertTrue("binding.epubReadView.background = null" in hostStyleBody)
         assertFalse("binding.epubReadView.background = ReadBookConfig.bg" in hostStyleBody)
-        assertTrue("EpubReaderBackgroundPolicy.shouldUseReaderBackground" in directBackgroundBody)
+        assertTrue("if (!keepOutgoingVisible) applyReaderSurfaceBackground" in activationBody)
+        assertTrue("config?.let(::applyReaderSurfaceBackground)" in outgoingBody)
+        assertTrue("target.view.preparedConfig?.let { applyReaderSurfaceBackground" in previewBody)
+        assertTrue("config?.let(::applyReaderSurfaceBackground)" in cancelPreviewBody)
     }
 
     @Test
@@ -871,7 +881,8 @@ class EpubDirectRuntimeAssetTest {
         val source = pageOverlaySource()
         val drawBody = kotlinFunctionBody(source, "onDraw")
 
-        assertTrue("if (opaqueBackground || drawableTargetBitmap() != null)" in drawBody)
+        assertTrue("val target = drawableTargetBitmap()" in drawBody)
+        assertTrue("if (opaqueBackground || target != null) canvas.drawColor(sourcePaperColor)" in drawBody)
         assertTrue("fun revealLiveTarget()" in source)
         val prepareBody = kotlinFunctionBody(source, "supplyPreparedTarget")
         assertTrue("released || bitmap.isRecycled || !visualState.prepareTarget()" in prepareBody)
@@ -1602,7 +1613,7 @@ class EpubDirectRuntimeAssetTest {
         val webLayer = webLayerSource()
 
         assertTrue("color(config.selectionColor)" in builder)
-        assertTrue("R.color.btn_bg_press_2" in activity)
+        assertTrue("ReadBookConfig.pageSelectionColor(this)" in activity)
         assertFalse("rgba(56,168,255" in builder)
         assertTrue("menu.clear()" in webLayer)
         assertFalse("ActionMode.Callback2" in webLayer)

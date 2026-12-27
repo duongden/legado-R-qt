@@ -3,6 +3,7 @@ package io.legado.app.constant
 object EventBus {
     const val MEDIA_BUTTON = "mediaButton"
     const val RECREATE = "RECREATE"
+    const val DISPLAY_MODE_APPLIED = "DISPLAY_MODE_APPLIED"
     const val UP_BOOKSHELF = "upBookToc"
     const val BOOKSHELF_REFRESH = "bookshelfRefresh"
     const val BOOKSHELF_STRUCTURE_CHANGED = "bookshelfStructureChanged"

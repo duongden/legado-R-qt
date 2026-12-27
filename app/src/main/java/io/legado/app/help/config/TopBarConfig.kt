@@ -11,6 +11,7 @@ import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.themeColorOrNull
 import io.legado.app.lib.theme.themeMutedColorOrDefault
 import io.legado.app.lib.theme.themeUiSignature
+import io.legado.app.lib.theme.usesDefaultAppColors
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
 import io.legado.app.utils.ImageTypeUtils
@@ -98,7 +99,9 @@ object TopBarConfig {
                 ?: context.themeMutedColorOrDefault(),
             tagBarAlpha = if (style == STYLE_REGULAR) 0 else 100,
             tagSelectedColor = context.themeCardColorOrDefault(),
-            backgroundColor = defaultBackgroundColor(isNight),
+            backgroundColor = if (context.usesDefaultAppColors()) {
+                ThemeConfig.getFallbackBackgroundColor(context, isNight)
+            } else defaultBackgroundColor(isNight),
             cornerScale = if (style == STYLE_REGULAR) 0f else 1f,
             showSearchInDefaultStyle = MainLayoutPresetConfig.defaultTopBarShowSearch(),
             updatedAt = 0L

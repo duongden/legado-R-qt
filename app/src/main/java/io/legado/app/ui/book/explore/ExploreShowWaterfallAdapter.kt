@@ -2,7 +2,11 @@ package io.legado.app.ui.book.explore
 
 import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.view.isVisible
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -12,7 +16,6 @@ import io.legado.app.base.adapter.RecyclerAdapter
 import io.legado.app.data.entities.SearchBook
 import io.legado.app.databinding.ItemSearchWaterfallBinding
 import io.legado.app.help.config.AppConfig
-import io.legado.app.lib.theme.appearance.AppAppearance
 import io.legado.app.lib.theme.UiCorner
 import io.legado.app.lib.theme.applyUiBodyTypefaceDeep
 import io.legado.app.lib.theme.applyUiTitleTypeface
@@ -20,9 +23,12 @@ import io.legado.app.lib.theme.secondaryTextColor
 import io.legado.app.lib.theme.titleTextColor
 import io.legado.app.lib.theme.themeCardColorOrDefault
 import io.legado.app.lib.theme.uiTypeface
-import io.legado.app.ui.widget.WaterfallCardMetrics
+import io.legado.app.ui.book.BookBrowseTitleSize
+import io.legado.app.ui.book.BookBrowseTypography
 import io.legado.app.ui.widget.image.CoverImageView
+import io.legado.app.utils.BookIntroUtils
 import io.legado.app.utils.TranslateUtils
+import io.legado.app.utils.UiLanguagePolicy
 import io.legado.app.utils.UiTranslation
 import io.legado.app.utils.gone
 import io.legado.app.utils.visible
@@ -30,11 +36,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 class ExploreShowWaterfallAdapter(
     context: Context,
-    private val callBack: ExploreShowBookCallback,
-    private val columns: Int
+    private val callBack: ExploreShowBookCallback
 ) : RecyclerAdapter<SearchBook, ItemSearchWaterfallBinding>(context) {
 
     private val translationJobs = mutableMapOf<ItemViewHolder, Job>()
@@ -42,23 +48,25 @@ class ExploreShowWaterfallAdapter(
     override fun getViewBinding(parent: ViewGroup): ItemSearchWaterfallBinding {
         return ItemSearchWaterfallBinding.inflate(inflater, parent, false).apply {
             root.applyUiBodyTypefaceDeep(context.uiTypeface())
-            val metrics = WaterfallCardMetrics.resolve(parent, columns)
-            root.layoutParams = (root.layoutParams ?: ViewGroup.MarginLayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )).apply {
-                height = ViewGroup.LayoutParams.WRAP_CONTENT
-            }
-            root.minimumHeight = metrics.cardHeight
-            tvName.textSize = 15f
-            if (AppAppearance.isEditorial(context)) {
-                tvName.applyUiTitleTypeface(context)
-                tvName.setTextColor(context.titleTextColor)
-                listOf(tvAuthor, tvLasted, tvIntroduce).forEach { it.setTextColor(context.secondaryTextColor) }
-            }
-            ivCover.layoutParams = ivCover.layoutParams.apply {
-                height = metrics.coverHeight
-            }
+            tvName.applyUiTitleTypeface(context)
+            tvName.setTextColor(context.titleTextColor)
+            tvName.applyTextMetrics(
+                BookBrowseTitleSize.Grid.sizeSp,
+                BookBrowseTitleSize.Grid.lineHeightSp,
+            )
+            listOf(tvAuthor, tvLasted, tvIntroduce).forEach { it.setTextColor(context.secondaryTextColor) }
+            tvAuthor.applyTextMetrics(
+                BookBrowseTypography.secondarySizeSp,
+                BookBrowseTypography.metadataLineHeightSp,
+            )
+            tvLasted.applyTextMetrics(
+                BookBrowseTypography.secondarySizeSp,
+                BookBrowseTypography.metadataLineHeightSp,
+            )
+            tvIntroduce.applyTextMetrics(
+                BookBrowseTypography.secondarySizeSp,
+                BookBrowseTypography.descriptionLineHeightSp,
+            )
             root.background = UiCorner.panelRounded(
                 root.context,
                 root.context.themeCardColorOrDefault(),
@@ -86,14 +94,11 @@ class ExploreShowWaterfallAdapter(
         }
         binding.run {
             tvName.text = item.name
-            tvAuthor.text = context.getString(R.string.author_show, item.author)
-            if (item.latestChapterTitle.isNullOrEmpty()) {
-                tvLasted.gone()
-            } else {
-                tvLasted.text = context.getString(R.string.lasted_show, item.latestChapterTitle)
-                tvLasted.visible()
-            }
-            tvIntroduce.text = item.exploreListIntro(context)
+            bindDetails(
+                author = item.author.takeIf { it.isNotBlank() }?.let { context.getString(R.string.author_show, it) },
+                latest = item.latestChapterTitle?.takeIf { it.isNotBlank() }?.let { context.getString(R.string.lasted_show, it) },
+                intro = BookIntroUtils.listIntro(item.intro),
+            )
             bindKindLabels(this, item)
             ivCover.setCoverStyle(CoverImageView.CoverStyle.GRID)
             ivCover.load(item, AppConfig.loadCoverOnlyWifi)
@@ -115,10 +120,13 @@ class ExploreShowWaterfallAdapter(
                     else context.getString(id, value)
 
                 val name = display(item.name)
-                val author = label(R.string.author_show, display(item.author))
-                val latest = label(R.string.lasted_show,
-                    display(item.latestChapterTitle.orEmpty(), TranslateUtils.Kind.TITLE))
-                val intro = display(item.exploreListIntro(context))
+                val author = item.author.takeIf { it.isNotBlank() }?.let {
+                    label(R.string.author_show, display(it))
+                }
+                val latest = item.latestChapterTitle?.takeIf { it.isNotBlank() }?.let {
+                    label(R.string.lasted_show, display(it, TranslateUtils.Kind.TITLE))
+                }
+                val intro = BookIntroUtils.listIntro(item.intro)?.let { display(it) }
                 val labels = kindLabels(item)
                 val displayLabels = labels.map { raw ->
                     if (raw == IN_BOOKSHELF_LABEL && UiTranslation.isEnabled()) UiTranslation.translate(raw) else display(raw)
@@ -127,12 +135,34 @@ class ExploreShowWaterfallAdapter(
                 coroutineContext.ensureActive()
                 if (enabled != TranslateUtils.isTranslateEnabled()) return@collectLatest
                 binding.tvName.text = name
-                binding.tvAuthor.text = author
-                binding.tvLasted.text = latest
-                binding.tvIntroduce.text = intro
+                binding.bindDetails(author, latest, intro)
                 binding.llKind.setLabels(labels, displayLabels = displayLabels)
             }
         }
+    }
+
+    private fun ItemSearchWaterfallBinding.bindDetails(author: String?, latest: String?, intro: String?) {
+        tvAuthor.bindOptionalText(author)
+        tvLasted.bindOptionalText(latest)
+        tvIntroduce.bindOptionalText(intro)
+    }
+
+    private fun TextView.bindOptionalText(value: String?) {
+        text = value
+        isVisible = !value.isNullOrBlank()
+    }
+
+    private fun TextView.applyTextMetrics(sizeSp: Float, lineHeightSp: Float) {
+        textSize = sizeSp
+        if (UiLanguagePolicy.usesZeroLetterSpacing(UiTranslation.languageKey())) {
+            letterSpacing = 0f
+        }
+        val lineHeightPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            lineHeightSp,
+            resources.displayMetrics,
+        ).roundToInt()
+        TextViewCompat.setLineHeight(this, lineHeightPx)
     }
 
     private fun kindLabels(item: SearchBook): List<String> = buildList {

@@ -6,4 +6,5 @@
     <string name="app_appearance_editorial_summary">温润纸色、衬线标题与柔和强调色，应用于界面及阅读器。</string>
     <string name="app_appearance_neumorphism">拟物柔光</string>
     <string name="app_appearance_neumorphism_summary">柔和的浮雕控件与冷灰色调，应用于界面及阅读器。</string>
+    <string name="app_appearance_apply_ink_colors">应用墨青配色</string>
 </resources>
